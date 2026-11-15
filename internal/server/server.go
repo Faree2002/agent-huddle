@@ -1,0 +1,407 @@
+// Package server exposes the ingest endpoint, the JSON API, the live SSE stream and the embedded UI.
+package server
+
+import (
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"agenthuddle/internal/config"
+	"agenthuddle/internal/hookcli"
+	"agenthuddle/internal/ingest"
+	"agenthuddle/internal/proc"
+	"agenthuddle/internal/store"
+)
+
+const maxBody = 16 << 20
+
+// Server wires everything together.
+type Server struct {
+	Cfg     *config.Config
+	Store   *store.Store
+	Token   string
+	Static  fs.FS
+	Version string
+	Log     *log.Logger
+
+	hub      *hub
+	stopOnce sync.Once
+	stop     chan struct{}
+	// LostGrace: a session is only marked lost if its process is gone AND it was quiet this long.
+	LostGrace time.Duration
+}
+
+func New(cfg *config.Config, st *store.Store, token string, static fs.FS, version string, lg *log.Logger) *Server {
+	if lg == nil {
+		lg = log.New(os.Stderr, "huddle ", log.LstdFlags)
+	}
+	return &Server{Cfg: cfg, Store: st, Token: token, Static: static, Version: version, Log: lg,
+		hub: newHub(), stop: make(chan struct{}), LostGrace: 20 * time.Second}
+}
+
+// Handler builds the HTTP routes.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/ingest", s.handleIngest)
+	mux.HandleFunc("GET /api/health", s.handleHealth)
+	mux.HandleFunc("GET /api/snapshot", s.handleSnapshot)
+	mux.HandleFunc("GET /api/events", s.handleEvents)
+	mux.HandleFunc("GET /api/stream", s.handleStream)
+	mux.HandleFunc("POST /api/agents/label", s.handleLabel)
+	if s.Static != nil {
+		mux.Handle("GET /", http.FileServer(http.FS(s.Static)))
+	}
+	return s.guard(mux)
+}
+
+// guard blocks DNS-rebinding (Host check) and sets defensive headers.
+func (s *Server) guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.hostAllowed(r.Host) {
+			http.Error(w, "host no permitido", http.StatusForbidden)
+			return
+		}
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) hostAllowed(host string) bool {
+	h, port, err := net.SplitHostPort(host)
+	if err != nil {
+		h, port = host, ""
+	}
+	if port != "" && port != strconv.Itoa(s.Cfg.Port) {
+		return false
+	}
+	h = strings.Trim(strings.ToLower(h), "[]")
+	switch h {
+	case "127.0.0.1", "localhost", "::1":
+		return true
+	}
+	return false
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, map[string]any{"ok": true, "app": "agent-huddle", "version": s.Version})
+}
+
+func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
+	got := r.Header.Get("X-Huddle-Token")
+	if subtle.ConstantTimeCompare([]byte(got), []byte(s.Token)) != 1 {
+		http.Error(w, "token inválido", http.StatusUnauthorized)
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxBody))
+	if err != nil {
+		http.Error(w, "lectura", http.StatusBadRequest)
+		return
+	}
+	var env hookcli.Envelope
+	if err := json.Unmarshal(body, &env); err != nil || len(env.Payload) == 0 {
+		http.Error(w, "envelope inválido", http.StatusBadRequest)
+		return
+	}
+	if err := s.ingest(env, ingest.OriginLive); err != nil {
+		// The event is malformed; tell the hook it was received so it does not spool garbage.
+		s.Log.Printf("evento descartado: %v", err)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) ingest(env hookcli.Envelope, origin string) error {
+	now := time.Now().UnixNano()
+	ev, err := ingest.Normalize(env.Payload, env.HookTS, now, env.PPID, origin)
+	if err != nil {
+		return err
+	}
+	id, err := s.Store.Apply(ev)
+	if err != nil {
+		return fmt.Errorf("aplicando %s: %w", ev.Name, err)
+	}
+	s.broadcastSession(ev.SessionID, id)
+	return nil
+}
+
+func (s *Server) broadcastSession(sessionID string, eventID int64) {
+	if s.hub.count() == 0 {
+		return
+	}
+	msg := map[string]any{"type": "update"}
+	if eventID > 0 {
+		if row, err := s.Store.EventByID(eventID); err == nil {
+			msg["event"] = row
+		}
+	}
+	sess, agents, reqs, err := s.Store.SessionView(sessionID)
+	if err != nil || sess == nil {
+		s.Log.Printf("broadcast %s: sesión no disponible: %v", short(sessionID), err)
+		return
+	}
+	msg["session"], msg["agents"], msg["requests"] = sess, agents, reqs
+	if p, err := s.Store.ProjectOf(sessionID); err == nil && p != nil {
+		msg["project"] = p
+	}
+	b, err := json.Marshal(msg)
+	if err != nil {
+		s.Log.Printf("broadcast %s: %v", short(sessionID), err)
+		return
+	}
+	s.hub.publish(b)
+}
+
+func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
+	snap, err := s.Store.Snapshot(24 * time.Hour)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, snap)
+}
+
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	f := store.EventFilter{SessionID: q.Get("session"), AgentID: q.Get("agent")}
+	f.BeforeID, _ = strconv.ParseInt(q.Get("before"), 10, 64)
+	f.Limit, _ = strconv.Atoi(q.Get("limit"))
+	f.ErrorsOnly = q.Get("errors") == "1"
+	rows, err := s.Store.Events(f)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, rows)
+}
+
+// handleLabel stores Huddle-only alias/role metadata. Requires a same-origin JSON request.
+func (s *Server) handleLabel(w http.ResponseWriter, r *http.Request) {
+	if !s.sameOrigin(r) || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		http.Error(w, "origen no permitido", http.StatusForbidden)
+		return
+	}
+	var in struct {
+		SessionID string `json:"session_id"`
+		AgentID   string `json:"agent_id"`
+		Alias     string `json:"alias"`
+		Role      string `json:"role"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&in); err != nil || in.SessionID == "" || in.AgentID == "" {
+		http.Error(w, "datos inválidos", http.StatusBadRequest)
+		return
+	}
+	in.Alias = ingest.Trunc(strings.TrimSpace(in.Alias), 60)
+	in.Role = ingest.Trunc(strings.TrimSpace(in.Role), 60)
+	if err := s.Store.SetAgentLabel(in.SessionID, in.AgentID, in.Alias, in.Role); err != nil {
+		http.Error(w, "agente no encontrado", http.StatusNotFound)
+		return
+	}
+	s.broadcastSession(in.SessionID, 0)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) sameOrigin(r *http.Request) bool {
+	o := r.Header.Get("Origin")
+	if o == "" {
+		return false
+	}
+	o = strings.TrimPrefix(strings.TrimPrefix(o, "http://"), "https://")
+	return s.hostAllowed(o) && strings.EqualFold(o, r.Host)
+}
+
+func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming no soportado", http.StatusInternalServerError)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("Cache-Control", "no-cache")
+	h.Set("Connection", "keep-alive")
+	ch := s.hub.subscribe()
+	defer s.hub.unsubscribe(ch)
+	fmt.Fprintf(w, "retry: 2000\nevent: hello\ndata: {\"version\":%q}\n\n", s.Version)
+	fl.Flush()
+	ping := time.NewTicker(25 * time.Second)
+	defer ping.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-s.stop:
+			return
+		case <-ping.C:
+			fmt.Fprint(w, ": ping\n\n")
+			fl.Flush()
+		case msg, ok := <-ch:
+			if !ok {
+				return // dropped as slow consumer; the browser reconnects and resyncs
+			}
+			fmt.Fprintf(w, "data: %s\n\n", msg)
+			fl.Flush()
+		}
+	}
+}
+
+// ---- background loops ----
+
+// Run starts the background loops and serves HTTP until the listener fails.
+func (s *Server) Run(ln net.Listener) error {
+	go s.loop(5*time.Second, s.drainSpool)
+	go s.loop(15*time.Second, s.checkLiveness)
+	s.drainSpool()
+	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	err := srv.Serve(ln)
+	s.Stop()
+	return err
+}
+
+func (s *Server) Stop() { s.stopOnce.Do(func() { close(s.stop) }) }
+
+func (s *Server) loop(every time.Duration, f func()) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-s.stop:
+			return
+		case <-t.C:
+			f()
+		}
+	}
+}
+
+// drainSpool ingests events the hook could not deliver (Huddle was closed or busy).
+func (s *Server) drainSpool() {
+	dir := s.Cfg.SpoolDir()
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	var names []string
+	for _, e := range ents {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names) // file names start with the zero-padded hook timestamp
+	for _, n := range names {
+		p := filepath.Join(dir, n)
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		var env hookcli.Envelope
+		if err := json.Unmarshal(b, &env); err != nil {
+			s.quarantine(p, n)
+			continue
+		}
+		if err := s.ingest(env, ingest.OriginDeferred); err != nil && !errors.Is(err, ingest.ErrNoSession) {
+			s.Log.Printf("spool %s: %v", n, err)
+			s.quarantine(p, n)
+			continue
+		}
+		_ = os.Remove(p)
+	}
+}
+
+func (s *Server) quarantine(p, n string) {
+	bad := filepath.Join(s.Cfg.SpoolDir(), "bad")
+	_ = os.MkdirAll(bad, 0o700)
+	_ = os.Rename(p, filepath.Join(bad, n))
+}
+
+// checkLiveness asks the OS whether each live session's Claude process still exists.
+func (s *Server) checkLiveness() {
+	live, err := s.Store.LiveSessionsWithPID()
+	if err != nil {
+		return
+	}
+	now := time.Now()
+	for id, ls := range live {
+		if now.UnixNano()-ls.LastEventAt < s.LostGrace.Nanoseconds() {
+			continue
+		}
+		if proc.Check(ls.PID) == proc.Gone {
+			if err := s.Store.MarkLost(id, now); err == nil {
+				s.Log.Printf("sesión %s: el proceso %d ya no existe (sin SessionEnd)", short(id), ls.PID)
+				s.broadcastSession(id, 0)
+			}
+		}
+	}
+}
+
+func short(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// ---- SSE hub ----
+
+type hub struct {
+	mu   sync.Mutex
+	subs map[chan []byte]struct{}
+}
+
+func newHub() *hub { return &hub{subs: map[chan []byte]struct{}{}} }
+
+func (h *hub) subscribe() chan []byte {
+	ch := make(chan []byte, 256)
+	h.mu.Lock()
+	h.subs[ch] = struct{}{}
+	h.mu.Unlock()
+	return ch
+}
+
+func (h *hub) unsubscribe(ch chan []byte) {
+	h.mu.Lock()
+	if _, ok := h.subs[ch]; ok {
+		delete(h.subs, ch)
+		close(ch)
+	}
+	h.mu.Unlock()
+}
+
+func (h *hub) count() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.subs)
+}
+
+func (h *hub) publish(b []byte) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for ch := range h.subs {
+		select {
+		case ch <- b:
+		default: // slow consumer: drop it, it will reconnect and fetch a fresh snapshot
+			delete(h.subs, ch)
+			close(ch)
+		}
+	}
+}

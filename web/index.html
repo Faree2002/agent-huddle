@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Agent Huddle</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%2322c55e'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%230b1017'/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo" aria-hidden="true"></span><span data-i18n="app.name">Agent Huddle</span></div>
+  <div class="conn" id="conn" role="status" aria-live="polite"><span class="dot"></span><span class="label"></span></div>
+  <nav class="counters" id="counters" aria-label="Resumen"></nav>
+  <div class="tools">
+    <a class="btn ghost" id="rc-link" href="https://claude.ai/code" target="_blank" rel="noopener noreferrer" data-i18n="rc.open">Abrir Claude (Remote Control)</a>
+    <button class="btn ghost" id="theme-btn" type="button"></button>
+  </div>
+</header>
+
+<div class="layout" id="layout">
+  <aside class="sidebar" id="sidebar" aria-label="Proyectos">
+    <div class="side-head">
+      <h2 data-i18n="projects.title">Proyectos</h2>
+      <label class="check"><input type="checkbox" id="show-ended"> <span data-i18n="projects.show_ended">Mostrar cerradas</span></label>
+    </div>
+    <div id="tree" class="tree"></div>
+  </aside>
+
+  <main class="main" id="main">
+    <div class="filterbar" id="filterbar" hidden>
+      <span id="filter-label"></span>
+      <button class="btn small" id="filter-clear" type="button" data-i18n="filter.clear">Quitar filtro</button>
+    </div>
+    <section class="panel" id="panel-requests" data-tab="requests">
+      <h2><span data-i18n="requests.title">Requieren intervención</span> <span class="count" id="req-count"></span></h2>
+      <div id="requests" class="requests"></div>
+    </section>
+    <section class="panel" id="panel-agents" data-tab="agents">
+      <h2><span data-i18n="agents.title">Agentes</span> <span class="count" id="agent-count"></span></h2>
+      <div class="table-wrap"><table class="agents" id="agents-table">
+        <thead><tr>
+          <th data-i18n="agents.col.state">Estado</th>
+          <th data-i18n="agents.col.agent">Agente</th>
+          <th data-i18n="agents.col.activity">Actividad actual</th>
+          <th data-i18n="agents.col.project">Proyecto / sesión</th>
+          <th class="num" data-i18n="agents.col.tools">Herram.</th>
+          <th class="num" data-i18n="agents.col.errors">Errores</th>
+          <th data-i18n="agents.col.last">Último evento</th>
+        </tr></thead>
+        <tbody id="agents"></tbody>
+      </table></div>
+    </section>
+    <section class="panel" id="panel-alerts" data-tab="alerts">
+      <h2><span data-i18n="alerts.title">Errores y bloqueos</span> <span class="count" id="alert-count"></span></h2>
+      <div id="alerts" class="alerts"></div>
+    </section>
+  </main>
+
+  <aside class="timeline-col" id="panel-activity" data-tab="activity" aria-label="Actividad en vivo">
+    <div class="side-head">
+      <h2 data-i18n="activity.title">Actividad en vivo</h2>
+      <label class="check"><input type="checkbox" id="pause-feed"> <span data-i18n="activity.freeze">Congelar</span></label>
+    </div>
+    <ol id="timeline" class="timeline"></ol>
+  </aside>
+</div>
+
+<nav class="tabbar" id="tabbar" aria-label="Secciones">
+  <button type="button" data-tab="requests"><span data-i18n="tabs.requests">Intervenir</span><span class="badge" id="tab-req"></span></button>
+  <button type="button" data-tab="agents"><span data-i18n="tabs.agents">Agentes</span></button>
+  <button type="button" data-tab="alerts"><span data-i18n="tabs.alerts">Alertas</span><span class="badge" id="tab-alert"></span></button>
+  <button type="button" data-tab="activity"><span data-i18n="tabs.activity">Actividad</span></button>
+</nav>
+
+<div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
+<aside class="drawer" id="drawer" aria-label="Detalle del agente" hidden>
+  <div class="drawer-head">
+    <h2 id="drawer-title"></h2>
+    <button class="btn ghost" id="drawer-close" type="button" data-i18n="common.close">Cerrar</button>
+  </div>
+  <div id="drawer-body" class="drawer-body"></div>
+</aside>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
