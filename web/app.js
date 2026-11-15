@@ -1,0 +1,536 @@
+// Agent Huddle UI — vanilla JS, no build step. All text from agents is inserted with textContent.
+
+const S = {
+  projects: new Map(), sessions: new Map(), agents: new Map(), requests: new Map(),
+  recent: [], errors: [], skewMs: 0,
+  filter: null,          // {type:'project'|'session', id}
+  showEnded: false, frozen: false, tab: 'requests', drawer: null,
+};
+const ERROR_EVENTS = new Set(['PostToolUseFailure', 'StopFailure', 'PermissionDenied']);
+const ATTN = new Set(['waiting_permission', 'waiting_input']);
+const RUN = new Set(['working', 'tool']);
+const CLOSED = new Set(['ended', 'lost']);
+const PRIORITY = { attention: 0, waiting_permission: 0, waiting_input: 0, error: 1, lost: 1, tool: 2, working: 2, idle: 3, finished: 4, ended: 5 };
+
+let dict = {};
+const t = (k, v = {}) => (dict[k] ?? k).replace(/\{(\w+)\}/g, (_, n) => (v[n] ?? ''));
+const $ = (id) => document.getElementById(id);
+
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') e.className = v;
+    else if (k === 'text') e.textContent = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return e;
+}
+
+// ---------- time ----------
+const nowNs = () => (Date.now() + S.skewMs) * 1e6;
+function dur(ns) {
+  const s = Math.max(0, Math.floor(ns / 1e9));
+  if (s < 3) return t('time.now');
+  if (s < 60) return t('time.s', { n: s });
+  if (s < 600) return s % 60 ? t('time.ms', { m: Math.floor(s / 60), s: s % 60 }) : t('time.m', { n: s / 60 });
+  if (s < 3600) return t('time.m', { n: Math.floor(s / 60) });
+  if (s < 86400) return t('time.h', { n: Math.floor(s / 3600), m: Math.floor((s % 3600) / 60) });
+  return t('time.d', { n: Math.floor(s / 86400) });
+}
+const ago = (ts) => (nowNs() - ts < 3e9 ? t('time.now') : t('time.ago', { d: dur(nowNs() - ts) }));
+const short = (s, n = 48) => (s && s.length > n ? s.slice(0, n - 1) + '…' : s || '');
+const clock = (ts) => new Date(ts / 1e6).toLocaleTimeString('es', { hour12: false });
+
+// ---------- naming ----------
+const akey = (a) => `${a.session_id}|${a.agent_id}`;
+function agentName(a) {
+  if (!a) return '?';
+  if (a.alias) return a.alias;
+  if (a.teammate_name) return a.teammate_name;
+  if (a.agent_id === 'main') return t('agents.main');
+  return a.agent_type || t('agents.subagent');
+}
+function sessionName(s, n = 48) {
+  if (!s) return '?';
+  return short(s.alias || s.title || s.session_id.slice(0, 8), n);
+}
+function projectName(p) { return p ? (p.alias || p.name) : '?'; }
+function target(d) {
+  if (!d) return '';
+  return d.command || d.file_path || d.pattern || d.url || d.query || d.description || d.subagent_type || d.to || '';
+}
+
+// ---------- data ----------
+async function loadSnapshot() {
+  const r = await fetch('api/snapshot', { cache: 'no-store' });
+  if (!r.ok) throw new Error('snapshot ' + r.status);
+  const snap = await r.json();
+  S.skewMs = snap.now / 1e6 - Date.now();
+  S.projects = new Map(snap.projects.map((p) => [p.project_id, p]));
+  S.sessions = new Map(snap.sessions.map((s) => [s.session_id, s]));
+  S.agents = new Map(snap.agents.map((a) => [akey(a), a]));
+  S.requests = new Map(snap.requests.map((q) => [q.id, q]));
+  S.recent = snap.recent;
+  S.errors = snap.errors;
+  render();
+}
+
+function applyUpdate(m) {
+  if (m.project) S.projects.set(m.project.project_id, m.project);
+  if (m.session) {
+    const sid = m.session.session_id;
+    S.sessions.set(sid, m.session);
+    for (const k of [...S.agents.keys()]) if (k.startsWith(sid + '|')) S.agents.delete(k);
+    for (const a of m.agents || []) S.agents.set(akey(a), a);
+    for (const [id, q] of [...S.requests]) if (q.session_id === sid) S.requests.delete(id);
+    for (const q of m.requests || []) S.requests.set(q.id, q);
+  }
+  if (m.event && !S.recent.some((e) => e.id === m.event.id)) {
+    S.recent.unshift(m.event);
+    S.recent.sort((a, b) => b.hook_ts - a.hook_ts || b.id - a.id);
+    if (S.recent.length > 400) S.recent.length = 400;
+    if (ERROR_EVENTS.has(m.event.event)) {
+      S.errors.unshift(m.event);
+      if (S.errors.length > 100) S.errors.length = 100;
+    }
+  }
+  if (S.drawer && m.event && akey(m.event) === S.drawer) refreshDrawerEvents();
+  scheduleRender();
+}
+
+function connect() {
+  setConn('connecting');
+  const es = new EventSource('api/stream');
+  let resync = true;
+  es.addEventListener('hello', async () => {
+    setConn('live');
+    if (resync) { resync = false; try { await loadSnapshot(); } catch (e) { console.error(e); } }
+  });
+  es.onmessage = (ev) => { try { applyUpdate(JSON.parse(ev.data)); } catch (e) { console.error(e); } };
+  es.onerror = () => { setConn('down'); resync = true; };
+  // On reconnect the server sends "hello" again → full resync.
+  es.addEventListener('open', () => { resync = true; });
+}
+
+function setConn(state) {
+  const c = $('conn');
+  c.className = 'conn ' + (state === 'live' ? 'live' : state === 'down' ? 'down' : '');
+  c.querySelector('.label').textContent = t('conn.' + state);
+}
+
+// ---------- visibility ----------
+function matchesFilter(s) {
+  if (S.filter?.type === 'project' && s.project_id !== S.filter.id) return false;
+  if (S.filter?.type === 'session' && s.session_id !== S.filter.id) return false;
+  return true;
+}
+function sessionVisible(s) {
+  if (!S.showEnded && CLOSED.has(s.state)) return false;
+  return matchesFilter(s);
+}
+const visibleSessions = () => [...S.sessions.values()].filter(sessionVisible);
+
+// ---------- render ----------
+let pending = false;
+function scheduleRender() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => { pending = false; render(); });
+}
+
+function render() {
+  renderCounters();
+  renderTree();
+  renderFilter();
+  renderRequests();
+  renderAgents();
+  renderAlerts();
+  if (!S.frozen) renderTimeline();
+  if (S.drawer) renderDrawerHead();
+}
+
+function renderCounters() {
+  const live = [...S.sessions.values()].filter((s) => !CLOSED.has(s.state));
+  const liveIds = new Set(live.map((s) => s.session_id));
+  const agents = [...S.agents.values()].filter((a) => liveIds.has(a.session_id));
+  const attn = S.requests.size;
+  const c = {
+    attention: attn,
+    working: agents.filter((a) => RUN.has(a.state)).length,
+    idle: agents.filter((a) => a.state === 'idle').length,
+    errors: agents.filter((a) => a.state === 'error').length + [...S.sessions.values()].filter((s) => s.state === 'lost').length,
+    finished: agents.filter((a) => a.state === 'finished').length,
+    sessions: live.length,
+  };
+  const box = $('counters');
+  box.replaceChildren(...Object.entries(c).map(([k, n]) => el('span', {
+    class: 'counter' + (k === 'attention' && n ? ' hot' : '') + (k === 'errors' && n ? ' bad' : '') + (['idle', 'finished'].includes(k) ? ' optional' : ''),
+  }, el('b', { text: n }), t('counters.' + k))));
+  document.title = (attn ? `(${attn}) ` : '') + 'Agent Huddle';
+  $('tab-req').textContent = attn || '';
+}
+
+function renderTree() {
+  const tree = $('tree');
+  const byProject = new Map();
+  for (const s of S.sessions.values()) {
+    if (!S.showEnded && CLOSED.has(s.state)) continue;
+    if (!byProject.has(s.project_id)) byProject.set(s.project_id, []);
+    byProject.get(s.project_id).push(s);
+  }
+  if (!byProject.size) { tree.replaceChildren(el('div', { class: 'empty', text: t('projects.empty') })); return; }
+  const open = new Set([...tree.querySelectorAll('details[open]')].map((d) => d.dataset.id));
+  const first = tree.childElementCount === 0 || tree.querySelector('.empty');
+  const items = [...byProject.entries()].sort((a, b) => maxLast(b[1]) - maxLast(a[1])).map(([pid, sessions]) => {
+    const p = S.projects.get(pid);
+    const det = el('details', { 'data-id': pid, open: first || open.has(pid) });
+    const sum = el('summary', { class: S.filter?.type === 'project' && S.filter.id === pid ? 'sel' : '', title: p?.root || '' },
+      el('span', { class: 'dotstate ' + 's-' + worst(sessions) }),
+      el('span', { class: 'name', text: projectName(p), onclick: (ev) => { ev.preventDefault(); ev.stopPropagation(); setFilter({ type: 'project', id: pid }); } }),
+      el('span', { class: 'kind', text: p?.kind === 'git' ? 'git' : 'dir' }),
+      el('span', { class: 'meta', text: t('projects.sessions', { n: sessions.length }) }));
+    det.append(sum);
+    const kids = el('div', { class: 'children' });
+    for (const s of sessions.sort((a, b) => b.last_event_at - a.last_event_at)) {
+      kids.append(el('div', {
+        class: 'item' + (S.filter?.type === 'session' && S.filter.id === s.session_id ? ' sel' : ''),
+        title: `${s.cwd}\n${s.session_id}`,
+        onclick: () => setFilter({ type: 'session', id: s.session_id }),
+      }, el('span', { class: 'dotstate s-' + s.state }),
+      el('span', { class: 'name', text: sessionName(s) }),
+      s.is_worktree ? el('span', { class: 'kind', text: t('projects.worktree') }) : null,
+      s.branch ? el('span', { class: 'meta', text: s.branch }) : null));
+    }
+    det.append(kids);
+    return det;
+  });
+  tree.replaceChildren(...items);
+}
+const maxLast = (ss) => Math.max(...ss.map((s) => s.last_event_at));
+function worst(ss) {
+  return ss.map((s) => s.state).sort((a, b) => (PRIORITY[a] ?? 9) - (PRIORITY[b] ?? 9))[0] || 'idle';
+}
+
+function setFilter(f) {
+  S.filter = f && S.filter && S.filter.type === f.type && S.filter.id === f.id ? null : f;
+  render();
+}
+function renderFilter() {
+  const bar = $('filterbar');
+  if (!S.filter) { bar.hidden = true; return; }
+  bar.hidden = false;
+  $('filter-label').textContent = S.filter.type === 'project'
+    ? t('filter.project', { name: projectName(S.projects.get(S.filter.id)) })
+    : t('filter.session', { name: sessionName(S.sessions.get(S.filter.id)) });
+}
+
+function renderRequests() {
+  const vis = new Set(visibleSessions().map((s) => s.session_id));
+  const list = [...S.requests.values()].filter((q) => vis.has(q.session_id)).sort((a, b) => a.created_at - b.created_at);
+  $('req-count').textContent = list.length;
+  const box = $('requests');
+  if (!list.length) { box.replaceChildren(el('div', { class: 'empty', text: t('requests.empty') })); return; }
+  box.replaceChildren(...list.map((q) => {
+    const a = S.agents.get(`${q.session_id}|${q.agent_id}`);
+    const s = S.sessions.get(q.session_id);
+    const d = q.detail || {};
+    const body = [];
+    if (q.kind === 'question' && Array.isArray(d.questions)) {
+      for (const qq of d.questions) {
+        body.push(el('div', { text: qq.question }));
+        body.push(el('ul', {}, (qq.options || []).map((o) => el('li', { text: o }))));
+      }
+    } else {
+      const tg = target(d);
+      if (tg) body.push(el('pre', { text: tg }));
+      if (d.description && d.description !== tg) body.push(el('div', { class: 'where', text: d.description }));
+    }
+    return el('div', { class: 'req', onclick: () => openDrawer(`${q.session_id}|${q.agent_id}`) },
+      el('div', { class: 'req-head' },
+        el('span', { text: q.kind === 'question' ? t('requests.question') : t('requests.permission', { tool: q.tool_name }) }),
+        el('span', { class: 'meta', text: t('requests.waiting', { d: dur(nowNs() - q.created_at) }) })),
+      el('div', { class: 'sub', text: `${agentName(a)} · ${projectName(S.projects.get(s?.project_id))} · ${sessionName(s)}` }),
+      ...body,
+      el('div', { class: 'where', text: t('requests.where') }));
+  }));
+}
+
+function orderedAgents() {
+  const sessions = visibleSessions().sort((a, b) =>
+    (PRIORITY[a.state] ?? 9) - (PRIORITY[b.state] ?? 9) || b.last_event_at - a.last_event_at);
+  const out = [];
+  for (const s of sessions) {
+    const mine = [...S.agents.values()].filter((a) => a.session_id === s.session_id);
+    const kids = new Map();
+    for (const a of mine) {
+      const p = a.agent_id === 'main' ? null : (a.parent_agent_id || 'main');
+      if (!kids.has(p)) kids.set(p, []);
+      kids.get(p).push(a);
+    }
+    const seen = new Set();
+    const walk = (id, depth) => {
+      for (const a of (kids.get(id) || []).sort((x, y) => x.started_at - y.started_at)) {
+        if (seen.has(akey(a))) continue;
+        seen.add(akey(a));
+        out.push([a, depth]);
+        walk(a.agent_id, depth + 1);
+      }
+    };
+    walk(null, 0);
+    for (const a of mine) if (!seen.has(akey(a))) out.push([a, 1]); // orphans (parent unknown yet)
+  }
+  return out;
+}
+
+function activityCell(a, s) {
+  const d = a.current_detail || {};
+  const since = dur(nowNs() - a.state_since);
+  const box = el('div', { class: 'activity' });
+  switch (a.state) {
+    case 'tool':
+      box.append(el('div', { text: t('agents.running_for', { tool: a.current_tool, d: ago(a.state_since) }) }));
+      if (target(d)) box.append(el('code', { text: target(d), title: target(d) }));
+      break;
+    case 'waiting_permission':
+      box.append(el('div', { text: t('requests.permission', { tool: a.current_tool }) + ' · ' + t('requests.waiting', { d: since }) }));
+      if (target(d)) box.append(el('code', { text: target(d), title: target(d) }));
+      break;
+    case 'waiting_input': {
+      const q = d.questions?.[0]?.question || '';
+      box.append(el('div', { text: t('state.waiting_input') + ' · ' + since }), q ? el('div', { class: 'sub', text: q }) : null);
+      break;
+    }
+    case 'working':
+      box.append(el('div', { text: t('agents.thinking') + ' · ' + ago(a.state_since) }));
+      break;
+    case 'error':
+      box.append(el('div', { class: 'bad', text: a.error_type || t('state.error') }));
+      break;
+    case 'idle': {
+      const bg = Array.isArray(s?.bg_tasks) ? s.bg_tasks.filter((x) => x.status === 'running').length : 0;
+      box.append(el('div', { text: a.agent_id === 'main' ? t('agents.waiting_prompt') : t('state.idle') }));
+      if (bg && a.agent_id === 'main') box.append(el('div', { class: 'sub', text: t('agents.bg_tasks', { n: bg }) }));
+      if (a.last_message) box.append(el('div', { class: 'sub', text: a.last_message, title: a.last_message }));
+      break;
+    }
+    default:
+      if (a.last_message) box.append(el('div', { class: 'sub', text: a.last_message, title: a.last_message }));
+  }
+  if (a.consecutive_failures >= 3) box.append(el('span', { class: 'tag warn', text: t('agents.consecutive', { n: a.consecutive_failures, tool: a.last_failed_tool }) }));
+  return box;
+}
+
+function renderAgents() {
+  const rows = orderedAgents();
+  $('agent-count').textContent = rows.length;
+  const body = $('agents');
+  if (!rows.length) { body.replaceChildren(el('tr', {}, el('td', { colspan: 7, class: 'empty', text: t('agents.empty') }))); return; }
+  body.replaceChildren(...rows.map(([a, depth]) => {
+    const s = S.sessions.get(a.session_id);
+    const p = S.projects.get(s?.project_id);
+    const parent = a.parent_agent_id ? S.agents.get(`${a.session_id}|${a.parent_agent_id}`) : null;
+    return el('tr', { class: depth ? 'child' : '', onclick: () => openDrawer(akey(a)) },
+      el('td', {}, el('span', { class: 'state s-' + a.state, text: t('state.' + a.state) })),
+      el('td', {},
+        el('div', {}, el('span', { class: 'agent-name', text: (depth ? '↳ '.repeat(1) : '') + agentName(a) }),
+          a.role ? el('span', { class: 'tag', text: a.role }) : null,
+          a.agent_type && a.agent_type !== agentName(a) ? el('span', { class: 'tag', text: a.agent_type }) : null,
+          parent && !a.parent_confirmed ? el('span', { class: 'tag inferred', title: t('detail.parent_inferred'), text: t('agents.parent', { name: agentName(parent) }) + ' ?' }) : null),
+        a.description ? el('div', { class: 'sub', text: a.description, title: a.description }) : null),
+      el('td', {}, activityCell(a, s)),
+      el('td', {}, el('div', { text: projectName(p) }), el('div', { class: 'sub', text: sessionName(s) + (s?.branch ? ' · ' + s.branch : '') })),
+      el('td', { class: 'num', text: a.tool_count }),
+      el('td', { class: 'num' + (a.error_count ? ' bad' : ''), text: a.error_count }),
+      el('td', { class: 'nowrap', title: clock(a.last_event_at), text: ago(a.last_event_at) }));
+  }));
+}
+
+function renderAlerts() {
+  const vis = new Set(visibleSessions().map((s) => s.session_id));
+  const items = [];
+  for (const s of S.sessions.values()) {
+    if (s.state === 'lost' && matchesFilter(s)) {
+      items.push({ ts: s.ended_at || s.last_event_at, sev: 'bad', text: `${projectName(S.projects.get(s.project_id))} · ${sessionName(s, 40)} — ${t('alerts.lost')}`, key: `${s.session_id}|main` });
+    }
+  }
+  for (const a of S.agents.values()) {
+    if (!vis.has(a.session_id)) continue;
+    if (a.state === 'error') items.push({ ts: a.state_since, sev: 'bad', text: `${agentName(a)} — ${t('alerts.api', { err: a.error_type })}`, key: akey(a) });
+    if (a.consecutive_failures >= 3) items.push({ ts: a.last_event_at, sev: 'warn', text: `${agentName(a)} — ${t('alerts.consecutive', { n: a.consecutive_failures, tool: a.last_failed_tool })}`, key: akey(a) });
+  }
+  for (const e of S.errors) {
+    if (!vis.has(e.session_id)) continue;
+    const a = S.agents.get(akey(e));
+    items.push({ ts: e.hook_ts, sev: e.event === 'StopFailure' ? 'bad' : 'warn', text: `${agentName(a)} — ${summary(e)}`, key: akey(e) });
+  }
+  items.sort((a, b) => b.ts - a.ts);
+  const list = items.slice(0, 40);
+  $('alert-count').textContent = list.length;
+  $('tab-alert').textContent = list.filter((i) => i.sev === 'bad').length || '';
+  const box = $('alerts');
+  if (!list.length) { box.replaceChildren(el('div', { class: 'empty', text: t('alerts.empty') })); return; }
+  box.replaceChildren(...list.map((i) => el('div', { class: 'alert ' + i.sev, onclick: () => openDrawer(i.key) },
+    el('span', { class: 'when', text: ago(i.ts) }), el('span', { class: 'what', text: i.text, title: i.text }))));
+}
+
+function summary(e) {
+  const d = e.detail || {};
+  const tg = target(d);
+  switch (e.event) {
+    case 'SessionStart': return t('ev.SessionStart', { source: d.source || '' });
+    case 'SessionEnd': return t('ev.SessionEnd', { reason: d.reason || '' });
+    case 'UserPromptSubmit': return d.system_turn ? t('ev.system_turn', { text: d.task_summary || d.task_status || '' }) : t('ev.prompt', { text: d.prompt || '' });
+    case 'PreToolUse': return t('ev.pre', { tool: e.tool_name, target: tg });
+    case 'PostToolUse': return t('ev.post', { tool: e.tool_name, target: tg, dur: d.duration_ms != null ? `(${Math.round(d.duration_ms)} ms)` : '' });
+    case 'PostToolUseFailure': return t('ev.fail', { tool: e.tool_name, error: d.error || '' });
+    case 'PermissionRequest': return t('ev.PermissionRequest', { tool: e.tool_name, target: tg });
+    case 'PermissionDenied': return t('ev.PermissionDenied', { tool: e.tool_name, reason: d.reason || '' });
+    case 'Notification': return t('ev.Notification', { text: d.message || d.notification_type || '' });
+    case 'SubagentStart': return t('ev.SubagentStart', { type: e.agent_type || '' });
+    case 'SubagentStop': return t('ev.SubagentStop', { text: d.last_message || '' });
+    case 'Stop': return t('ev.Stop', { text: d.last_message || '' });
+    case 'StopFailure': return t('ev.StopFailure', { error: d.error || '' });
+    case 'TeammateIdle': return t('ev.TeammateIdle', { name: d.teammate_name || '' });
+    case 'TaskCreated': return t('ev.TaskCreated', { text: d.task_subject || '' });
+    case 'TaskCompleted': return t('ev.TaskCompleted', { text: d.task_subject || '' });
+    case 'PreCompact': return t('ev.PreCompact', { trigger: d.trigger || '' });
+    case 'PostCompact': return t('ev.PostCompact', { trigger: d.trigger || '' });
+    case 'CwdChanged': return t('ev.CwdChanged');
+    default: return t('ev.other', { name: e.event });
+  }
+}
+
+function timelineItem(e, showWho = true) {
+  const a = S.agents.get(akey(e));
+  const s = S.sessions.get(e.session_id);
+  const cls = 'tl' + (ERROR_EVENTS.has(e.event) ? ' fail' : '') + (e.event === 'PermissionRequest' ? ' perm' : '');
+  const txt = summary(e);
+  return el('li', { class: cls, onclick: () => openDrawer(akey(e)) },
+    el('span', { class: 't', text: clock(e.hook_ts) }),
+    el('div', {},
+      showWho ? el('div', { class: 'who' }, `${agentName(a)} · ${sessionName(s, 28)}`,
+        e.origin !== 'live' ? el('span', { class: 'origin', title: t('origin.' + e.origin + '.hint'), text: t('origin.' + e.origin) }) : null) : null,
+      el('div', { class: 'txt', text: txt, title: txt })));
+}
+
+function renderTimeline() {
+  const vis = new Set(visibleSessions().map((s) => s.session_id));
+  const list = S.recent.filter((e) => vis.has(e.session_id) || (!S.filter && !S.sessions.has(e.session_id))).slice(0, 250);
+  const box = $('timeline');
+  if (!list.length) { box.replaceChildren(el('li', { class: 'empty', text: t('activity.empty') })); return; }
+  box.replaceChildren(...list.map((e) => timelineItem(e)));
+}
+
+// ---------- drawer ----------
+function openDrawer(key) {
+  if (!S.agents.has(key)) return;
+  S.drawer = key;
+  $('drawer').hidden = false;
+  $('drawer-backdrop').hidden = false;
+  renderDrawer();
+  refreshDrawerEvents();
+}
+function closeDrawer() {
+  S.drawer = null;
+  $('drawer').hidden = true;
+  $('drawer-backdrop').hidden = true;
+}
+function renderDrawerHead() {
+  const a = S.agents.get(S.drawer);
+  if (!a) return;
+  $('drawer-title').textContent = `${agentName(a)} — ${t('state.' + a.state)}`;
+  const st = document.getElementById('drawer-state');
+  if (st) st.textContent = `${t('state.' + a.state)} · ${t('detail.since', { d: dur(nowNs() - a.state_since) })}`;
+}
+function renderDrawer() {
+  const a = S.agents.get(S.drawer);
+  if (!a) return;
+  const s = S.sessions.get(a.session_id);
+  const p = S.projects.get(s?.project_id);
+  const parent = a.parent_agent_id ? S.agents.get(`${a.session_id}|${a.parent_agent_id}`) : null;
+  const kv = (k, v, mono) => [el('dt', { text: t(k) }), el('dd', { class: mono ? 'mono' : '', text: v || t('common.none') })];
+  const alias = el('input', { type: 'text', value: a.alias || '', maxlength: 60, placeholder: agentName({ ...a, alias: '' }) });
+  const role = el('input', { type: 'text', value: a.role || '', maxlength: 60 });
+  const saved = el('span', { class: 'meta' });
+  const save = el('button', { class: 'btn primary', type: 'button', text: t('common.save'), onclick: async () => {
+    const r = await fetch('api/agents/label', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session_id: a.session_id, agent_id: a.agent_id, alias: alias.value, role: role.value }) });
+    saved.textContent = r.ok ? t('common.saved') : 'error ' + r.status;
+  } });
+  const cur = a.current_detail && a.current_tool ? `${a.current_tool}: ${target(a.current_detail)}` : '';
+  $('drawer-body').replaceChildren(...[
+    el('div', { class: 'note', id: 'drawer-state' }),
+    el('section', {}, el('h2', { text: t('detail.labels') }),
+      el('div', { class: 'form-row' }, el('label', {}, t('detail.alias'), alias), el('label', {}, t('detail.role'), role), save, saved)),
+    el('section', {}, el('h2', { text: t('detail.title') }), el('dl', { class: 'kv' },
+      kv('detail.description', a.description),
+      kv('detail.parent', parent ? `${agentName(parent)} — ${a.parent_confirmed ? t('detail.parent_confirmed') : t('detail.parent_inferred')}` : (a.agent_id === 'main' ? '' : t('common.none'))),
+      kv('detail.current', cur, true),
+      kv('detail.project', p ? `${projectName(p)} (${p.root})` : ''),
+      kv('detail.cwd', s?.cwd, true),
+      kv('detail.branch', s?.branch ? `${s.branch}${s.is_worktree ? ' · ' + t('projects.worktree') : ''}` : ''),
+      kv('detail.mode', s?.permission_mode),
+      [el('dt', { text: t('agents.col.tools') }), el('dd', { text: t('detail.counts', { tools: a.tool_count, errors: a.error_count }) })])),
+    a.last_message ? el('section', {}, el('h2', { text: t('detail.last_message') }), el('div', { class: 'msg', text: a.last_message })) : null,
+    el('section', {}, el('h2', { text: t('detail.identity') }), el('dl', { class: 'kv' },
+      kv('detail.session_id', a.session_id, true),
+      kv('detail.agent_id', a.agent_id, true),
+      kv('detail.agent_type', a.agent_type, true),
+      kv('detail.teammate', a.teammate_name, true),
+      kv('detail.pid', s?.claude_pid ? String(s.claude_pid) : '', true),
+      kv('detail.transcript', a.transcript_path || s?.transcript_path, true))),
+    el('section', {}, el('h2', { text: t('detail.events') }), el('ol', { class: 'timeline', id: 'drawer-events' })),
+  ].filter(Boolean));
+  renderDrawerHead();
+}
+async function refreshDrawerEvents() {
+  const a = S.agents.get(S.drawer);
+  if (!a) return;
+  const r = await fetch(`api/events?session=${encodeURIComponent(a.session_id)}&agent=${encodeURIComponent(a.agent_id)}&limit=300`, { cache: 'no-store' });
+  if (!r.ok) return;
+  const rows = await r.json();
+  const box = document.getElementById('drawer-events');
+  if (box) box.replaceChildren(...rows.map((e) => timelineItem(e, false)));
+}
+
+// ---------- chrome ----------
+function setTab(tab) {
+  S.tab = tab;
+  document.querySelectorAll('[data-tab]').forEach((n) => n.classList.toggle('active', n.dataset.tab === tab));
+}
+const THEMES = ['dark', 'light', 'auto'];
+function applyTheme(th) {
+  document.documentElement.dataset.theme = th;
+  $('theme-btn').textContent = t('theme.' + th);
+  try { localStorage.setItem('huddle.theme', th); } catch { /* storage unavailable */ }
+}
+
+async function init() {
+  let lang = 'es';
+  try { lang = localStorage.getItem('huddle.lang') || 'es'; } catch { /* default */ }
+  try { dict = await (await fetch(`i18n/${lang}.json`)).json(); } catch { dict = await (await fetch('i18n/es.json')).json(); }
+  document.documentElement.lang = lang;
+  document.querySelectorAll('[data-i18n]').forEach((n) => { n.textContent = t(n.dataset.i18n); });
+
+  let th = 'dark';
+  try { th = localStorage.getItem('huddle.theme') || 'dark'; } catch { /* default */ }
+  applyTheme(THEMES.includes(th) ? th : 'dark');
+  $('theme-btn').addEventListener('click', () => applyTheme(THEMES[(THEMES.indexOf(document.documentElement.dataset.theme) + 1) % 3]));
+  $('show-ended').addEventListener('change', (e) => { S.showEnded = e.target.checked; render(); });
+  $('pause-feed').addEventListener('change', (e) => { S.frozen = e.target.checked; if (!S.frozen) renderTimeline(); });
+  $('filter-clear').addEventListener('click', () => { S.filter = null; render(); });
+  $('drawer-close').addEventListener('click', closeDrawer);
+  $('drawer-backdrop').addEventListener('click', closeDrawer);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
+  document.querySelectorAll('#tabbar button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+  setTab('requests');
+
+  try { await loadSnapshot(); } catch (e) { console.error(e); }
+  connect();
+  setInterval(() => { if (!document.hidden) scheduleRender(); }, 1000);
+}
+
+init();

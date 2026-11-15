@@ -1,0 +1,136 @@
+// Package config resolves Agent Huddle's local paths, port and ingest token.
+package config
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+)
+
+const (
+	DefaultPort = 7357
+	appDirName  = "AgentHuddle"
+)
+
+// Config holds everything both the server and the hook forwarder need.
+type Config struct {
+	DataDir string `json:"-"`
+	Port    int    `json:"port"`
+	// Listen is the bind address. Default is loopback only.
+	Listen string `json:"listen"`
+}
+
+// DataDir returns the per-user data directory.
+// Windows: %LOCALAPPDATA%\AgentHuddle. Others: $XDG_DATA_HOME/agent-huddle or ~/.local/share/agent-huddle.
+// AGENT_HUDDLE_HOME overrides everything (used by tests and portable installs).
+func DataDir() (string, error) {
+	if v := os.Getenv("AGENT_HUDDLE_HOME"); v != "" {
+		return v, nil
+	}
+	if runtime.GOOS == "windows" {
+		if v := os.Getenv("LOCALAPPDATA"); v != "" {
+			return filepath.Join(v, appDirName), nil
+		}
+	}
+	if v := os.Getenv("XDG_DATA_HOME"); v != "" {
+		return filepath.Join(v, "agent-huddle"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".local", "share", "agent-huddle"), nil
+}
+
+// ClaudeDir returns Claude Code's config dir ($CLAUDE_CONFIG_DIR or ~/.claude).
+func ClaudeDir() (string, error) {
+	if v := os.Getenv("CLAUDE_CONFIG_DIR"); v != "" {
+		return v, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".claude"), nil
+}
+
+// Load reads config.json from the data dir, falling back to defaults. It never fails because the
+// file is missing; the hook forwarder must stay cheap and silent.
+func Load() (*Config, error) {
+	dir, err := DataDir()
+	if err != nil {
+		return nil, err
+	}
+	c := &Config{DataDir: dir, Port: DefaultPort, Listen: "127.0.0.1"}
+	b, err := os.ReadFile(filepath.Join(dir, "config.json"))
+	if err == nil {
+		if err := json.Unmarshal(b, c); err != nil {
+			return nil, fmt.Errorf("config.json inválido: %w", err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	if v := os.Getenv("AGENT_HUDDLE_PORT"); v != "" {
+		var p int
+		if _, err := fmt.Sscanf(v, "%d", &p); err == nil && p > 0 && p < 65536 {
+			c.Port = p
+		}
+	}
+	if c.Port <= 0 || c.Port > 65535 {
+		c.Port = DefaultPort
+	}
+	if c.Listen == "" {
+		c.Listen = "127.0.0.1"
+	}
+	return c, nil
+}
+
+func (c *Config) DBPath() string    { return filepath.Join(c.DataDir, "huddle.db") }
+func (c *Config) SpoolDir() string  { return filepath.Join(c.DataDir, "spool") }
+func (c *Config) TokenPath() string { return filepath.Join(c.DataDir, "token") }
+func (c *Config) IngestURL() string {
+	return fmt.Sprintf("http://127.0.0.1:%d/api/ingest", c.Port)
+}
+
+// EnsureDirs creates the data and spool directories with user-only permissions.
+func (c *Config) EnsureDirs() error {
+	if err := os.MkdirAll(c.DataDir, 0o700); err != nil {
+		return err
+	}
+	return os.MkdirAll(c.SpoolDir(), 0o700)
+}
+
+// Token returns the ingest token, creating it on first use (server side).
+func (c *Config) Token(create bool) (string, error) {
+	b, err := os.ReadFile(c.TokenPath())
+	if err == nil {
+		t := strings.TrimSpace(string(b))
+		if len(t) >= 32 {
+			return t, nil
+		}
+	}
+	if !create {
+		if err == nil {
+			err = errors.New("token inválido")
+		}
+		return "", err
+	}
+	if err := c.EnsureDirs(); err != nil {
+		return "", err
+	}
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	t := hex.EncodeToString(raw)
+	if err := os.WriteFile(c.TokenPath(), []byte(t), 0o600); err != nil {
+		return "", err
+	}
+	return t, nil
+}
