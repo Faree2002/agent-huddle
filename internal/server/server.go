@@ -40,6 +40,8 @@ type Server struct {
 	hub      *hub
 	stopOnce sync.Once
 	stop     chan struct{}
+	// LAN is nil unless network access was explicitly enabled (serve --lan).
+	LAN *LAN
 	// LostGrace: a session is only marked lost if its process is gone AND it was quiet this long.
 	LostGrace time.Duration
 }
@@ -61,6 +63,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/events", s.handleEvents)
 	mux.HandleFunc("GET /api/stream", s.handleStream)
 	mux.HandleFunc("POST /api/agents/label", s.handleLabel)
+	mux.HandleFunc("GET /login", s.handleLoginPage)
+	mux.HandleFunc("POST /api/login", s.handleLogin)
 	if s.Static != nil {
 		mux.Handle("GET /", http.FileServer(http.FS(s.Static)))
 	}
@@ -78,7 +82,10 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Frame-Options", "DENY")
-		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		if !isLoopback(r) && !s.lanGate(w, r) {
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -95,6 +102,13 @@ func (s *Server) hostAllowed(host string) bool {
 	switch h {
 	case "127.0.0.1", "localhost", "::1":
 		return true
+	}
+	// With LAN access on, the phone uses the PC's private IP as Host. A literal private IP is
+	// safe against DNS rebinding (that attack needs a domain name in Host).
+	if s.LAN != nil {
+		if ip := net.ParseIP(h); ip != nil && (ip.IsPrivate() || ip.IsLinkLocalUnicast()) {
+			return true
+		}
 	}
 	return false
 }
