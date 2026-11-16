@@ -33,7 +33,7 @@
 - Reglas de bloqueo configurables (2 min permiso, 5 min sin actividad salvo herramienta en curso, 3 fallos, repetición, errores de API inmediatos) con severidades.
 - Consumo de tokens por agente/sesión (OpenTelemetry local + transcripts para teammates).
 - Recuperación de sesiones previas desde transcripts, marcada como **recuperado**.
-- Acceso LAN para el celular con autenticación de UI.
+- ✅ Adelantado: acceso desde el celular en la red local (`serve --lan`) con código de acceso, bloqueo por intentos y cookie de sesión. Pendiente de validar en un Wi-Fi real.
 - Retención: **30 días** de metadatos y eventos (decidido), con redacción de datos sensibles y sin copiar los transcripts originales.
 
 ## Etapa 3 — Intervención

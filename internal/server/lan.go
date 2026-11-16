@@ -1,0 +1,252 @@
+package server
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"html"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+// LAN access (opt-in with `huddle serve --lan`).
+//
+// Rules:
+//   - requests from this PC (loopback) work as before, no login;
+//   - requests from other devices need a session cookie obtained with the access code;
+//   - the ingest endpoint is never reachable from the network;
+//   - repeated wrong codes lock that device out for a while.
+
+const (
+	cookieName   = "huddle_session"
+	codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // no 0/O/1/I
+	codeLen      = 8
+	maxFailures  = 5
+	lockout      = 5 * time.Minute
+)
+
+// LAN holds the access code and login throttling.
+type LAN struct {
+	Code   string
+	secret []byte
+
+	mu    sync.Mutex
+	fails map[string]*failRec
+}
+
+type failRec struct {
+	n     int
+	until time.Time
+}
+
+// LoadLAN reads (or creates) the access code and cookie secret in dataDir.
+func LoadLAN(dataDir string) (*LAN, error) {
+	code, err := loadOrCreate(filepath.Join(dataDir, "lan-code"), func() (string, error) {
+		b := make([]byte, codeLen)
+		if _, err := rand.Read(b); err != nil {
+			return "", err
+		}
+		out := make([]byte, codeLen)
+		for i, v := range b {
+			out[i] = codeAlphabet[int(v)%len(codeAlphabet)]
+		}
+		return string(out), nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	sec, err := loadOrCreate(filepath.Join(dataDir, "lan-secret"), func() (string, error) {
+		b := make([]byte, 32)
+		if _, err := rand.Read(b); err != nil {
+			return "", err
+		}
+		return hex.EncodeToString(b), nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &LAN{Code: normCode(code), secret: []byte(sec), fails: map[string]*failRec{}}, nil
+}
+
+func loadOrCreate(path string, gen func() (string, error)) (string, error) {
+	if b, err := os.ReadFile(path); err == nil {
+		if v := strings.TrimSpace(string(b)); len(v) >= codeLen {
+			return v, nil
+		}
+	}
+	v, err := gen()
+	if err != nil {
+		return "", err
+	}
+	return v, os.WriteFile(path, []byte(v), 0o600)
+}
+
+func normCode(s string) string {
+	s = strings.ToUpper(s)
+	s = strings.NewReplacer(" ", "", "-", "", "\t", "", "\n", "", "\r", "").Replace(s)
+	return s
+}
+
+// cookieValue is derived from the secret and the code: changing either logs every device out.
+func (l *LAN) cookieValue() string {
+	m := hmac.New(sha256.New, l.secret)
+	m.Write([]byte("session:" + l.Code))
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+func (l *LAN) authed(r *http.Request) bool {
+	c, err := r.Cookie(cookieName)
+	if err != nil {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(c.Value), []byte(l.cookieValue())) == 1
+}
+
+// locked reports whether ip is currently locked out.
+func (l *LAN) locked(ip string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	f := l.fails[ip]
+	return f != nil && f.n >= maxFailures && time.Now().Before(f.until)
+}
+
+func (l *LAN) fail(ip string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	f := l.fails[ip]
+	if f == nil || time.Now().After(f.until) {
+		f = &failRec{}
+		l.fails[ip] = f
+	}
+	f.n++
+	f.until = time.Now().Add(lockout)
+	if len(l.fails) > 1000 { // bounded memory
+		for k, v := range l.fails {
+			if time.Now().After(v.until) {
+				delete(l.fails, k)
+			}
+		}
+	}
+}
+
+func (l *LAN) ok(ip string) {
+	l.mu.Lock()
+	delete(l.fails, ip)
+	l.mu.Unlock()
+}
+
+func remoteIP(r *http.Request) net.IP {
+	h, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		h = r.RemoteAddr
+	}
+	return net.ParseIP(h)
+}
+
+func isLoopback(r *http.Request) bool {
+	ip := remoteIP(r)
+	return ip != nil && ip.IsLoopback()
+}
+
+// lanGate decides whether a non-loopback request may continue. It writes the response itself
+// when it returns false.
+func (s *Server) lanGate(w http.ResponseWriter, r *http.Request) bool {
+	if s.LAN == nil {
+		http.Error(w, "acceso por red deshabilitado", http.StatusForbidden)
+		return false
+	}
+	ip := remoteIP(r)
+	if ip == nil || !(ip.IsPrivate() || ip.IsLinkLocalUnicast()) {
+		http.Error(w, "solo red local", http.StatusForbidden)
+		return false
+	}
+	p := r.URL.Path
+	switch {
+	case p == "/api/ingest":
+		http.Error(w, "no disponible por red", http.StatusForbidden)
+		return false
+	case p == "/login" || p == "/api/login" || p == "/style.css":
+		return true
+	case s.LAN.authed(r):
+		return true
+	case strings.HasPrefix(p, "/api/"):
+		http.Error(w, "sesión requerida", http.StatusUnauthorized)
+		return false
+	default:
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return false
+	}
+}
+
+func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
+	msg := ""
+	switch r.URL.Query().Get("e") {
+	case "1":
+		msg = "Código incorrecto."
+	case "2":
+		msg = "Demasiados intentos. Esperá 5 minutos."
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write([]byte(`<!doctype html><html lang="es" data-theme="dark"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Agent Huddle</title>
+<link rel="stylesheet" href="style.css"></head><body><main class="login">
+<h1>Agent Huddle</h1>
+<p>Ingresá el código de acceso que muestra Agent Huddle en la PC.</p>
+<form method="post" action="api/login">
+<input type="text" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" required autofocus aria-label="Código de acceso">
+<button class="btn primary" type="submit">Entrar</button>
+</form><p class="login-err" role="alert">` + html.EscapeString(msg) + `</p></main></body></html>`))
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	if s.LAN == nil {
+		http.NotFound(w, r)
+		return
+	}
+	ip := "?"
+	if p := remoteIP(r); p != nil {
+		ip = p.String()
+	}
+	if s.LAN.locked(ip) {
+		http.Redirect(w, r, "/login?e=2", http.StatusSeeOther)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	code := normCode(r.PostFormValue("code"))
+	if subtle.ConstantTimeCompare([]byte(code), []byte(s.LAN.Code)) != 1 {
+		s.LAN.fail(ip)
+		s.Log.Printf("acceso por red: código incorrecto desde %s", ip)
+		http.Redirect(w, r, "/login?e=1", http.StatusSeeOther)
+		return
+	}
+	s.LAN.ok(ip)
+	s.Log.Printf("acceso por red: dispositivo %s autorizado", ip)
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: s.LAN.cookieValue(), Path: "/", HttpOnly: true,
+		SameSite: http.SameSiteStrictMode, MaxAge: 30 * 24 * 3600})
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// LANAddrs lists this machine's private IPv4 addresses (what to type on the phone).
+func LANAddrs() []string {
+	var out []string
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil
+	}
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok {
+			if ip := n.IP.To4(); ip != nil && ip.IsPrivate() {
+				out = append(out, ip.String())
+			}
+		}
+	}
+	return out
+}

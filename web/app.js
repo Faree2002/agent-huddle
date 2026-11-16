@@ -66,6 +66,7 @@ function target(d) {
 // ---------- data ----------
 async function loadSnapshot() {
   const r = await fetch('api/snapshot', { cache: 'no-store' });
+  if (r.status === 401) { location.href = 'login'; return; }
   if (!r.ok) throw new Error('snapshot ' + r.status);
   const snap = await r.json();
   S.skewMs = snap.now / 1e6 - Date.now();

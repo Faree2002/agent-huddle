@@ -20,6 +20,16 @@ Huddle no usa modelos para supervisar: escucha los hooks que Claude Code ya ejec
    ```
 4. Usá Claude Code como siempre. Las sesiones aparecen solas.
 
+### Verlo desde el celular (misma red Wi-Fi)
+
+```powershell
+C:\Tools\AgentHuddle\huddle.exe serve --lan
+```
+
+La consola muestra la dirección (`http://<IP-de-la-PC>:7357`) y un **código de acceso** de 8 caracteres. Abrí esa dirección en el navegador del celular e ingresá el código (una vez cada 30 días por dispositivo). Si Windows pregunta por el firewall, permití el acceso en redes **privadas**.
+
+Sin `--lan`, Huddle solo responde en la propia PC. Con `--lan`: los hooks siguen aceptándose solo desde la PC, 5 códigos incorrectos bloquean ese dispositivo 5 minutos, y solo se aceptan direcciones de red privada. La conexión es HTTP sin cifrar: usalo en un Wi-Fi de confianza. Para cambiar el código, borrá `lan-code` en la carpeta de datos.
+
 Diagnóstico: `huddle.exe status`. Desinstalar hooks: `huddle.exe uninstall-hooks`.
 
 Datos en `%LOCALAPPDATA%\AgentHuddle` (base SQLite, token, spool). Si Huddle está cerrado, los eventos se guardan en el spool y se cargan al abrirlo (marcados como **diferidos**).

@@ -27,12 +27,13 @@ import (
 	"agenthuddle/web"
 )
 
-var version = "0.1.0-dev"
+var version = "0.2.0-dev"
 
 const usage = `Agent Huddle %s — centro de operaciones para agentes de Claude Code
 
 Uso:
-  huddle serve [--port N] [--open]        Inicia el servidor y la interfaz (http://127.0.0.1:7357)
+  huddle serve [--port N] [--open] [--lan]  Inicia el servidor y la interfaz (http://127.0.0.1:7357)
+                                          --lan: permite verlo desde el celular en la misma red (con código)
   huddle install-hooks [--dry-run]        Registra los hooks de observación en ~/.claude/settings.json
   huddle uninstall-hooks [--dry-run]      Quita únicamente los hooks de Agent Huddle
   huddle status                           Diagnóstico: servidor, hooks, base de datos, spool
@@ -86,6 +87,7 @@ func serve(args []string) error {
 	fsg := flag.NewFlagSet("serve", flag.ContinueOnError)
 	port := fsg.Int("port", 0, "puerto (por defecto 7357 o config.json)")
 	open := fsg.Bool("open", false, "abrir el navegador al iniciar")
+	lan := fsg.Bool("lan", false, "permitir acceso desde otros dispositivos de la red local (pide código)")
 	if err := fsg.Parse(args); err != nil {
 		return err
 	}
@@ -97,7 +99,7 @@ func serve(args []string) error {
 		cfg.Port = *port
 	}
 	if cfg.Listen != "127.0.0.1" && cfg.Listen != "localhost" {
-		return errors.New(`por ahora Agent Huddle solo escucha en 127.0.0.1; el acceso por red local llegará con autenticación de interfaz`)
+		return errors.New(`"listen" en config.json debe ser 127.0.0.1; para acceso por red local usá: huddle serve --lan`)
 	}
 	if err := cfg.EnsureDirs(); err != nil {
 		return err
@@ -116,13 +118,37 @@ func serve(args []string) error {
 		return err
 	}
 	addr := fmt.Sprintf("127.0.0.1:%d", cfg.Port)
-	ln, err := net.Listen("tcp", addr)
+	bind := addr
+	var lanAuth *server.LAN
+	if *lan {
+		if lanAuth, err = server.LoadLAN(cfg.DataDir); err != nil {
+			return err
+		}
+		bind = fmt.Sprintf("0.0.0.0:%d", cfg.Port)
+	}
+	ln, err := net.Listen("tcp4", bind)
 	if err != nil {
-		return fmt.Errorf("no se pudo escuchar en %s (¿Agent Huddle ya está abierto?): %w", addr, err)
+		return fmt.Errorf("no se pudo escuchar en %s (¿Agent Huddle ya está abierto?): %w", bind, err)
 	}
 	lg := log.New(os.Stderr, "", log.LstdFlags)
 	srv := server.New(cfg, st, token, static, version, lg)
+	srv.LAN = lanAuth
 	url := "http://" + addr
+	if lanAuth != nil {
+		fmt.Println()
+		fmt.Println("  ACCESO DESDE EL CELULAR (misma red Wi-Fi)")
+		ips := server.LANAddrs()
+		if len(ips) == 0 {
+			fmt.Println("  No se encontró una IP de red local. ¿La PC está conectada al Wi-Fi?")
+		}
+		for _, ip := range ips {
+			fmt.Printf("  Abrí en el navegador del celular:  http://%s:%d\n", ip, cfg.Port)
+		}
+		fmt.Printf("  Código de acceso:                  %s\n", lanAuth.Code)
+		fmt.Println("  Si Windows pregunta por el firewall, permití el acceso en redes PRIVADAS.")
+		fmt.Println("  La conexión no está cifrada: usalo solo en una red Wi-Fi de confianza.")
+		fmt.Println()
+	}
 	lg.Printf("Agent Huddle %s escuchando en %s (datos: %s)", version, url, cfg.DataDir)
 	if *open {
 		go func() { time.Sleep(300 * time.Millisecond); openBrowser(url) }()
