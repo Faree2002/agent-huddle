@@ -34,7 +34,7 @@
 - Consumo de tokens por agente/sesión (OpenTelemetry local + transcripts para teammates).
 - Recuperación de sesiones previas desde transcripts, marcada como **recuperado**.
 - ✅ Adelantado: acceso desde el celular en la red local (`serve --lan`) con código de acceso, bloqueo por intentos y cookie de sesión. Pendiente de validar en un Wi-Fi real.
-- Retención: **30 días** de metadatos y eventos (decidido), con redacción de datos sensibles y sin copiar los transcripts originales.
+- ✅ Hecho en la auditoría: retención de **30 días** (`retention_days`), con redacción de datos sensibles y sin copiar los transcripts originales.
 
 ## Etapa 3 — Intervención
 - Aprobaciones desde Huddle con ventana de 60 s y respaldo al diálogo normal; nunca auto-aprobar.
