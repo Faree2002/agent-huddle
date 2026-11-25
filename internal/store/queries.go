@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"time"
 )
 
@@ -380,4 +381,34 @@ func rawOrNull(s string) json.RawMessage {
 		return json.RawMessage("null")
 	}
 	return json.RawMessage(s)
+}
+
+// Prune deletes data older than the retention cutoff: events, requests and ended sessions (with
+// their agents and spawn links). Live sessions are never pruned. Returns rows removed per table.
+func (s *Store) Prune(before time.Time) (map[string]int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cut := before.UnixNano()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	out := map[string]int64{}
+	stmts := []struct{ name, q string }{
+		{"events", `DELETE FROM events WHERE hook_ts < ? AND session_id NOT IN (SELECT session_id FROM sessions WHERE ended_at IS NULL)`},
+		{"requests", `DELETE FROM requests WHERE resolved_at IS NOT NULL AND resolved_at < ?`},
+		{"agents", `DELETE FROM agents WHERE session_id IN (SELECT session_id FROM sessions WHERE ended_at IS NOT NULL AND ended_at < ?)`},
+		{"spawns", `DELETE FROM spawns WHERE session_id IN (SELECT session_id FROM sessions WHERE ended_at IS NOT NULL AND ended_at < ?)`},
+		{"sessions", `DELETE FROM sessions WHERE ended_at IS NOT NULL AND ended_at < ?`},
+		{"projects", `DELETE FROM projects WHERE last_seen < ? AND project_id NOT IN (SELECT DISTINCT project_id FROM sessions)`},
+	}
+	for _, st := range stmts {
+		res, err := tx.Exec(st.q, cut)
+		if err != nil {
+			return nil, fmt.Errorf("prune %s: %w", st.name, err)
+		}
+		out[st.name], _ = res.RowsAffected()
+	}
+	return out, tx.Commit()
 }

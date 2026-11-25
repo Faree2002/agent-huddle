@@ -24,6 +24,8 @@ type Config struct {
 	Port    int    `json:"port"`
 	// Listen is the bind address. Default is loopback only.
 	Listen string `json:"listen"`
+	// RetentionDays: events and ended sessions older than this are deleted (default 30).
+	RetentionDays int `json:"retention_days"`
 }
 
 // DataDir returns the per-user data directory.
@@ -84,6 +86,9 @@ func Load() (*Config, error) {
 	}
 	if c.Port <= 0 || c.Port > 65535 {
 		c.Port = DefaultPort
+	}
+	if c.RetentionDays <= 0 {
+		c.RetentionDays = 30
 	}
 	if c.Listen == "" {
 		c.Listen = "127.0.0.1"

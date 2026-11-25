@@ -233,3 +233,29 @@ func mustApply(t *testing.T, s *Store, e *ingest.Event) {
 		t.Fatal(err)
 	}
 }
+
+func TestPruneKeepsLiveSessions(t *testing.T) {
+	s := testStore(t)
+	old := time.Now().AddDate(0, 0, -40).UnixNano()
+	// ended long ago → pruned
+	mustApply(t, s, ev(t, old, `{"session_id":"gone","hook_event_name":"SessionStart","cwd":"/w"}`))
+	mustApply(t, s, ev(t, old+1, `{"session_id":"gone","hook_event_name":"SessionEnd","reason":"other"}`))
+	// started long ago but still running → kept, with its events
+	mustApply(t, s, ev(t, old, `{"session_id":"live","hook_event_name":"SessionStart","cwd":"/w"}`))
+	n, err := s.Prune(time.Now().AddDate(0, 0, -30))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n["sessions"] != 1 || n["events"] != 2 {
+		t.Errorf("pruned %v", n)
+	}
+	if ss, _, _, _ := s.SessionView("live"); ss == nil {
+		t.Error("live session was pruned")
+	}
+	if ev, _ := s.Events(EventFilter{SessionID: "live"}); len(ev) != 1 {
+		t.Errorf("live session events = %d", len(ev))
+	}
+	if ss, _, _, _ := s.SessionView("gone"); ss != nil {
+		t.Error("old session kept")
+	}
+}

@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"agenthuddle/internal/config"
+	"agenthuddle/internal/ingest"
 )
 
 const (
@@ -55,7 +56,12 @@ func Run(stdin io.Reader) {
 	}
 	cfg, err := config.Load()
 	if err != nil {
-		return
+		// Broken config.json: still keep the event (spool in the default data dir) instead of losing it.
+		dir, derr := config.DataDir()
+		if derr != nil {
+			return
+		}
+		cfg = &config.Config{DataDir: dir, Port: config.DefaultPort, Listen: "127.0.0.1"}
 	}
 	if post(cfg, body) {
 		return
@@ -117,43 +123,73 @@ func Slim(raw []byte) json.RawMessage {
 		m["tool_response"] = slimResponse(tr)
 	}
 	if ti, ok := m["tool_input"].(map[string]any); ok {
+		dropContent(ti, 0)
 		cutStrings(ti, maxInputString, 0)
 	}
-	for _, k := range []string{"last_assistant_message", "prompt", "message", "error"} {
-		if s, ok := m[k].(string); ok && len(s) > maxMessageChars {
-			m[k] = Trunc(s, maxMessageChars)
+	for _, k := range []string{"last_assistant_message", "prompt", "message", "error", "error_details", "reason", "title"} {
+		if s, ok := m[k].(string); ok {
+			m[k] = Trunc(ingest.Redact(s), maxMessageChars)
 		}
 	}
 	b, err := json.Marshal(m)
 	if err != nil {
-		return raw
+		b, _ = json.Marshal(map[string]any{"hook_event_name": "_invalid", "size": len(raw)})
 	}
 	return b
 }
 
-func slimResponse(v any) any {
-	switch t := v.(type) {
-	case map[string]any:
-		out := map[string]any{}
-		for k, val := range t {
-			switch s := val.(type) {
-			case bool, float64, nil:
-				out[k] = s
-			case string:
-				if len(s) <= 200 {
-					out[k] = s
-				} else {
-					out[k+"_len"] = len(s)
+// contentKeys hold file contents or edit text. They are replaced by their length before the
+// event leaves the hook, so they never travel to the server nor land in the spool on disk.
+var contentKeys = map[string]bool{
+	"content": true, "old_string": true, "new_string": true, "new_source": true,
+	"old_str": true, "new_str": true, "file_text": true, "patch": true, "diff": true,
+}
+
+func dropContent(m map[string]any, depth int) {
+	if depth > 4 {
+		return
+	}
+	for k, v := range m {
+		if contentKeys[k] {
+			if s, ok := v.(string); ok {
+				delete(m, k)
+				m[k+"_len"] = len(s)
+				continue
+			}
+		}
+		switch t := v.(type) {
+		case map[string]any:
+			dropContent(t, depth+1)
+		case []any:
+			for _, e := range t {
+				if mm, ok := e.(map[string]any); ok {
+					dropContent(mm, depth+1)
 				}
 			}
 		}
-		out["_slim"] = true
-		return out
-	case string:
-		return map[string]any{"_slim": true, "text_len": len(t)}
-	default:
-		return map[string]any{"_slim": true}
 	}
+}
+
+// responseKeys are the only tool_response fields Huddle uses (subagent linking, async status).
+// Everything else (stdout, file contents, results) is dropped inside the hook.
+var responseKeys = map[string]bool{"agentId": true, "status": true, "isAsync": true, "interrupted": true}
+
+func slimResponse(v any) any {
+	out := map[string]any{"_slim": true}
+	if t, ok := v.(map[string]any); ok {
+		for k, val := range t {
+			if !responseKeys[k] {
+				continue
+			}
+			switch x := val.(type) {
+			case bool, float64:
+				out[k] = x
+			case string:
+				out[k] = Trunc(x, 200)
+			}
+		}
+	}
+	return out
 }
 
 func cutStrings(m map[string]any, max, depth int) {
@@ -163,15 +199,13 @@ func cutStrings(m map[string]any, max, depth int) {
 	for k, v := range m {
 		switch t := v.(type) {
 		case string:
-			if len(t) > max {
-				m[k] = Trunc(t, max)
-			}
+			m[k] = Trunc(ingest.Redact(t), max)
 		case map[string]any:
 			cutStrings(t, max, depth+1)
 		case []any:
 			for i, e := range t {
-				if s, ok := e.(string); ok && len(s) > max {
-					t[i] = Trunc(s, max)
+				if s, ok := e.(string); ok {
+					t[i] = Trunc(ingest.Redact(s), max)
 				} else if mm, ok := e.(map[string]any); ok {
 					cutStrings(mm, max, depth+1)
 				}

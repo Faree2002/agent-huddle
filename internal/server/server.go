@@ -280,7 +280,9 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 func (s *Server) Run(ln net.Listener) error {
 	go s.loop(5*time.Second, s.drainSpool)
 	go s.loop(15*time.Second, s.checkLiveness)
+	go s.loop(6*time.Hour, s.prune)
 	s.drainSpool()
+	s.prune()
 	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	err := srv.Serve(ln)
 	s.Stop()
@@ -333,6 +335,28 @@ func (s *Server) drainSpool() {
 			continue
 		}
 		_ = os.Remove(p)
+	}
+}
+
+// prune applies the retention policy to the database and to quarantined spool files.
+func (s *Server) prune() {
+	days := s.Cfg.RetentionDays
+	if days <= 0 {
+		days = 30
+	}
+	cut := time.Now().AddDate(0, 0, -days)
+	if n, err := s.Store.Prune(cut); err != nil {
+		s.Log.Printf("retención: %v", err)
+	} else if n["events"]+n["sessions"] > 0 {
+		s.Log.Printf("retención (%d días): %d eventos y %d sesiones eliminadas", days, n["events"], n["sessions"])
+	}
+	bad := filepath.Join(s.Cfg.SpoolDir(), "bad")
+	if ents, err := os.ReadDir(bad); err == nil {
+		for _, e := range ents {
+			if info, err := e.Info(); err == nil && info.ModTime().Before(cut) {
+				_ = os.Remove(filepath.Join(bad, e.Name()))
+			}
+		}
 	}
 }
 

@@ -1,4 +1,31 @@
+# Build output
 dist/
+/huddle
+/huddle.exe
+*.exe
+*.zip
+
+# Local runtime data (never commit: contains tokens, access codes and session metadata)
 *.db
 *.db-*
-/huddle
+token
+lan-code
+lan-secret
+spool/
+config.json
+
+# Claude Code settings backups created by `huddle install-hooks`
+*.bak-huddle-*
+*.huddle-tmp
+
+# Secrets and local environment
+.env
+.env.*
+*.pem
+*.key
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

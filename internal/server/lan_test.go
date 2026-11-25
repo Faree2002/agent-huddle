@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -116,5 +117,22 @@ func TestLANLockout(t *testing.T) {
 	w = do(h, "POST", "/api/login", "192.168.1.77:4000", lanHost, "code="+s.LAN.Code, nil)
 	if w.Header().Get("Location") != "/" {
 		t.Errorf("other device blocked: %s", w.Header().Get("Location"))
+	}
+}
+
+func TestLANGlobalLockout(t *testing.T) {
+	s, h := lanServer(t, true)
+	// an attacker rotating addresses never trips the per-device limit…
+	for i := 0; i < maxGlobalFailures; i++ {
+		do(h, "POST", "/api/login", "192.168.2."+strconv.Itoa(i+1)+":4000", lanHost, "code=NOPE", nil)
+	}
+	// …but the global ceiling stops further attempts, even with the right code
+	w := do(h, "POST", "/api/login", "192.168.3.3:4000", lanHost, "code="+s.LAN.Code, nil)
+	if w.Header().Get("Location") != "/login?e=2" {
+		t.Errorf("global lockout not applied: %s", w.Header().Get("Location"))
+	}
+	// loopback access is unaffected by LAN lockouts
+	if w := do(h, "GET", "/api/snapshot", "127.0.0.1:5000", "127.0.0.1:7357", "", nil); w.Code != 200 {
+		t.Errorf("loopback blocked: %d", w.Code)
 	}
 }

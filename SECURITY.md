@@ -1,0 +1,39 @@
+# Política de seguridad
+
+## Reportar una vulnerabilidad
+
+**No abras un issue público** para problemas de seguridad.
+
+Usá el reporte privado de GitHub: pestaña **Security** del repositorio, opción **Report a vulnerability**. El mantenedor tiene que habilitar *Private vulnerability reporting* antes de que el repositorio sea público.
+
+Incluí:
+
+- versión de Agent Huddle (`huddle version`) y sistema operativo;
+- pasos para reproducir el problema;
+- impacto esperado (qué podría hacer un atacante y desde dónde: la misma PC, la red local, una página web);
+- si el problema expone datos, una prueba que **no** incluya datos reales.
+
+Es un proyecto mantenido por una persona, sin tiempos de respuesta garantizados. Se intentará confirmar la recepción en pocos días y coordinar la publicación del arreglo antes de divulgar detalles.
+
+## Versiones soportadas
+
+Solo la última versión de la rama `main` recibe correcciones de seguridad.
+
+## Modelo de amenazas
+
+Agent Huddle corre **en tu PC, con tu usuario**. Ver los detalles en [SECURITY_AUDIT.md](SECURITY_AUDIT.md).
+
+| Superficie | Protección |
+|---|---|
+| Ingesta de eventos (`POST /api/ingest`) | Solo desde la propia PC, con token aleatorio guardado en un archivo de tu usuario. Inalcanzable desde la red, incluso con `--lan`. |
+| Interfaz y API en `127.0.0.1` | Validación de `Host` (contra DNS rebinding), `Origin` en escrituras, CSP estricta, `X-Frame-Options: DENY`. |
+| Modo `--lan` (opcional) | Solo IPs privadas. Código de acceso de 8 caracteres (~40 bits). Bloqueo por dispositivo y global. Cookie `HttpOnly` y `SameSite=Strict`. |
+| Hook que ejecuta Claude Code | Forma exec (sin shell). Descarta el contenido de archivos y las salidas antes de enviar. Redacta secretos. Siempre termina en silencio con `exit 0`. |
+| Datos guardados | Solo metadatos redactados, con borrado a los `retention_days`. |
+
+### Fuera de alcance / limitaciones conocidas
+
+- **Otros usuarios de la misma PC** pueden leer la interfaz en `127.0.0.1` (solo metadatos), porque no hay login en modo local.
+- **Malware que ya corre con tu usuario** puede leer el token, modificar `huddle.exe` o tu `settings.json`. Huddle no defiende contra eso.
+- El modo `--lan` usa **HTTP sin cifrar**: alguien en la misma red podría ver el tráfico o reutilizar la cookie.
+- La redacción de secretos es por patrones: reduce el riesgo, pero no garantiza detectar todo.
