@@ -115,3 +115,23 @@ func TestDryRunAndMissingFile(t *testing.T) {
 		t.Error("file not created")
 	}
 }
+
+func TestSymlinkedSettingsSurvive(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "dotfiles-settings.json")
+	link := filepath.Join(dir, "settings.json")
+	_ = os.WriteFile(real, []byte(`{"model":"opus"}`), 0o600)
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip("symlinks not available:", err)
+	}
+	if _, err := Install(link, "/x/huddle", false); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("symlink replaced by a regular file")
+	}
+	b, _ := os.ReadFile(real)
+	if !strings.Contains(string(b), Marker) {
+		t.Error("hooks not written to the real file")
+	}
+}

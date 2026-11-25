@@ -196,6 +196,8 @@ func toolInput(tool string, ti map[string]any) map[string]any {
 		put("file_path", firstNonEmpty(str(ti, "file_path"), str(ti, "notebook_path")), 500)
 		if c := str(ti, "content"); c != "" {
 			d["content_len"] = len(c)
+		} else if n, ok := ti["content_len"].(float64); ok {
+			d["content_len"] = int(n) // the hook already replaced the content by its length
 		}
 	case "Glob", "Grep":
 		put("pattern", str(ti, "pattern"), 300)

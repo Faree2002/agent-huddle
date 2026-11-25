@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -43,7 +44,11 @@ func NewResolver() *Resolver {
 }
 
 func runGit(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	// The directory comes from hook payloads (a project Claude worked in). Keep git strictly
+	// read-only and non-interactive there: no fsmonitor daemon, no optional index locks, no prompts.
+	base := []string{"-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-C", dir}
+	cmd := exec.CommandContext(ctx, "git", append(base, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0")
 	hideWindow(cmd)
 	out, err := cmd.Output()
 	return string(out), err

@@ -30,6 +30,10 @@ const (
 	codeLen      = 8
 	maxFailures  = 5
 	lockout      = 5 * time.Minute
+	// Global ceiling: per-device lockout alone can be sidestepped by an attacker who rotates
+	// addresses on the LAN. After this many failures from anywhere, all logins pause.
+	maxGlobalFailures = 30
+	globalWindow      = 15 * time.Minute
 )
 
 // LAN holds the access code and login throttling.
@@ -37,8 +41,9 @@ type LAN struct {
 	Code   string
 	secret []byte
 
-	mu    sync.Mutex
-	fails map[string]*failRec
+	mu          sync.Mutex
+	fails       map[string]*failRec
+	globalFails []time.Time
 }
 
 type failRec struct {
@@ -109,12 +114,26 @@ func (l *LAN) authed(r *http.Request) bool {
 	return subtle.ConstantTimeCompare([]byte(c.Value), []byte(l.cookieValue())) == 1
 }
 
-// locked reports whether ip is currently locked out.
+// locked reports whether ip (or every device, after too many failures overall) is locked out.
 func (l *LAN) locked(ip string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.recentGlobal() >= maxGlobalFailures {
+		return true
+	}
 	f := l.fails[ip]
 	return f != nil && f.n >= maxFailures && time.Now().Before(f.until)
+}
+
+// recentGlobal drops failures older than the window and returns how many remain. Caller holds mu.
+func (l *LAN) recentGlobal() int {
+	cut := time.Now().Add(-globalWindow)
+	i := 0
+	for i < len(l.globalFails) && l.globalFails[i].Before(cut) {
+		i++
+	}
+	l.globalFails = l.globalFails[i:]
+	return len(l.globalFails)
 }
 
 func (l *LAN) fail(ip string) {
@@ -127,6 +146,9 @@ func (l *LAN) fail(ip string) {
 	}
 	f.n++
 	f.until = time.Now().Add(lockout)
+	if l.recentGlobal() < maxGlobalFailures*2 { // bounded memory
+		l.globalFails = append(l.globalFails, time.Now())
+	}
 	if len(l.fails) > 1000 { // bounded memory
 		for k, v := range l.fails {
 			if time.Now().After(v.until) {

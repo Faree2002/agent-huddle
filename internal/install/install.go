@@ -196,6 +196,10 @@ func sameEntry(a, b map[string]any) bool {
 }
 
 func modify(settingsPath string, dryRun bool, f func(*ordered, *Result) error) (*Result, error) {
+	// If settings.json is a symlink (dotfile managers), edit the real file so the link survives.
+	if real, err := filepath.EvalSymlinks(settingsPath); err == nil {
+		settingsPath = real
+	}
 	r := &Result{SettingsPath: settingsPath}
 	orig, err := os.ReadFile(settingsPath)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {

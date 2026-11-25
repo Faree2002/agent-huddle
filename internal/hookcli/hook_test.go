@@ -33,3 +33,21 @@ func TestSlimInvalid(t *testing.T) {
 		t.Errorf("got %s", out)
 	}
 }
+
+func TestSlimNeverForwardsContentOrSecrets(t *testing.T) {
+	fakeKey := "sk-" + "ant-" + strings.Repeat("Z", 24)
+	in := `{"session_id":"s","hook_event_name":"PreToolUse","tool_name":"Edit",
+	  "tool_input":{"file_path":"/a/.env","old_string":"API_KEY=` + fakeKey + `","new_string":"SECRET BODY",
+	    "edits":[{"old_string":"x1","new_string":"PRIVATE"}]},
+	  "tool_response":{"stdout":"short but private","agentId":"A1"},
+	  "prompt":"use ` + fakeKey + `"}`
+	out := string(Slim([]byte(in)))
+	for _, leak := range []string{fakeKey, "SECRET BODY", "PRIVATE", "short but private"} {
+		if strings.Contains(out, leak) {
+			t.Errorf("slim output leaks %q: %s", leak, out)
+		}
+	}
+	if !strings.Contains(out, `"old_string_len"`) || !strings.Contains(out, `"agentId":"A1"`) || !strings.Contains(out, "/a/.env") {
+		t.Errorf("metadata lost: %s", out)
+	}
+}
