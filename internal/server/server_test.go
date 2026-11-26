@@ -111,7 +111,7 @@ func TestHookForwarderToSSE(t *testing.T) {
 	rd := bufio.NewReader(resp.Body)
 	waitFor(t, rd, "event: hello")
 
-	hookcli.Run(strings.NewReader(`{"session_id":"sse1","hook_event_name":"PreToolUse","cwd":"/w","tool_name":"Bash","tool_use_id":"t","tool_input":{"command":"go test ./..."},"tool_response":{"stdout":"HUGE"}}`))
+	hookcli.Run(strings.NewReader(`{"session_id":"sse1","hook_event_name":"PreToolUse","cwd":"/w","tool_name":"Bash","tool_use_id":"t","tool_input":{"command":"go test ./..."},"tool_response":{"stdout":"HUGE"}}`), nil)
 	if ents, _ := os.ReadDir(e.cfg.SpoolDir()); len(ents) != 0 {
 		b, _ := os.ReadFile(filepath.Join(e.cfg.SpoolDir(), ents[0].Name()))
 		t.Fatalf("event was spooled instead of delivered: %s", b)
@@ -137,7 +137,7 @@ func TestSpoolWhenServerDown(t *testing.T) {
 	t.Setenv("AGENT_HUDDLE_PORT", "1") // nothing listens there
 	cfg, _ := config.Load()
 	_, _ = cfg.Token(true)
-	hookcli.Run(strings.NewReader(`{"session_id":"off","hook_event_name":"SessionStart","cwd":"/w","source":"startup"}`))
+	hookcli.Run(strings.NewReader(`{"session_id":"off","hook_event_name":"SessionStart","cwd":"/w","source":"startup"}`), nil)
 	ents, _ := os.ReadDir(cfg.SpoolDir())
 	if len(ents) != 1 {
 		t.Fatalf("spooled %d", len(ents))

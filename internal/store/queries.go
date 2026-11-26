@@ -18,25 +18,28 @@ type Project struct {
 }
 
 type Session struct {
-	SessionID      string          `json:"session_id"`
-	ProjectID      string          `json:"project_id"`
-	Cwd            string          `json:"cwd"`
-	WorktreeRoot   string          `json:"worktree_root"`
-	IsWorktree     bool            `json:"is_worktree"`
-	Branch         string          `json:"branch"`
-	TranscriptPath string          `json:"transcript_path"`
-	ClaudePID      int             `json:"claude_pid"`
-	PermissionMode string          `json:"permission_mode"`
-	Title          string          `json:"title"`
-	Alias          string          `json:"alias"`
-	State          string          `json:"state"`
-	StartedAt      int64           `json:"started_at"`
-	LastEventAt    int64           `json:"last_event_at"`
-	EndedAt        *int64          `json:"ended_at"`
-	EndReason      string          `json:"end_reason"`
-	BgTasks        json.RawMessage `json:"bg_tasks"`
-	Origin         string          `json:"origin"`
-	EventCount     int             `json:"event_count"`
+	SessionID         string          `json:"session_id"`
+	Provider          string          `json:"provider"`
+	ProviderSessionID string          `json:"provider_session_id"`
+	Identity          string          `json:"identity"`
+	ProjectID         string          `json:"project_id"`
+	Cwd               string          `json:"cwd"`
+	WorktreeRoot      string          `json:"worktree_root"`
+	IsWorktree        bool            `json:"is_worktree"`
+	Branch            string          `json:"branch"`
+	TranscriptPath    string          `json:"transcript_path"`
+	ClaudePID         int             `json:"claude_pid"`
+	PermissionMode    string          `json:"permission_mode"`
+	Title             string          `json:"title"`
+	Alias             string          `json:"alias"`
+	State             string          `json:"state"`
+	StartedAt         int64           `json:"started_at"`
+	LastEventAt       int64           `json:"last_event_at"`
+	EndedAt           *int64          `json:"ended_at"`
+	EndReason         string          `json:"end_reason"`
+	BgTasks           json.RawMessage `json:"bg_tasks"`
+	Origin            string          `json:"origin"`
+	EventCount        int             `json:"event_count"`
 }
 
 type Agent struct {
@@ -47,6 +50,7 @@ type Agent struct {
 	Description         string          `json:"description"`
 	ParentAgentID       string          `json:"parent_agent_id"`
 	ParentConfirmed     bool            `json:"parent_confirmed"`
+	ParentProvenance    string          `json:"parent_provenance"`
 	Alias               string          `json:"alias"`
 	Role                string          `json:"role"`
 	State               string          `json:"state"`
@@ -83,7 +87,14 @@ type EventRow struct {
 	SessionID  string          `json:"session_id"`
 	AgentID    string          `json:"agent_id"`
 	AgentType  string          `json:"agent_type"`
-	Event      string          `json:"event"`
+	Event      string          `json:"event"` // provider's original event name
+	Provider   string          `json:"provider"`
+	EventType  string          `json:"event_type"`
+	TypeExact  bool            `json:"type_exact"`
+	Status     string          `json:"status"`
+	Category   string          `json:"tool_category"`
+	Identity   string          `json:"identity"`
+	Schema     int             `json:"schema_version"`
 	ToolName   string          `json:"tool_name"`
 	ToolUseID  string          `json:"tool_use_id"`
 	HookTS     int64           `json:"hook_ts"`
@@ -103,9 +114,9 @@ type Snapshot struct {
 	Errors   []EventRow `json:"errors"`   // latest error events
 }
 
-const sessionCols = `session_id,project_id,cwd,worktree_root,is_worktree,branch,transcript_path,claude_pid,permission_mode,title,alias,state,started_at,last_event_at,ended_at,end_reason,bg_tasks,origin,event_count`
-const agentCols = `session_id,agent_id,agent_type,teammate_name,description,parent_agent_id,parent_confirmed,alias,role,state,state_since,current_tool,current_detail,error_type,tool_count,error_count,consecutive_failures,last_failed_tool,last_message,transcript_path,started_at,last_event_at,ended_at`
-const eventCols = `id,session_id,agent_id,agent_type,event,tool_name,tool_use_id,hook_ts,received_at,origin,detail`
+const sessionCols = `session_id,provider,provider_session_id,identity,project_id,cwd,worktree_root,is_worktree,branch,transcript_path,claude_pid,permission_mode,title,alias,state,started_at,last_event_at,ended_at,end_reason,bg_tasks,origin,event_count`
+const agentCols = `session_id,agent_id,agent_type,teammate_name,description,parent_agent_id,parent_confirmed,parent_provenance,alias,role,state,state_since,current_tool,current_detail,error_type,tool_count,error_count,consecutive_failures,last_failed_tool,last_message,transcript_path,started_at,last_event_at,ended_at`
+const eventCols = `id,session_id,agent_id,agent_type,event,tool_name,tool_use_id,hook_ts,received_at,origin,detail,provider,event_type,type_exact,status,tool_category,identity,schema_version`
 const requestCols = `id,session_id,agent_id,kind,tool_name,detail,created_at,resolved_at,resolution,resolution_confirmed`
 
 // Snapshot returns live sessions plus those that ended within keepEnded.
@@ -211,7 +222,7 @@ func (s *Store) Events(f EventFilter) ([]EventRow, error) {
 		args = append(args, f.BeforeID)
 	}
 	if f.ErrorsOnly {
-		q += ` AND event IN ('PostToolUseFailure','StopFailure','PermissionDenied')`
+		q += ` AND event_type IN ('tool.failed','turn.failed','permission.denied')`
 	}
 	if f.Limit <= 0 || f.Limit > 1000 {
 		f.Limit = 200
@@ -227,9 +238,12 @@ func (s *Store) Events(f EventFilter) ([]EventRow, error) {
 	for rows.Next() {
 		var r EventRow
 		var detail string
-		if err := rows.Scan(&r.ID, &r.SessionID, &r.AgentID, &r.AgentType, &r.Event, &r.ToolName, &r.ToolUseID, &r.HookTS, &r.ReceivedAt, &r.Origin, &detail); err != nil {
+		var exact int
+		if err := rows.Scan(&r.ID, &r.SessionID, &r.AgentID, &r.AgentType, &r.Event, &r.ToolName, &r.ToolUseID, &r.HookTS, &r.ReceivedAt, &r.Origin, &detail,
+			&r.Provider, &r.EventType, &exact, &r.Status, &r.Category, &r.Identity, &r.Schema); err != nil {
 			return nil, err
 		}
+		r.TypeExact = exact == 1
 		r.Detail = rawOrNull(detail)
 		out = append(out, r)
 	}
@@ -240,10 +254,13 @@ func (s *Store) Events(f EventFilter) ([]EventRow, error) {
 func (s *Store) EventByID(id int64) (*EventRow, error) {
 	var r EventRow
 	var detail string
-	err := s.db.QueryRow(`SELECT `+eventCols+` FROM events WHERE id=?`, id).Scan(&r.ID, &r.SessionID, &r.AgentID, &r.AgentType, &r.Event, &r.ToolName, &r.ToolUseID, &r.HookTS, &r.ReceivedAt, &r.Origin, &detail)
+	var exact int
+	err := s.db.QueryRow(`SELECT `+eventCols+` FROM events WHERE id=?`, id).Scan(&r.ID, &r.SessionID, &r.AgentID, &r.AgentType, &r.Event, &r.ToolName, &r.ToolUseID, &r.HookTS, &r.ReceivedAt, &r.Origin, &detail,
+		&r.Provider, &r.EventType, &exact, &r.Status, &r.Category, &r.Identity, &r.Schema)
 	if err != nil {
 		return nil, err
 	}
+	r.TypeExact = exact == 1
 	r.Detail = rawOrNull(detail)
 	return &r, nil
 }
@@ -265,7 +282,7 @@ func (s *Store) SetAgentLabel(sessionID, agentID, alias, role string) error {
 // Stats returns basic database counters for `huddle status`.
 func (s *Store) Stats() (map[string]int64, error) {
 	out := map[string]int64{}
-	for _, t := range []string{"projects", "sessions", "agents", "events", "requests"} {
+	for _, t := range []string{"projects", "sessions", "agents", "events", "requests", "rejects"} {
 		var n int64
 		if err := s.db.QueryRow(`SELECT count(*) FROM ` + t).Scan(&n); err != nil {
 			return nil, err
@@ -287,7 +304,7 @@ func (s *Store) sessions(where string, args ...any) ([]Session, error) {
 		var isWT int
 		var ended sql.NullInt64
 		var bg string
-		if err := rows.Scan(&r.SessionID, &r.ProjectID, &r.Cwd, &r.WorktreeRoot, &isWT, &r.Branch, &r.TranscriptPath, &r.ClaudePID, &r.PermissionMode,
+		if err := rows.Scan(&r.SessionID, &r.Provider, &r.ProviderSessionID, &r.Identity, &r.ProjectID, &r.Cwd, &r.WorktreeRoot, &isWT, &r.Branch, &r.TranscriptPath, &r.ClaudePID, &r.PermissionMode,
 			&r.Title, &r.Alias, &r.State, &r.StartedAt, &r.LastEventAt, &ended, &r.EndReason, &bg, &r.Origin, &r.EventCount); err != nil {
 			return nil, err
 		}
@@ -331,7 +348,7 @@ func (s *Store) agents(where string, args ...any) ([]Agent, error) {
 		var pc int
 		var cd string
 		var ended sql.NullInt64
-		if err := rows.Scan(&r.SessionID, &r.AgentID, &r.AgentType, &r.TeammateName, &r.Description, &r.ParentAgentID, &pc, &r.Alias, &r.Role,
+		if err := rows.Scan(&r.SessionID, &r.AgentID, &r.AgentType, &r.TeammateName, &r.Description, &r.ParentAgentID, &pc, &r.ParentProvenance, &r.Alias, &r.Role,
 			&r.State, &r.StateSince, &r.CurrentTool, &cd, &r.ErrorType, &r.ToolCount, &r.ErrorCount, &r.ConsecutiveFailures, &r.LastFailedTool,
 			&r.LastMessage, &r.TranscriptPath, &r.StartedAt, &r.LastEventAt, &ended); err != nil {
 			return nil, err
@@ -401,6 +418,7 @@ func (s *Store) Prune(before time.Time) (map[string]int64, error) {
 		{"agents", `DELETE FROM agents WHERE session_id IN (SELECT session_id FROM sessions WHERE ended_at IS NOT NULL AND ended_at < ?)`},
 		{"spawns", `DELETE FROM spawns WHERE session_id IN (SELECT session_id FROM sessions WHERE ended_at IS NOT NULL AND ended_at < ?)`},
 		{"sessions", `DELETE FROM sessions WHERE ended_at IS NOT NULL AND ended_at < ?`},
+		{"rejects", `DELETE FROM rejects WHERE received_at < ?`},
 		{"projects", `DELETE FROM projects WHERE last_seen < ? AND project_id NOT IN (SELECT DISTINCT project_id FROM sessions)`},
 	}
 	for _, st := range stmts {
@@ -411,4 +429,43 @@ func (s *Store) Prune(before time.Time) (map[string]int64, error) {
 		out[st.name], _ = res.RowsAffected()
 	}
 	return out, tx.Commit()
+}
+
+// RecordReject stores metadata about an envelope that produced no events (never its payload).
+func (s *Store) RecordReject(provider, reason, detail, providerEvent string, size int, origin string, at int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`INSERT INTO rejects(received_at,provider,reason,detail,provider_event,size,origin) VALUES(?,?,?,?,?,?,?)`,
+		at, truncate(provider, 64), truncate(reason, 64), truncate(detail, 300), truncate(providerEvent, 128), size, origin)
+	return err
+}
+
+// RejectStat counts rejected envelopes per provider and reason.
+type RejectStat struct {
+	Provider string `json:"provider"`
+	Reason   string `json:"reason"`
+	Count    int64  `json:"count"`
+	Last     int64  `json:"last"`
+	Detail   string `json:"detail"` // most recent detail (for diagnosis)
+}
+
+// RejectStats summarises rejects since a time. A spike of provider_mismatch / adapter_error /
+// invalid_event for one provider is the signal of an incompatible hook format change.
+func (s *Store) RejectStats(since int64) ([]RejectStat, error) {
+	rows, err := s.db.Query(`SELECT provider, reason, count(*), max(received_at),
+		(SELECT detail FROM rejects r2 WHERE r2.provider=r.provider AND r2.reason=r.reason ORDER BY received_at DESC LIMIT 1)
+		FROM rejects r WHERE received_at >= ? GROUP BY provider, reason ORDER BY count(*) DESC`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []RejectStat{}
+	for rows.Next() {
+		var r RejectStat
+		if err := rows.Scan(&r.Provider, &r.Reason, &r.Count, &r.Last, &r.Detail); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }

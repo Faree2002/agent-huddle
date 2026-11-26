@@ -112,3 +112,44 @@ CREATE INDEX IF NOT EXISTS events_session ON events(session_id, hook_ts);
 CREATE INDEX IF NOT EXISTS events_ts ON events(hook_ts);
 CREATE INDEX IF NOT EXISTS events_kind ON events(event, hook_ts);
 `
+
+// migrateV2 upgrades a schema-v1 database (Claude Code only) to the multi-provider schema.
+// Additive only: no table is dropped or rebuilt, every existing row stays valid and is
+// attributed to the legacy provider with its canonical event type.
+const migrateV2 = `
+ALTER TABLE sessions ADD COLUMN provider TEXT NOT NULL DEFAULT 'claude-code';
+ALTER TABLE sessions ADD COLUMN provider_session_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN identity TEXT NOT NULL DEFAULT 'legacy';
+UPDATE sessions SET provider_session_id = session_id WHERE provider_session_id = '';
+
+ALTER TABLE agents ADD COLUMN parent_provenance TEXT NOT NULL DEFAULT '';
+UPDATE agents SET parent_provenance = CASE
+  WHEN parent_agent_id = '' THEN ''
+  WHEN parent_confirmed = 1 THEN 'confirmed'
+  ELSE 'inferred' END;
+
+ALTER TABLE events ADD COLUMN provider TEXT NOT NULL DEFAULT 'claude-code';
+ALTER TABLE events ADD COLUMN event_type TEXT NOT NULL DEFAULT 'unknown';
+ALTER TABLE events ADD COLUMN type_exact INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE events ADD COLUMN schema_version INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE events ADD COLUMN event_id TEXT;
+ALTER TABLE events ADD COLUMN content_hash TEXT NOT NULL DEFAULT '';
+ALTER TABLE events ADD COLUMN identity TEXT NOT NULL DEFAULT 'legacy';
+ALTER TABLE events ADD COLUMN status TEXT NOT NULL DEFAULT 'ok';
+ALTER TABLE events ADD COLUMN tool_category TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX IF NOT EXISTS events_event_id ON events(event_id) WHERE event_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS events_content ON events(content_hash, hook_ts);
+
+-- Envelopes that produced no events (metadata only, never the payload).
+CREATE TABLE IF NOT EXISTS rejects (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  received_at    INTEGER NOT NULL,
+  provider       TEXT NOT NULL DEFAULT '',
+  reason         TEXT NOT NULL,
+  detail         TEXT NOT NULL DEFAULT '',
+  provider_event TEXT NOT NULL DEFAULT '',
+  size           INTEGER NOT NULL DEFAULT 0,
+  origin         TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS rejects_time ON rejects(received_at);
+`

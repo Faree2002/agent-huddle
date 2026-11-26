@@ -1,6 +1,10 @@
 # Modelo de eventos estandarizado (propuesta)
 
-> **Estado: propuesta para revisión. No implementado.**
+> **Estado: implementado** en `internal/core/event.go` (rama `multi-ia`). Diferencias con la propuesta original:
+> - `timestamp` se guarda como `hook_ts` (unix ns) + `timestamp_source`;
+> - `correlation` se guarda en columnas planas (`tool_use_id`, `prompt_id`);
+> - `tool` se guarda en columnas planas (`tool_name`, `tool_category`);
+> - se agregaron `identity` (verified/declared/legacy) y `type_exact`.
 
 Cada adaptador traduce los eventos de su proveedor a **eventos canónicos**. El núcleo (máquina de estados, base de datos, UI) solo entiende este formato.
 

@@ -1,5 +1,7 @@
 # Agent Huddle — Arquitectura
 
+> Este documento describe la etapa 1 (solo Claude Code). La arquitectura multi-IA vigente está en [AI_AGNOSTIC_ARCHITECTURE.md](AI_AGNOSTIC_ARCHITECTURE.md): `internal/ingest` se dividió en `internal/core`, `internal/pipeline`, `internal/providers/claudecode` e `internal/sanitize`.
+
 Centro de operaciones local para supervisar agentes de Claude Code **sin consumir tokens adicionales**.
 
 ## 1. Principios (no negociables)

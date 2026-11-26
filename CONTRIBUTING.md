@@ -34,8 +34,11 @@ go install golang.org/x/vuln/cmd/govulncheck@latest && govulncheck ./...
 | Ruta | Contenido |
 |---|---|
 | `cmd/huddle/` | Comandos de línea (`serve`, `hook`, `install-hooks`, `status`…) |
-| `internal/hookcli/` | Forwarder que ejecuta Claude Code en cada evento |
-| `internal/ingest/` | Normalización de eventos y redacción de secretos |
+| `internal/core/` | Modelo neutral: eventos canónicos, procedencia, capacidades, contrato de adaptadores |
+| `internal/pipeline/` | Ingesta: versiones, identificación del proveedor, aislamiento, validación |
+| `internal/providers/` | Registro y adaptadores (`claudecode/`) + kit de conformidad (`conformance/`) |
+| `internal/sanitize/` | Redacción de secretos y descarte de contenido (común a todos) |
+| `internal/hookcli/` | Forwarder que ejecuta cada herramienta de IA en cada evento |
 | `internal/store/` | SQLite, máquina de estados, consultas, retención |
 | `internal/server/` | HTTP, SSE, autenticación del modo `--lan` |
 | `internal/install/` | Alta y baja de hooks en `settings.json` |
@@ -43,10 +46,14 @@ go install golang.org/x/vuln/cmd/govulncheck@latest && govulncheck ./...
 | `web/` | Interfaz embebida (sin build ni dependencias) |
 | `testdata/fixtures/` | Eventos de Claude Code capturados y **anonimizados** |
 
+## Agregar un proveedor de IA
+
+Seguí [docs/AI_ADAPTER_DEVELOPMENT.md](docs/AI_ADAPTER_DEVELOPMENT.md): un paquete en `internal/providers/<id>/`, el kit de conformidad y una línea en el registro. El núcleo no se modifica.
+
 ## Reglas para los cambios
 
 - Agregá tests para toda regla de estado o de seguridad nueva.
-- **Fixtures**: si capturás eventos reales, anonimizalos (rutas, nombres, prompts) y no incluyas secretos. Para tests de redacción, armá las claves falsas en tiempo de ejecución, como en `internal/ingest/ingest_test.go`, para no disparar escáneres de secretos.
+- **Fixtures**: si capturás eventos reales, anonimizalos (rutas, nombres, prompts) y no incluyas secretos. Para tests de redacción, armá las claves falsas en tiempo de ejecución, como en `internal/sanitize/sanitize_test.go`, para no disparar escáneres de secretos.
 - **Interfaz**: el texto de los agentes se inserta siempre con `textContent`, nunca con `innerHTML`. Todo texto visible va en `web/i18n/es.json`.
 - **Dependencias nuevas**: solo si son imprescindibles, en Go puro y justificadas en el PR.
 - No commitees `*.db`, `token`, `lan-code`, `spool/` ni binarios (ver `.gitignore`).

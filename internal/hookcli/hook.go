@@ -1,10 +1,13 @@
-// Package hookcli implements `huddle hook`: the tiny forwarder Claude Code runs for every hook event.
+// Package hookcli implements `huddle hook`: the tiny forwarder an AI coding tool runs for every
+// hook event.
 //
-// Contract with Claude Code (observation mode):
-//   - never writes to stdout/stderr, always exits 0 → Claude's behaviour is not modified;
-//   - runs as an async hook, so it never delays the agent;
-//   - if the Huddle server is not reachable, the event is written to the spool directory and
-//     ingested later, so nothing is lost while Huddle is closed.
+// Contract (observation mode), for every provider:
+//   - never writes to stdout/stderr, always exits 0 → the AI tool's behaviour is not modified;
+//   - the provider's adapter slims the payload (drops contents, redacts) before anything is
+//     written to disk or sent anywhere;
+//   - DeliveryPost (async hooks): POST to the local server, spool on failure;
+//     DeliverySpoolFirst (sync hooks): write to the spool and exit, no network wait;
+//   - an unknown --provider stores nothing: without its adapter the payload cannot be sanitized.
 package hookcli
 
 import (
@@ -17,39 +20,60 @@ import (
 	"os"
 	"path/filepath"
 	"time"
-	"unicode/utf8"
 
 	"agenthuddle/internal/config"
-	"agenthuddle/internal/ingest"
+	"agenthuddle/internal/core"
+	"agenthuddle/internal/providers"
 )
 
 const (
-	maxStdin        = 16 << 20 // hard cap on what we read from Claude
-	maxInputString  = 4000     // long strings inside tool_input are cut before leaving the hook
-	maxMessageChars = 2000
-	maxSpoolFiles   = 50000
-	postTimeout     = 1500 * time.Millisecond
+	maxStdin      = 16 << 20 // hard cap on what we read from the AI tool
+	maxSpoolFiles = 50000
+	postTimeout   = 1500 * time.Millisecond
 )
 
-// Envelope is what travels from the hook to the server (and what is stored in the spool).
-type Envelope struct {
-	V       int             `json:"v"`
-	HookTS  int64           `json:"hook_ts"` // unix nanoseconds, taken when the hook process starts
-	PPID    int             `json:"ppid"`    // parent process = Claude Code (exec form, no shell)
-	Payload json.RawMessage `json:"payload"`
+// Envelope is kept as an alias for callers that predate the core package.
+type Envelope = core.Envelope
+
+// ParseProvider extracts --provider from the hook arguments ("" when absent: legacy install).
+func ParseProvider(args []string) string {
+	for i, a := range args {
+		if a == "--provider" && i+1 < len(args) {
+			return args[i+1]
+		}
+		if len(a) > 11 && a[:11] == "--provider=" {
+			return a[11:]
+		}
+	}
+	return ""
 }
 
 // Run executes the forwarder. It returns nothing on purpose: every failure path ends in exit 0.
-func Run(stdin io.Reader) {
+func Run(stdin io.Reader, args []string) {
 	start := time.Now().UnixNano()
-	defer func() { _ = recover() }() // a panic must never surface in Claude's transcript
+	defer func() { _ = recover() }() // a panic must never surface in the AI tool's transcript
 
+	declared := ParseProvider(args)
+	env := core.Envelope{V: core.EnvelopeVersion, Provider: declared, HookTS: start, PPID: os.Getppid()}
+	if declared == "" {
+		// Installed by Agent Huddle ≤ 0.3: keep producing v1 envelopes (attributed to the legacy
+		// provider by the server, after a shape check).
+		env = core.Envelope{V: 1, HookTS: start, PPID: os.Getppid()}
+		declared = core.LegacyProvider
+	}
+	ad, ok := providers.Get(declared)
+	if !ok {
+		return
+	}
 	raw, err := io.ReadAll(io.LimitReader(stdin, maxStdin))
 	if err != nil || len(bytes.TrimSpace(raw)) == 0 {
 		return
 	}
-	payload := Slim(raw)
-	env := Envelope{V: 1, HookTS: start, PPID: os.Getppid(), Payload: payload}
+	payload, err := ad.Slim(raw)
+	if err != nil || len(payload) == 0 {
+		return
+	}
+	env.Payload = payload
 	body, err := json.Marshal(env)
 	if err != nil {
 		return
@@ -63,7 +87,7 @@ func Run(stdin io.Reader) {
 		}
 		cfg = &config.Config{DataDir: dir, Port: config.DefaultPort, Listen: "127.0.0.1"}
 	}
-	if post(cfg, body) {
+	if ad.Delivery() == core.DeliveryPost && post(cfg, body) {
 		return
 	}
 	spool(cfg, body, start)
@@ -107,121 +131,4 @@ func spool(cfg *config.Config, body []byte, ts int64) {
 		return
 	}
 	_ = os.Rename(tmp, filepath.Join(dir, name))
-}
-
-// Slim drops bulky and sensitive content before the event leaves the hook process:
-// tool_response keeps only short scalar fields (status, agentId, interrupted…); long strings in
-// tool_input and assistant messages are cut. File contents and command outputs never reach Huddle.
-func Slim(raw []byte) json.RawMessage {
-	var m map[string]any
-	if err := json.Unmarshal(raw, &m); err != nil {
-		// Not JSON: forward a marker so the server can count it, never the raw bytes.
-		b, _ := json.Marshal(map[string]any{"hook_event_name": "_invalid", "size": len(raw)})
-		return b
-	}
-	if tr, ok := m["tool_response"]; ok {
-		m["tool_response"] = slimResponse(tr)
-	}
-	if ti, ok := m["tool_input"].(map[string]any); ok {
-		dropContent(ti, 0)
-		cutStrings(ti, maxInputString, 0)
-	}
-	for _, k := range []string{"last_assistant_message", "prompt", "message", "error", "error_details", "reason", "title"} {
-		if s, ok := m[k].(string); ok {
-			m[k] = Trunc(ingest.Redact(s), maxMessageChars)
-		}
-	}
-	b, err := json.Marshal(m)
-	if err != nil {
-		b, _ = json.Marshal(map[string]any{"hook_event_name": "_invalid", "size": len(raw)})
-	}
-	return b
-}
-
-// contentKeys hold file contents or edit text. They are replaced by their length before the
-// event leaves the hook, so they never travel to the server nor land in the spool on disk.
-var contentKeys = map[string]bool{
-	"content": true, "old_string": true, "new_string": true, "new_source": true,
-	"old_str": true, "new_str": true, "file_text": true, "patch": true, "diff": true,
-}
-
-func dropContent(m map[string]any, depth int) {
-	if depth > 4 {
-		return
-	}
-	for k, v := range m {
-		if contentKeys[k] {
-			if s, ok := v.(string); ok {
-				delete(m, k)
-				m[k+"_len"] = len(s)
-				continue
-			}
-		}
-		switch t := v.(type) {
-		case map[string]any:
-			dropContent(t, depth+1)
-		case []any:
-			for _, e := range t {
-				if mm, ok := e.(map[string]any); ok {
-					dropContent(mm, depth+1)
-				}
-			}
-		}
-	}
-}
-
-// responseKeys are the only tool_response fields Huddle uses (subagent linking, async status).
-// Everything else (stdout, file contents, results) is dropped inside the hook.
-var responseKeys = map[string]bool{"agentId": true, "status": true, "isAsync": true, "interrupted": true}
-
-func slimResponse(v any) any {
-	out := map[string]any{"_slim": true}
-	if t, ok := v.(map[string]any); ok {
-		for k, val := range t {
-			if !responseKeys[k] {
-				continue
-			}
-			switch x := val.(type) {
-			case bool, float64:
-				out[k] = x
-			case string:
-				out[k] = Trunc(x, 200)
-			}
-		}
-	}
-	return out
-}
-
-func cutStrings(m map[string]any, max, depth int) {
-	if depth > 4 {
-		return
-	}
-	for k, v := range m {
-		switch t := v.(type) {
-		case string:
-			m[k] = Trunc(ingest.Redact(t), max)
-		case map[string]any:
-			cutStrings(t, max, depth+1)
-		case []any:
-			for i, e := range t {
-				if s, ok := e.(string); ok {
-					t[i] = Trunc(ingest.Redact(s), max)
-				} else if mm, ok := e.(map[string]any); ok {
-					cutStrings(mm, max, depth+1)
-				}
-			}
-		}
-	}
-}
-
-// Trunc cuts s to at most max bytes without splitting a UTF-8 sequence and appends an ellipsis.
-func Trunc(s string, max int) string {
-	if len(s) <= max {
-		return s
-	}
-	cut := max
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	return s[:cut] + "…"
 }

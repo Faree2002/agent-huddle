@@ -1,4 +1,4 @@
-package hookcli
+package claudecode
 
 import (
 	"encoding/json"
@@ -10,7 +10,7 @@ func TestSlimDropsContent(t *testing.T) {
 	big := strings.Repeat("x", 10000)
 	in := `{"session_id":"s","hook_event_name":"PostToolUse","tool_name":"Read","tool_input":{"file_path":"/a"},
 	  "tool_response":{"file":{"content":"` + big + `"},"type":"text","agentId":"abc"},"last_assistant_message":"` + big + `"}`
-	out := Slim([]byte(in))
+	out := slim(t, []byte(in))
 	if len(out) > 3000 {
 		t.Errorf("slim output too large: %d", len(out))
 	}
@@ -28,7 +28,7 @@ func TestSlimDropsContent(t *testing.T) {
 }
 
 func TestSlimInvalid(t *testing.T) {
-	out := Slim([]byte("not json at all"))
+	out := slim(t, []byte("not json at all"))
 	if !strings.Contains(string(out), "_invalid") || strings.Contains(string(out), "not json") {
 		t.Errorf("got %s", out)
 	}
@@ -41,7 +41,7 @@ func TestSlimNeverForwardsContentOrSecrets(t *testing.T) {
 	    "edits":[{"old_string":"x1","new_string":"PRIVATE"}]},
 	  "tool_response":{"stdout":"short but private","agentId":"A1"},
 	  "prompt":"use ` + fakeKey + `"}`
-	out := string(Slim([]byte(in)))
+	out := string(slim(t, []byte(in)))
 	for _, leak := range []string{fakeKey, "SECRET BODY", "PRIVATE", "short but private"} {
 		if strings.Contains(out, leak) {
 			t.Errorf("slim output leaks %q: %s", leak, out)
@@ -50,4 +50,13 @@ func TestSlimNeverForwardsContentOrSecrets(t *testing.T) {
 	if !strings.Contains(out, `"old_string_len"`) || !strings.Contains(out, `"agentId":"A1"`) || !strings.Contains(out, "/a/.env") {
 		t.Errorf("metadata lost: %s", out)
 	}
+}
+
+func slim(t *testing.T, raw []byte) []byte {
+	t.Helper()
+	out, err := New().Slim(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
