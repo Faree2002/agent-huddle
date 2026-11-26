@@ -235,6 +235,7 @@ Regla: una relación `confirmed` nunca se degrada (`setParent` con `WHERE parent
 - **Se descarta en el hook:** contenido de archivos y de ediciones (solo queda su longitud), salidas de herramientas (lista blanca de 4 campos) y prompts más allá de 500 caracteres. Todo texto pasa por la redacción.
 - **Rechazos:** solo proveedor, motivo, nombre del evento y tamaño; nunca el payload.
 - **Aislamiento:** cada sesión pertenece a un proveedor (clave con espacio de nombres) y a un proyecto (raíz Git). Los datos no se mezclan entre proveedores (test `TestProvidersDoNotCollide`).
+- **Filtro por proveedor en la UI:** implementado.
 - **Pendiente:** no hay aislamiento entre proyectos para quien abre la UI. Todo el que accede ve todos los proyectos (mismo usuario o `--lan` con código). Un filtro por proyecto para el acceso `--lan` queda como propuesta.
 
 ### 11.9 MCP como interfaz adicional [Propuesta]
@@ -267,5 +268,5 @@ Además: `pipeline_test` (identificación, versiones, aislamiento, procedencia) 
 | Duplicados sin id natural (`SessionStart` doble) visibles en el historial | Aceptado (ADR-11) |
 | Formatos de proveedores no probados en sesiones reales (Codex, Gemini, Copilot) | Se verificarán al implementar cada adaptador |
 | Cursor sin documentación primaria | Bloqueado hasta verificarlo |
-| La UI todavía no muestra el proveedor ni las capacidades | Siguiente etapa |
+| La UI muestra proveedor, identificación, capacidades y procedencia | Implementado (anexo del informe) |
 | Validación real en Windows | Pendiente desde la etapa 1 |

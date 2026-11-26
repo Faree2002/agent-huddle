@@ -168,3 +168,55 @@ func waitFor(t *testing.T, rd *bufio.Reader, prefix string) string {
 		}
 	}
 }
+
+func TestProvidersEndpointNeverAdvertisesControl(t *testing.T) {
+	e := start(t)
+	resp, err := http.Get(e.base + "/api/providers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		ControlEnabled bool `json:"control_enabled"`
+		Providers      []struct {
+			ID           string                       `json:"id"`
+			Capabilities map[string]map[string]string `json:"capabilities"`
+		} `json:"providers"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	if out.ControlEnabled || len(out.Providers) == 0 || out.Providers[0].ID != "claude-code" {
+		t.Fatalf("got %+v", out)
+	}
+	for k, c := range out.Providers[0].Capabilities {
+		if strings.HasPrefix(k, "control.") && c["state"] != "unavailable" {
+			t.Errorf("%s = %s", k, c["state"])
+		}
+	}
+}
+
+func TestMismatchIsRejectedAndReported(t *testing.T) {
+	e := start(t)
+	tok, _ := e.cfg.Token(false)
+	codex := `{"session_id":"cx","turn_id":"t","hook_event_name":"PreToolUse","tool_name":"shell","cwd":"/w"}`
+	body, _ := json.Marshal(map[string]any{"v": 2, "provider": "claude-code", "hook_ts": time.Now().UnixNano(), "payload": json.RawMessage(codex)})
+	req, _ := http.NewRequest("POST", e.base+"/api/ingest", bytes.NewReader(body))
+	req.Header.Set("X-Huddle-Token", tok)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("ingest: %v %v", err, resp)
+	}
+	d, _ := http.Get(e.base + "/api/diagnostics")
+	var diag struct {
+		Rejects []struct{ Provider, Reason string } `json:"rejects_24h"`
+	}
+	_ = json.NewDecoder(d.Body).Decode(&diag)
+	if len(diag.Rejects) != 1 || diag.Rejects[0].Reason != "provider_mismatch" {
+		t.Fatalf("diagnostics: %+v", diag)
+	}
+	snap, _ := http.Get(e.base + "/api/snapshot")
+	b, _ := io.ReadAll(snap.Body)
+	if strings.Contains(string(b), `"cx"`) {
+		t.Error("mismatched payload created a session")
+	}
+}

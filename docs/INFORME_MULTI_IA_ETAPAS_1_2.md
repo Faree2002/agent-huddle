@@ -114,3 +114,30 @@ Ver [ADR.md](ADR.md): 16 decisiones implementadas y 2 propuestas. Las más relev
    - instalador para `~/.codex/hooks.json`, informando que el usuario tiene que aprobar el hook en Codex.
 2. **Interfaz:** insignia de proveedor, filtro por proveedor, capacidades en el detalle, identidad `legacy` con sugerencia de actualizar los hooks.
 3. Después: Copilot CLI y Gemini CLI, en ese orden.
+
+---
+
+## Anexo (2026-11-26): interfaz multi-proveedor
+
+Implementada a pedido, sin instalar ni integrar proveedores nuevos.
+
+**Qué se implementó**
+- **Insignia de proveedor** (sigla y color declarados por el adaptador) en el árbol de proyectos, la tabla de agentes, la actividad en vivo y el detalle.
+- **Filtro por proveedor** en la barra lateral. Lo aplican también las intervenciones, las alertas y la actividad.
+- **Detalle del agente**:
+  - proveedor e **identificación** (verificada, declarada o heredada); las sesiones `legacy` muestran la sugerencia de ejecutar `huddle install-hooks`;
+  - id de sesión del proveedor;
+  - **capacidades** de observación y de control con su estado y su nota;
+  - **procedencia del padre**: verificado, informado por el proveedor o inferido.
+- **Resúmenes de eventos por tipo canónico**: la UI ya no depende de los nombres de eventos de Claude.
+- **Alertas de eventos rechazados** (`/api/diagnostics`, actualizadas cada 30 s): "N eventos de X rechazados (motivo) — puede ser un cambio de formato del proveedor".
+- **Tests nuevos:** `/api/providers` nunca anuncia capacidades de control; un payload ajeno se rechaza, aparece en diagnóstico y no crea una sesión.
+
+**Verificado**
+- Chromium, escritorio y celular, con datos migrados y una sesión real nueva de Claude Code 2.1.332: sin errores de consola, filtro funcionando, padre del subagente "verificado".
+- Batería completa en verde: gofmt, vet y staticcheck (Linux y Windows), `-race` en 8 paquetes, compilación para Windows y gitleaks.
+
+**Publicación (autorizada)**
+- `main` publicado en GitHub: auditoría de seguridad más la licencia **MIT**.
+- La rama `multi-ia` **no** se publicó, según tus instrucciones de implementación.
+- Borrar la rama remota `descargas` está **bloqueado** por la política de red de la sesión (HTTP 403 por git y por API). Hay que borrarla a mano desde GitHub.
