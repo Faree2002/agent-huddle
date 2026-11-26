@@ -13,41 +13,28 @@
    - cualquier cosa que viole los términos del proveedor.
 3. **Captura real:** ejecutá una sesión real con un hook que solo registre lo que recibe, como se hizo con Claude Code en la etapa 1. **Anonimizá** el resultado (rutas, nombres, prompts) antes de guardarlo en `testdata/fixtures/<proveedor>/`.
 
-## 2. Interfaz
+## 2. Interfaz [Implementado: `internal/core/adapter.go`]
 
 ```go
-package core
-
 type Adapter interface {
-    // Identidad
-    ID() ProviderID                 // "codex": minúsculas, estable, nunca cambia
-    Info() ProviderInfo             // nombre visible, color/ícono de la UI, min_version, tested_versions
+    Info() ProviderInfo              // id estable, nombre, insignia, color, estado, versiones probadas, docs
+    Capabilities() CapabilitySet     // declaración estática y honesta (ver §3)
+    Delivery() Delivery              // DeliveryPost (hooks async) | DeliverySpoolFirst (hooks sync)
 
-    // Qué puede hacer (declaración estática y honesta)
-    Capabilities() CapabilitySet
+    // En el proceso del hook: sin E/S; descarta contenido, recorta, redacta.
+    Slim(raw []byte) ([]byte, error)
 
-    // En el proceso del hook (rápido, sin red, sin disco salvo el spool)
-    Slim(raw []byte) ([]byte, error)          // descarta contenido, recorta, redacta
-    Delivery() DeliveryMode                   // Post (hooks async) | SpoolFirst (hooks sync)
-
-    // En el servidor
-    Normalize(env Envelope) ([]Event, error)  // 0..n eventos canónicos; error solo si el payload es inválido
-    CheckShape(payload map[string]any) error  // ¿este payload realmente viene de este proveedor?
-
-    // Instalación (opcional: nil si el proveedor no se integra con hooks)
-    Installer() Installer
-}
-
-type Installer interface {
-    Detect() (Installed bool, Paths []string, err error) // ¿está la herramienta? ¿dónde está su config?
-    Plan(exe string) (Plan, error)                       // qué cambiaría (para --dry-run)
-    Apply(plan Plan) (Result, error)                     // backup + escritura atómica (motor común)
-    Remove() (Result, error)                             // solo las entradas marcadas por Huddle
-    Status() (InstallStatus, error)                      // instalado / incompleto / requiere aprobación del usuario
+    // En el servidor:
+    CheckShape(payload map[string]any) (Shape, string)                 // Match | Neutral | Mismatch + motivo
+    Normalize(payload map[string]any, env Envelope) ([]Event, error)  // pura; ErrNoSession si no hay sesión
 }
 ```
 
-El **registro** es explícito y está en un solo lugar:
+El núcleo, no el adaptador, fija `provider`, `identity`, `origin`, `received_at`, `schema_version`, la clave interna de sesión y los ids (`event_id`, `content_hash`). Un adaptador no puede hacerse pasar por otro.
+
+**Instalación [Propuesta]:** hoy el motor de instalación (`internal/install`) es genérico (`InstallFor(path, exe, provider, events, dryRun)`), pero solo tiene configuración para Claude Code. Cada adaptador nuevo aportará sus archivos y eventos. La interfaz `Installer` descrita en versiones anteriores de este documento se implementará con el primer proveedor que la necesite (Codex usa `hooks.json` con otro formato).
+
+Registro [Implementado]:
 
 ```go
 // internal/providers/registry.go
@@ -57,7 +44,9 @@ var adapters = []core.Adapter{
 }
 ```
 
-No hay carga dinámica de plugins (ver los motivos en [AI_AGNOSTIC_ARCHITECTURE.md](AI_AGNOSTIC_ARCHITECTURE.md)).
+`providers.Validate()` corre al iniciar `huddle serve`: un adaptador con una declaración inválida impide el arranque.
+
+Ejemplo completo y real: `internal/providers/claudecode/`.
 
 ## 3. Capacidades
 
@@ -113,25 +102,38 @@ Reglas:
 - Si el proveedor exige que el usuario apruebe los hooks (Codex, Gemini CLI), el instalador **lo informa** y `Status()` devuelve `requires_config`. **Nunca** escribe el hash de confianza ni aprueba nada en nombre del usuario.
 - Comandos: forma exec si el proveedor la soporta. Si solo acepta un comando de texto, comillar la ruta con la regla de la shell correspondiente, con tests de rutas con espacios y caracteres especiales.
 
-## 7. Pruebas obligatorias (kit de conformidad)
+## 7. Pruebas obligatorias (kit de conformidad) [Implementado]
 
-`internal/providers/conformance` corre la misma batería sobre cada adaptador:
+```go
+func TestConformance(t *testing.T) {
+    conformance.Run(t, conformance.Suite{
+        Adapter:   New(),
+        Valid:     realFixtures(t),            // payloads reales anonimizados
+        Unknown:   []byte(`{"session_id":"s","hook_event_name":"FutureEvent"}`),
+        NoSession: []byte(`{"hook_event_name":"Stop"}`),
+        Foreign:   conformance.ForeignSamples, // Codex, Copilot y Gemini (forma oficial)
+        ContentProbe: func(secret string) []byte { /* payload con contenido y secreto */ },
+    })
+}
+```
 
-| Prueba | Qué verifica |
-|---|---|
-| Fixtures reales | Cada evento capturado se normaliza al tipo y los campos esperados (archivo `expected.json` por fixture). |
-| Evento desconocido | Produce `unknown`, sin error ni panic. |
-| Campos opcionales ausentes | Todos los opcionales en `null` no rompen nada. |
-| Payload inválido o enorme | Error controlado; se respeta el límite de 16 MB; `Slim` nunca devuelve el payload crudo. |
-| Fuga de contenido | Contenido y secretos sintéticos no aparecen en la salida de `Slim` ni de `Normalize`. |
-| Atribución | Un payload de **otro** proveedor falla en `CheckShape`. |
-| Duplicados | El mismo evento ingerido dos veces genera un único `event_id`. |
-| Sesiones concurrentes | Eventos intercalados de N sesiones dan N sesiones correctas. |
-| Desorden | Eventos asíncronos fuera de orden no hacen retroceder el estado. |
-| Versiones | Los fixtures de cada versión probada siguen pasando. |
-| Capacidades | Toda capacidad no `available` tiene `Note` y `Source`; ningún `control.*` está `available` sin su test de auditoría. |
-| Rendimiento | `Slim` tarda < 50 ms en el fixture más grande. |
-| Error de conexión | Con el servidor caído, el evento termina en el spool y se ingiere después como `deferred`. |
+El kit verifica:
+- declaración válida;
+- eventos válidos a partir de payloads reales;
+- `unknown` para eventos desconocidos;
+- `ErrNoSession` cuando falta la sesión;
+- campos opcionales ausentes;
+- rechazo de payloads de otros proveedores;
+- nunca rechazar los propios;
+- `Slim` sin fugas;
+- `Slim` nunca devuelve la entrada cruda;
+- latencia < 50 ms;
+- 200 mutaciones por payload sin panic;
+- ids determinísticos.
+
+Pruebas del núcleo que todo adaptador hereda sin escribir nada:
+- `pipeline` cubre versiones de sobre, proveedor desconocido y aislamiento ante panic;
+- `store` cubre deduplicación, colisiones entre proveedores y migración.
 
 ## 8. Checklist de un PR de adaptador
 

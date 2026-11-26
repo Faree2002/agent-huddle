@@ -1,4 +1,4 @@
-package ingest
+package sanitize
 
 import (
 	"strings"
@@ -43,24 +43,11 @@ func TestTruncRuneSafe(t *testing.T) {
 	}
 }
 
-func TestNormalizeMetadataOnly(t *testing.T) {
-	p := `{"session_id":"s","hook_event_name":"PreToolUse","tool_name":"Write","tool_input":{"file_path":"/a/b.go","content":"SECRET CONTENT"}}`
-	e, err := Normalize([]byte(p), 1, 1, 0, OriginLive)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if e.AgentID != MainAgent || e.Detail["file_path"] != "/a/b.go" || e.Detail["content_len"] != 14 {
-		t.Errorf("detail=%v", e.Detail)
-	}
-	if _, ok := e.Detail["content"]; ok {
-		t.Error("file content must not be stored")
-	}
-	if _, err := Normalize([]byte(`{"hook_event_name":"Stop"}`), 1, 1, 0, OriginLive); err != ErrNoSession {
-		t.Errorf("want ErrNoSession, got %v", err)
-	}
-	tn := `{"session_id":"s","hook_event_name":"UserPromptSubmit","prompt":"<task-notification>\n<status>completed</status>\n<summary>Agent \"x\" finished</summary></task-notification>"}`
-	e, _ = Normalize([]byte(tn), 1, 1, 0, OriginLive)
-	if e.Detail["system_turn"] != true || e.Detail["task_status"] != "completed" {
-		t.Errorf("task notification: %v", e.Detail)
+func TestCleanRedactsSecretAtTruncationBoundary(t *testing.T) {
+	secret := "sk-" + "ant-" + strings.Repeat("B", 40)
+	s := strings.Repeat("a", 990) + " " + secret + strings.Repeat(" z", 1000)
+	out := Clean(s, 1000) // the cut falls inside the secret
+	if strings.Contains(out, "sk-ant-B") || strings.Contains(out, "BBBBBBBB") {
+		t.Errorf("secret partially visible: …%s", out[len(out)-30:])
 	}
 }

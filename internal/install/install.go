@@ -1,4 +1,6 @@
-// Package install adds or removes Agent Huddle's observation hooks in a Claude Code settings.json.
+// Package install adds or removes Agent Huddle's observation hooks in a JSON settings file that
+// uses the Claude Code hooks layout. The engine is provider-independent: callers pass the events
+// and the provider id written into each entry (`huddle hook --provider <id> --agent-huddle`).
 //
 // Guarantees: idempotent, preserves every other setting and every other hook, keeps the user's
 // top-level key order, writes a timestamped backup and replaces the file atomically.
@@ -13,20 +15,15 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"agenthuddle/internal/providers/claudecode"
 )
 
 // Marker is the extra argument that identifies hooks owned by Agent Huddle.
 const Marker = "--agent-huddle"
 
-// ObservedEvents are registered as async (non-blocking) hooks in observation mode.
-var ObservedEvents = []string{
-	"SessionStart", "SessionEnd", "UserPromptSubmit",
-	"PreToolUse", "PostToolUse", "PostToolUseFailure",
-	"PermissionRequest", "PermissionDenied", "Notification",
-	"SubagentStart", "SubagentStop", "Stop", "StopFailure",
-	"TeammateIdle", "TaskCreated", "TaskCompleted",
-	"PreCompact", "PostCompact", "CwdChanged",
-}
+// ObservedEvents are the Claude Code events registered by Install (async, observation only).
+var ObservedEvents = claudecode.HookEvents
 
 // Result describes what Apply did (or would do in dry-run).
 type Result struct {
@@ -39,10 +36,17 @@ type Result struct {
 	Output       []byte
 }
 
-// Install registers `exe hook --agent-huddle` for every observed event.
+// Install registers the Claude Code observation hooks (kept for compatibility).
 func Install(settingsPath, exe string, dryRun bool) (*Result, error) {
+	return InstallFor(settingsPath, exe, claudecode.ID, ObservedEvents, dryRun)
+}
+
+// InstallFor registers `exe hook --provider <provider> --agent-huddle` for every event. Existing
+// Agent Huddle entries (including pre-multi-provider ones without --provider) are refreshed in
+// place, never duplicated.
+func InstallFor(settingsPath, exe, provider string, events []string, dryRun bool) (*Result, error) {
 	return modify(settingsPath, dryRun, func(hooks *ordered, r *Result) error {
-		for _, ev := range ObservedEvents {
+		for _, ev := range events {
 			groups, err := hooks.array(ev)
 			if err != nil {
 				return err
@@ -65,7 +69,7 @@ func Install(settingsPath, exe string, dryRun bool) (*Result, error) {
 						continue
 					}
 					found = true
-					want := entry(exe)
+					want := entry(exe, provider)
 					if !sameEntry(hm, want) {
 						updated = true
 					}
@@ -82,7 +86,7 @@ func Install(settingsPath, exe string, dryRun bool) (*Result, error) {
 				r.Updated = append(r.Updated, ev)
 			}
 			if !found {
-				groups = append(groups, map[string]any{"hooks": []any{entry(exe)}})
+				groups = append(groups, map[string]any{"hooks": []any{entry(exe, provider)}})
 				r.Added = append(r.Added, ev)
 			}
 			if err := hooks.setArray(ev, groups); err != nil {
@@ -169,11 +173,11 @@ func Status(settingsPath string) (installed []string, missing []string, disabled
 	return installed, missing, disabled, nil
 }
 
-func entry(exe string) map[string]any {
+func entry(exe, provider string) map[string]any {
 	return map[string]any{
 		"type":    "command",
 		"command": exe,
-		"args":    []any{"hook", Marker},
+		"args":    []any{"hook", "--provider", provider, Marker},
 		"async":   true,
 		"timeout": float64(15),
 	}

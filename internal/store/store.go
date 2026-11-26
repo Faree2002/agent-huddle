@@ -9,10 +9,11 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	_ "modernc.org/sqlite"
 
-	"agenthuddle/internal/ingest"
+	"agenthuddle/internal/core"
 	"agenthuddle/internal/projects"
 )
 
@@ -36,8 +37,22 @@ type Store struct {
 	resolver *projects.Resolver
 }
 
-// Open opens (or creates) the database at path. Use ":memory:" in tests.
-func Open(path string, resolver *projects.Resolver) (*Store, error) {
+// Option configures Open.
+type Option func(*options)
+
+type options struct{ legacyTypes map[string]core.EventType }
+
+// WithLegacyEventTypes gives the v1→v2 migration the canonical type of each schema-v1 event name.
+func WithLegacyEventTypes(m map[string]core.EventType) Option {
+	return func(o *options) { o.legacyTypes = m }
+}
+
+// Open opens (or creates) the database at path and migrates it to the current schema.
+func Open(path string, resolver *projects.Resolver, opts ...Option) (*Store, error) {
+	var o options
+	for _, f := range opts {
+		f(&o)
+	}
 	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
 	if path == ":memory:" {
 		dsn = ":memory:"
@@ -47,11 +62,7 @@ func Open(path string, resolver *projects.Resolver) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schemaV1); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("creando esquema: %w", err)
-	}
-	if _, err := db.Exec(`PRAGMA user_version = 1`); err != nil {
+	if err := migrate(db, o.legacyTypes); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -61,11 +72,55 @@ func Open(path string, resolver *projects.Resolver) (*Store, error) {
 	return &Store{db: db, resolver: resolver}, nil
 }
 
+// SchemaVersion is the database schema this build writes. A database written by a newer
+// Agent Huddle is refused instead of being misread or downgraded.
+const SchemaVersion = 2
+
+func migrate(db *sql.DB, legacyTypes map[string]core.EventType) error {
+	var v int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
+		return err
+	}
+	if v > SchemaVersion {
+		return fmt.Errorf("la base de datos es de una versión más nueva de Agent Huddle (esquema %d > %d)", v, SchemaVersion)
+	}
+	if v == SchemaVersion {
+		return nil
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if v < 1 {
+		if _, err := tx.Exec(schemaV1); err != nil {
+			return fmt.Errorf("creando esquema: %w", err)
+		}
+	}
+	if _, err := tx.Exec(migrateV2); err != nil {
+		return fmt.Errorf("migrando a esquema 2: %w", err)
+	}
+	for name, typ := range legacyTypes {
+		if _, err := tx.Exec(`UPDATE events SET event_type=? WHERE schema_version=1 AND event=?`, string(typ), name); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`PRAGMA user_version = 2`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (s *Store) Close() error { return s.db.Close() }
 
-// Apply stores the event and updates sessions, agents and requests. It returns the id of the
-// stored event. The project is resolved before taking the write lock (it may run git).
-func (s *Store) Apply(e *ingest.Event) (int64, error) {
+// DedupWindow: the same occurrence reported twice within this window (e.g. a hook registered in
+// two configuration files) is stored once.
+const DedupWindow = 2 * time.Second
+
+// Apply stores a validated canonical event and updates sessions, agents and requests. It returns
+// the id of the stored event, or dup=true when the event was already recorded (nothing changes).
+// The project is resolved before taking the write lock (it may run git).
+func (s *Store) Apply(e *core.Event) (id int64, dup bool, err error) {
 	var pinfo *projects.Info
 	if e.Cwd != "" {
 		var exists bool
@@ -80,21 +135,36 @@ func (s *Store) Apply(e *ingest.Event) (int64, error) {
 	defer s.mu.Unlock()
 	tx, err := s.db.Begin()
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	defer tx.Rollback()
 
-	a := &applier{tx: tx, e: e}
-	id, err := a.run(pinfo)
-	if err != nil {
-		return 0, err
+	// Exact replays (same hook invocation delivered twice, e.g. POST + spool) always deduplicate.
+	// Same-content events within the window only deduplicate when they carry a natural unique id
+	// (tool_use_id / prompt_id): then identical content is certainly the same occurrence reported
+	// by two hook registrations. Events without such an id are never collapsed (they could be
+	// genuinely repeated, e.g. the same failure three times).
+	hasNaturalID := 0
+	if e.ToolUseID != "" || e.PromptID != "" {
+		hasNaturalID = 1
 	}
-	return id, tx.Commit()
+	var seen int
+	_ = tx.QueryRow(`SELECT 1 FROM events WHERE event_id=? OR (?=1 AND content_hash=? AND hook_ts BETWEEN ? AND ?) LIMIT 1`,
+		e.EventID, hasNaturalID, e.ContentHash, e.HookTS-DedupWindow.Nanoseconds(), e.HookTS+DedupWindow.Nanoseconds()).Scan(&seen)
+	if seen == 1 {
+		return 0, true, nil
+	}
+	a := &applier{tx: tx, e: e}
+	id, err = a.run(pinfo)
+	if err != nil {
+		return 0, false, err
+	}
+	return id, false, tx.Commit()
 }
 
 type applier struct {
 	tx *sql.Tx
-	e  *ingest.Event
+	e  *core.Event
 }
 
 func (a *applier) exec(q string, args ...any) error {
@@ -109,8 +179,11 @@ func (a *applier) run(pinfo *projects.Info) (int64, error) {
 		b, _ := json.Marshal(e.Detail)
 		detail = string(b)
 	}
-	res, err := a.tx.Exec(`INSERT INTO events(session_id,agent_id,agent_type,event,tool_name,tool_use_id,prompt_id,hook_ts,received_at,origin,detail)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?)`, e.SessionID, e.AgentID, e.AgentType, e.Name, e.ToolName, e.ToolUseID, e.PromptID, e.HookTS, e.ReceivedAt, e.Origin, detail)
+	res, err := a.tx.Exec(`INSERT INTO events(session_id,agent_id,agent_type,event,tool_name,tool_use_id,prompt_id,hook_ts,received_at,origin,detail,
+		provider,event_type,type_exact,schema_version,event_id,content_hash,identity,status,tool_category)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, e.SessionID, e.AgentID, e.AgentType, e.ProviderEvent, e.ToolName, e.ToolUseID, e.PromptID,
+		e.HookTS, e.ReceivedAt, e.Origin, detail, e.Provider, string(e.Type), b2i(e.TypeExact), e.SchemaVersion, e.EventID, e.ContentHash,
+		string(e.Identity), e.Status, string(e.ToolCategory))
 	if err != nil {
 		return 0, err
 	}
@@ -146,10 +219,16 @@ func (a *applier) upsertSession(pinfo *projects.Info) error {
 			pinfo.ProjectID, pinfo.Root, pinfo.Name, pinfo.Kind, e.HookTS, e.HookTS); err != nil {
 			return err
 		}
-		return a.exec(`INSERT INTO sessions(session_id,project_id,cwd,worktree_root,is_worktree,branch,transcript_path,claude_pid,permission_mode,state,started_at,last_event_at,origin,event_count)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1)`,
+		return a.exec(`INSERT INTO sessions(session_id,project_id,cwd,worktree_root,is_worktree,branch,transcript_path,claude_pid,permission_mode,state,started_at,last_event_at,origin,event_count,
+			provider,provider_session_id,identity)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?)`,
 			e.SessionID, pinfo.ProjectID, e.Cwd, pinfo.WorktreeRoot, b2i(pinfo.IsWorktree), pinfo.Branch, e.TranscriptPath, e.PPID,
-			e.PermissionMode, StateIdle, e.HookTS, e.HookTS, e.Origin)
+			e.PermissionMode, StateIdle, e.HookTS, e.HookTS, e.Origin, e.Provider, e.ProviderSessionID, string(e.Identity))
+	}
+	if e.Identity == core.IdentityVerified {
+		if err := a.exec(`UPDATE sessions SET identity='verified' WHERE session_id=?`, e.SessionID); err != nil {
+			return err
+		}
 	}
 	sets := []string{"last_event_at=max(last_event_at,?)", "event_count=event_count+1"}
 	args := []any{e.HookTS}
@@ -161,7 +240,7 @@ func (a *applier) upsertSession(pinfo *projects.Info) error {
 		sets = append(sets, "permission_mode=?")
 		args = append(args, e.PermissionMode)
 	}
-	if e.PPID > 1 && (e.Name == "SessionStart" || e.Origin == ingest.OriginLive) {
+	if e.PPID > 1 && (e.Type == core.SessionStarted || e.Origin == core.OriginLive) {
 		sets = append(sets, "claude_pid=?")
 		args = append(args, e.PPID)
 	}
@@ -170,10 +249,10 @@ func (a *applier) upsertSession(pinfo *projects.Info) error {
 		return err
 	}
 	// Any new activity on a lost/ended session means it is alive again (resume, or late events).
-	if e.Name != "SessionEnd" {
+	if e.Type != core.SessionEnded {
 		var state string
 		_ = a.tx.QueryRow(`SELECT state FROM sessions WHERE session_id=?`, e.SessionID).Scan(&state)
-		if state == StateLost || (state == StateEnded && e.Name == "SessionStart") {
+		if state == StateLost || (state == StateEnded && e.Type == core.SessionStarted) {
 			if err := a.exec(`UPDATE sessions SET ended_at=NULL,end_reason='',state=? WHERE session_id=?`, StateIdle, e.SessionID); err != nil {
 				return err
 			}
@@ -233,28 +312,28 @@ func (a *applier) rules(fresh bool) error {
 	}
 
 	// Counters and relationships are applied regardless of ordering.
-	switch e.Name {
-	case "PreToolUse":
+	switch e.Type {
+	case core.ToolStarted:
 		if err := a.exec(`UPDATE agents SET tool_count=tool_count+1 WHERE session_id=? AND agent_id=?`, e.SessionID, e.AgentID); err != nil {
 			return err
 		}
-		if (e.ToolName == "Agent" || e.ToolName == "Task") && e.ToolUseID != "" {
+		if e.ToolCategory == core.ToolAgentSpawn && e.ToolUseID != "" {
 			if err := a.exec(`INSERT OR IGNORE INTO spawns(session_id,tool_use_id,parent_agent_id,subagent_type,description,hook_ts) VALUES(?,?,?,?,?,?)`,
 				e.SessionID, e.ToolUseID, e.AgentID, strOf(d, "subagent_type"), strOf(d, "description"), e.HookTS); err != nil {
 				return err
 			}
 		}
-		if e.ToolName == "AskUserQuestion" {
+		if e.ToolCategory == core.ToolUserQuestion {
 			if err := a.openRequest("question", detailJSON); err != nil {
 				return err
 			}
 		}
-	case "PermissionRequest":
+	case core.PermissionRequest:
 		if err := a.openRequest("permission", detailJSON); err != nil {
 			return err
 		}
-	case "PostToolUse", "PostToolUseFailure":
-		ok := e.Name == "PostToolUse"
+	case core.ToolCompleted, core.ToolFailed:
+		ok := e.Type == core.ToolCompleted
 		if !ok {
 			if err := a.exec(`UPDATE agents SET error_count=error_count+1,
 				consecutive_failures=CASE WHEN last_failed_tool=? THEN consecutive_failures+1 ELSE 1 END,
@@ -272,7 +351,7 @@ func (a *applier) rules(fresh bool) error {
 		if err := a.resolveRequests("permission", e.ToolName, "", res, true, e.HookTS); err != nil {
 			return err
 		}
-		if e.ToolName == "AskUserQuestion" {
+		if e.ToolCategory == core.ToolUserQuestion {
 			r := "answered"
 			if !ok {
 				r = "failed"
@@ -281,34 +360,36 @@ func (a *applier) rules(fresh bool) error {
 				return err
 			}
 		}
-		if (e.ToolName == "Agent" || e.ToolName == "Task") && ok {
-			if child := strOf(d, "resp_agentId"); child != "" {
-				if err := a.confirmParent(child); err != nil {
-					return err
-				}
+		if e.SpawnedAgentID != "" && ok {
+			if err := a.confirmParent(e.SpawnedAgentID); err != nil {
+				return err
 			}
 		}
-	case "PermissionDenied":
+	case core.PermissionDenied:
 		if err := a.resolveRequests("permission", e.ToolName, "", "denied_auto", true, e.HookTS); err != nil {
 			return err
 		}
-	case "SubagentStart":
-		if err := a.linkSpawn(); err != nil {
+	case core.AgentStarted:
+		if e.ParentAgentID != "" {
+			if err := a.setParent(e.ParentAgentID, e.ParentProvenance); err != nil {
+				return err
+			}
+		} else if err := a.linkSpawn(); err != nil {
 			return err
 		}
-	case "StopFailure":
+	case core.TurnFailed:
 		if err := a.exec(`UPDATE agents SET error_count=error_count+1 WHERE session_id=? AND agent_id=?`, e.SessionID, e.AgentID); err != nil {
 			return err
 		}
-	case "TaskCreated", "TaskCompleted", "TeammateIdle":
-		if tn := strOf(d, "teammate_name"); tn != "" && e.AgentID != ingest.MainAgent {
+	case core.TaskCreated, core.TaskCompleted, core.AgentIdle:
+		if tn := strOf(d, "teammate_name"); tn != "" && e.AgentID != core.MainAgent {
 			if err := a.exec(`UPDATE agents SET teammate_name=? WHERE session_id=? AND agent_id=?`, tn, e.SessionID, e.AgentID); err != nil {
 				return err
 			}
 		}
 	}
 
-	if e.Name == "SessionEnd" {
+	if e.Type == core.SessionEnded {
 		if err := a.exec(`UPDATE sessions SET ended_at=?,end_reason=? WHERE session_id=?`, e.HookTS, strOf(d, "reason"), e.SessionID); err != nil {
 			return err
 		}
@@ -324,21 +405,21 @@ func (a *applier) rules(fresh bool) error {
 	}
 
 	clearTool := `current_tool='',current_tool_use_id='',current_detail=''`
-	switch e.Name {
-	case "SessionStart":
+	switch e.Type {
+	case core.SessionStarted:
 		return a.setState(e.AgentID, StateIdle, clearTool+`,error_type=''`)
-	case "UserPromptSubmit":
+	case core.TurnStarted:
 		if d["system_turn"] != true {
 			if p := strOf(d, "prompt"); p != "" {
-				if err := a.exec(`UPDATE sessions SET title=? WHERE session_id=? AND title=''`, ingest.Trunc(p, 140), e.SessionID); err != nil {
+				if err := a.exec(`UPDATE sessions SET title=? WHERE session_id=? AND title=''`, truncate(p, 140), e.SessionID); err != nil {
 					return err
 				}
 			}
 		}
 		return a.setState(e.AgentID, StateWorking, clearTool+`,error_type=''`)
-	case "PreToolUse":
+	case core.ToolStarted:
 		st := StateTool
-		if e.ToolName == "AskUserQuestion" {
+		if e.ToolCategory == core.ToolUserQuestion {
 			st = StateWaitingInput
 		}
 		// Moving on to another tool means an earlier pending permission was not executed.
@@ -346,19 +427,19 @@ func (a *applier) rules(fresh bool) error {
 			return err
 		}
 		return a.setState(e.AgentID, st, `current_tool=?,current_tool_use_id=?,current_detail=?`, e.ToolName, e.ToolUseID, detailJSON)
-	case "PermissionRequest":
+	case core.PermissionRequest:
 		return a.setState(e.AgentID, StateWaitingPermission, `current_tool=?,current_detail=?`, e.ToolName, detailJSON)
-	case "PostToolUse", "PostToolUseFailure", "PermissionDenied":
+	case core.ToolCompleted, core.ToolFailed, core.PermissionDenied:
 		return a.setState(e.AgentID, StateWorking, clearTool)
-	case "SubagentStart":
+	case core.AgentStarted:
 		return a.setState(e.AgentID, StateWorking, clearTool+`,ended_at=NULL`)
-	case "SubagentStop":
+	case core.AgentStopped:
 		if err := a.resolveRequestsBefore("permission", "closed_without_tool", false, e.HookTS); err != nil {
 			return err
 		}
 		return a.setState(e.AgentID, StateFinished, clearTool+`,ended_at=?,last_message=?,transcript_path=?`,
 			e.HookTS, strOf(d, "last_message"), strOf(d, "agent_transcript_path"))
-	case "Stop":
+	case core.TurnCompleted:
 		if err := a.resolveRequestsBefore("permission", "closed_without_tool", false, e.HookTS); err != nil {
 			return err
 		}
@@ -367,15 +448,15 @@ func (a *applier) rules(fresh bool) error {
 			b, _ := json.Marshal(t)
 			bg = string(b)
 		}
-		if e.AgentID == ingest.MainAgent {
+		if e.AgentID == core.MainAgent {
 			if err := a.exec(`UPDATE sessions SET bg_tasks=? WHERE session_id=?`, bg, e.SessionID); err != nil {
 				return err
 			}
 		}
 		return a.setState(e.AgentID, StateIdle, clearTool+`,last_message=?`, strOf(d, "last_message"))
-	case "StopFailure":
+	case core.TurnFailed:
 		return a.setState(e.AgentID, StateError, clearTool+`,error_type=?,last_message=?`, strOf(d, "error"), strOf(d, "last_message"))
-	case "TeammateIdle":
+	case core.AgentIdle:
 		return a.setState(e.AgentID, StateIdle, clearTool)
 	}
 	return nil
@@ -394,7 +475,7 @@ func (a *applier) openRequest(kind, detail string) error {
 	id, _ := res.LastInsertId()
 	// Late arrival: the outcome may already be known.
 	var postTS int64
-	err = a.tx.QueryRow(`SELECT hook_ts FROM events WHERE session_id=? AND agent_id=? AND tool_name=? AND event IN ('PostToolUse','PostToolUseFailure') AND hook_ts>? ORDER BY hook_ts LIMIT 1`,
+	err = a.tx.QueryRow(`SELECT hook_ts FROM events WHERE session_id=? AND agent_id=? AND tool_name=? AND event_type IN ('tool.completed','tool.failed') AND hook_ts>? ORDER BY hook_ts LIMIT 1`,
 		e.SessionID, e.AgentID, e.ToolName, e.HookTS).Scan(&postTS)
 	if err == nil {
 		r := "approved"
@@ -456,8 +537,16 @@ func (a *applier) linkSpawn() error {
 	if err := a.exec(`UPDATE spawns SET child_agent_id=? WHERE session_id=? AND tool_use_id=?`, e.AgentID, e.SessionID, toolUseID); err != nil {
 		return err
 	}
-	return a.exec(`UPDATE agents SET parent_agent_id=?,parent_confirmed=0,spawn_tool_use_id=?,description=CASE WHEN description='' THEN ? ELSE description END
+	return a.exec(`UPDATE agents SET parent_agent_id=?,parent_confirmed=0,parent_provenance='inferred',spawn_tool_use_id=?,description=CASE WHEN description='' THEN ? ELSE description END
 		WHERE session_id=? AND agent_id=?`, parentID, toolUseID, desc, e.SessionID, e.AgentID)
+}
+
+// setParent records a parent the provider reported explicitly (e.g. Copilot's parentAgentId).
+// A confirmed relationship is never downgraded.
+func (a *applier) setParent(parent string, prov core.Provenance) error {
+	e := a.e
+	return a.exec(`UPDATE agents SET parent_agent_id=?,parent_provenance=?,parent_confirmed=CASE WHEN ?='confirmed' THEN 1 ELSE 0 END
+		WHERE session_id=? AND agent_id=? AND parent_provenance<>'confirmed'`, parent, string(prov), string(prov), e.SessionID, e.AgentID)
 }
 
 // confirmParent: PostToolUse of the Agent tool names the agent it started (tool_response.agentId).
@@ -470,14 +559,14 @@ func (a *applier) confirmParent(child string) error {
 		return err
 	}
 	// If the provisional link pointed this spawn at another agent, undo it.
-	if err := a.exec(`UPDATE agents SET parent_agent_id='',spawn_tool_use_id='' WHERE session_id=? AND spawn_tool_use_id=? AND agent_id<>? AND parent_confirmed=0`,
+	if err := a.exec(`UPDATE agents SET parent_agent_id='',parent_provenance='',spawn_tool_use_id='' WHERE session_id=? AND spawn_tool_use_id=? AND agent_id<>? AND parent_confirmed=0`,
 		e.SessionID, e.ToolUseID, child); err != nil {
 		return err
 	}
 	if err := a.exec(`UPDATE spawns SET child_agent_id=? WHERE session_id=? AND tool_use_id=?`, child, e.SessionID, e.ToolUseID); err != nil {
 		return err
 	}
-	return a.exec(`UPDATE agents SET parent_agent_id=?,parent_confirmed=1,spawn_tool_use_id=?,description=CASE WHEN description='' THEN ? ELSE description END
+	return a.exec(`UPDATE agents SET parent_agent_id=?,parent_confirmed=1,parent_provenance='confirmed',spawn_tool_use_id=?,description=CASE WHEN description='' THEN ? ELSE description END
 		WHERE session_id=? AND agent_id=?`, e.AgentID, e.ToolUseID, desc, e.SessionID, child)
 }
 
@@ -567,4 +656,15 @@ func b2i(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+func truncate(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	cut := max
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
 }

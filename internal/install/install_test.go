@@ -135,3 +135,28 @@ func TestSymlinkedSettingsSurvive(t *testing.T) {
 		t.Error("hooks not written to the real file")
 	}
 }
+
+func TestLegacyEntryIsUpgradedInPlace(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "settings.json")
+	legacy := `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/x/huddle","args":["hook","--agent-huddle"],"async":true,"timeout":15}]}]}}`
+	_ = os.WriteFile(p, []byte(legacy), 0o600)
+	r, err := Install(p, "/x/huddle", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Updated) != 1 || r.Updated[0] != "Stop" {
+		t.Errorf("updated=%v", r.Updated)
+	}
+	b, _ := os.ReadFile(p)
+	var root map[string]any
+	_ = json.Unmarshal(b, &root)
+	stop := root["hooks"].(map[string]any)["Stop"].([]any)
+	hs := stop[0].(map[string]any)["hooks"].([]any)
+	if len(stop) != 1 || len(hs) != 1 {
+		t.Fatalf("duplicated: %s", b)
+	}
+	args := hs[0].(map[string]any)["args"].([]any)
+	if len(args) != 4 || args[1] != "--provider" || args[2] != "claude-code" {
+		t.Errorf("args=%v", args)
+	}
+}

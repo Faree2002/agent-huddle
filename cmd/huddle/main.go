@@ -22,19 +22,21 @@ import (
 	"agenthuddle/internal/hookcli"
 	"agenthuddle/internal/install"
 	"agenthuddle/internal/projects"
+	"agenthuddle/internal/providers"
+	"agenthuddle/internal/providers/claudecode"
 	"agenthuddle/internal/server"
 	"agenthuddle/internal/store"
 	"agenthuddle/web"
 )
 
-var version = "0.2.0-dev"
+var version = "0.4.0-dev"
 
 const usage = `Agent Huddle %s — centro de operaciones para agentes de Claude Code
 
 Uso:
   huddle serve [--port N] [--open] [--lan]  Inicia el servidor y la interfaz (http://127.0.0.1:7357)
                                           --lan: permite verlo desde el celular en la misma red (con código)
-  huddle install-hooks [--dry-run]        Registra los hooks de observación en ~/.claude/settings.json
+  huddle install-hooks [--dry-run]        Registra los hooks de observación (--provider claude-code)
   huddle uninstall-hooks [--dry-run]      Quita únicamente los hooks de Agent Huddle
   huddle status                           Diagnóstico: servidor, hooks, base de datos, spool
   huddle version
@@ -55,8 +57,8 @@ func main() {
 	cmd, args := os.Args[1], os.Args[2:]
 	switch cmd {
 	case "hook":
-		hookcli.Run(os.Stdin)
-		os.Exit(0) // always: the hook must never disturb Claude
+		hookcli.Run(os.Stdin, args)
+		os.Exit(0) // always: the hook must never disturb the AI tool
 	case "serve":
 		exitIf(serve(args))
 	case "install-hooks":
@@ -108,7 +110,10 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
-	st, err := store.Open(cfg.DBPath(), projects.NewResolver())
+	if err := providers.Validate(); err != nil {
+		return fmt.Errorf("registro de proveedores inválido: %w", err)
+	}
+	st, err := store.Open(cfg.DBPath(), projects.NewResolver(), store.WithLegacyEventTypes(providers.LegacyEventTypes()))
 	if err != nil {
 		return err
 	}
@@ -165,8 +170,15 @@ func installHooks(args []string, remove bool) error {
 	dry := fsg.Bool("dry-run", false, "mostrar el resultado sin escribir")
 	settings := fsg.String("settings", "", "ruta del settings.json")
 	exe := fsg.String("exe", "", "ruta del ejecutable de huddle")
+	provider := fsg.String("provider", claudecode.ID, "proveedor de IA cuyos hooks se configuran")
 	if err := fsg.Parse(args); err != nil {
 		return err
+	}
+	if *provider != claudecode.ID {
+		if _, ok := providers.Get(*provider); !ok {
+			return fmt.Errorf("proveedor desconocido %q", *provider)
+		}
+		return fmt.Errorf("el proveedor %q todavía no tiene instalador", *provider)
 	}
 	path := *settings
 	if path == "" {
@@ -227,6 +239,11 @@ func status() error {
 	}
 	fmt.Println("Agent Huddle", version)
 	fmt.Println("Datos:", cfg.DataDir)
+	var names []string
+	for _, a := range providers.All() {
+		names = append(names, a.Info().Name)
+	}
+	fmt.Println("Proveedores:", strings.Join(names, ", "))
 
 	client := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{Proxy: nil}}
 	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/api/health", cfg.Port))
@@ -269,10 +286,18 @@ func status() error {
 		fmt.Printf("Spool: %d eventos pendientes de ingesta\n", n)
 	}
 	if _, err := os.Stat(cfg.DBPath()); err == nil {
-		st, err := store.Open(cfg.DBPath(), nil)
-		if err == nil {
+		st, err := store.Open(cfg.DBPath(), nil, store.WithLegacyEventTypes(providers.LegacyEventTypes()))
+		if err != nil {
+			fmt.Println("Base de datos: no se pudo abrir:", err)
+		} else {
 			if s, err := st.Stats(); err == nil {
 				fmt.Printf("Base de datos: %d proyectos, %d sesiones, %d agentes, %d eventos\n", s["projects"], s["sessions"], s["agents"], s["events"])
+			}
+			if rej, err := st.RejectStats(time.Now().Add(-24 * time.Hour).UnixNano()); err == nil && len(rej) > 0 {
+				fmt.Println("Eventos rechazados en las últimas 24 h (posible cambio de formato de un proveedor):")
+				for _, r := range rej {
+					fmt.Printf("  %s / %s: %d — %s\n", r.Provider, r.Reason, r.Count, r.Detail)
+				}
 			}
 			st.Close()
 		}

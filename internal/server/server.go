@@ -4,7 +4,6 @@ package server
 import (
 	"crypto/subtle"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -20,13 +19,15 @@ import (
 	"time"
 
 	"agenthuddle/internal/config"
-	"agenthuddle/internal/hookcli"
-	"agenthuddle/internal/ingest"
+	"agenthuddle/internal/core"
+	"agenthuddle/internal/pipeline"
 	"agenthuddle/internal/proc"
+	"agenthuddle/internal/providers"
+	"agenthuddle/internal/sanitize"
 	"agenthuddle/internal/store"
 )
 
-const maxBody = 16 << 20
+const maxBody = pipeline.MaxPayload + 64<<10
 
 // Server wires everything together.
 type Server struct {
@@ -37,9 +38,11 @@ type Server struct {
 	Version string
 	Log     *log.Logger
 
-	hub      *hub
-	stopOnce sync.Once
-	stop     chan struct{}
+	hub        *hub
+	logMu      sync.Mutex
+	rejectSeen map[string]int
+	stopOnce   sync.Once
+	stop       chan struct{}
 	// LAN is nil unless network access was explicitly enabled (serve --lan).
 	LAN *LAN
 	// LostGrace: a session is only marked lost if its process is gone AND it was quiet this long.
@@ -51,7 +54,7 @@ func New(cfg *config.Config, st *store.Store, token string, static fs.FS, versio
 		lg = log.New(os.Stderr, "huddle ", log.LstdFlags)
 	}
 	return &Server{Cfg: cfg, Store: st, Token: token, Static: static, Version: version, Log: lg,
-		hub: newHub(), stop: make(chan struct{}), LostGrace: 20 * time.Second}
+		hub: newHub(), stop: make(chan struct{}), LostGrace: 20 * time.Second, rejectSeen: map[string]int{}}
 }
 
 // Handler builds the HTTP routes.
@@ -63,6 +66,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/events", s.handleEvents)
 	mux.HandleFunc("GET /api/stream", s.handleStream)
 	mux.HandleFunc("POST /api/agents/label", s.handleLabel)
+	mux.HandleFunc("GET /api/providers", s.handleProviders)
+	mux.HandleFunc("GET /api/diagnostics", s.handleDiagnostics)
 	mux.HandleFunc("GET /login", s.handleLoginPage)
 	mux.HandleFunc("POST /api/login", s.handleLogin)
 	if s.Static != nil {
@@ -128,30 +133,75 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "lectura", http.StatusBadRequest)
 		return
 	}
-	var env hookcli.Envelope
+	var env core.Envelope
 	if err := json.Unmarshal(body, &env); err != nil || len(env.Payload) == 0 {
 		http.Error(w, "envelope inválido", http.StatusBadRequest)
 		return
 	}
-	if err := s.ingest(env, ingest.OriginLive); err != nil {
-		// The event is malformed; tell the hook it was received so it does not spool garbage.
-		s.Log.Printf("evento descartado: %v", err)
+	if err := s.ingest(env, core.OriginLive); err != nil {
+		// Storage failure: answer an error so the hook spools the event for a later retry.
+		s.Log.Printf("ingesta: %v", err)
+		http.Error(w, "error interno", http.StatusInternalServerError)
+		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) ingest(env hookcli.Envelope, origin string) error {
+// ingest runs the envelope through the pipeline. Rejected envelopes are recorded (metadata only)
+// and are NOT an error: retrying them would not help. Only storage failures return an error.
+func (s *Server) ingest(env core.Envelope, origin string) error {
 	now := time.Now().UnixNano()
-	ev, err := ingest.Normalize(env.Payload, env.HookTS, now, env.PPID, origin)
-	if err != nil {
-		return err
+	events, rej := pipeline.Process(providers.Registry{}, env, origin, now)
+	if rej != nil {
+		s.rejectLog(rej)
+		return s.Store.RecordReject(rej.Provider, rej.Reason, rej.Detail, rej.ProviderEvent, rej.Size, origin, now)
 	}
-	id, err := s.Store.Apply(ev)
-	if err != nil {
-		return fmt.Errorf("aplicando %s: %w", ev.Name, err)
+	for i := range events {
+		e := &events[i]
+		id, dup, err := s.Store.Apply(e)
+		if err != nil {
+			return fmt.Errorf("aplicando %s/%s: %w", e.Provider, e.ProviderEvent, err)
+		}
+		if !dup {
+			s.broadcastSession(e.SessionID, id)
+		}
 	}
-	s.broadcastSession(ev.SessionID, id)
 	return nil
+}
+
+// rejectLog prints the first rejects of each kind, then stays quiet (no log flooding).
+func (s *Server) rejectLog(r *pipeline.Reject) {
+	key := r.Provider + "/" + r.Reason
+	s.logMu.Lock()
+	n := s.rejectSeen[key]
+	s.rejectSeen[key] = n + 1
+	s.logMu.Unlock()
+	if n < 3 {
+		s.Log.Printf("evento rechazado (%s, %s): %s", r.Provider, r.Reason, r.Detail)
+	}
+}
+
+func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
+	type entry struct {
+		core.ProviderInfo
+		Delivery     core.Delivery      `json:"delivery"`
+		Capabilities core.CapabilitySet `json:"capabilities"`
+	}
+	out := []entry{}
+	for _, a := range providers.All() {
+		out = append(out, entry{a.Info(), a.Delivery(), a.Capabilities()})
+	}
+	writeJSON(w, map[string]any{"schema_version": core.SchemaVersion, "envelope_version": core.EnvelopeVersion,
+		"control_enabled": core.ControlEnabled, "capability_keys": core.AllCapabilityKeys, "providers": out})
+}
+
+func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
+	rej, err := s.Store.RejectStats(time.Now().Add(-24 * time.Hour).UnixNano())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]any{"rejects_24h": rej})
 }
 
 func (s *Server) broadcastSession(sessionID string, eventID int64) {
@@ -220,8 +270,8 @@ func (s *Server) handleLabel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "datos inválidos", http.StatusBadRequest)
 		return
 	}
-	in.Alias = ingest.Trunc(strings.TrimSpace(in.Alias), 60)
-	in.Role = ingest.Trunc(strings.TrimSpace(in.Role), 60)
+	in.Alias = sanitize.Trunc(strings.TrimSpace(in.Alias), 60)
+	in.Role = sanitize.Trunc(strings.TrimSpace(in.Role), 60)
 	if err := s.Store.SetAgentLabel(in.SessionID, in.AgentID, in.Alias, in.Role); err != nil {
 		http.Error(w, "agente no encontrado", http.StatusNotFound)
 		return
@@ -278,7 +328,8 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 
 // Run starts the background loops and serves HTTP until the listener fails.
 func (s *Server) Run(ln net.Listener) error {
-	go s.loop(5*time.Second, s.drainSpool)
+	// 1 s: spool-first providers (synchronous hooks) depend on the spool for live updates.
+	go s.loop(time.Second, s.drainSpool)
 	go s.loop(15*time.Second, s.checkLiveness)
 	go s.loop(6*time.Hour, s.prune)
 	s.drainSpool()
@@ -324,15 +375,15 @@ func (s *Server) drainSpool() {
 		if err != nil {
 			continue
 		}
-		var env hookcli.Envelope
+		var env core.Envelope
 		if err := json.Unmarshal(b, &env); err != nil {
 			s.quarantine(p, n)
 			continue
 		}
-		if err := s.ingest(env, ingest.OriginDeferred); err != nil && !errors.Is(err, ingest.ErrNoSession) {
-			s.Log.Printf("spool %s: %v", n, err)
-			s.quarantine(p, n)
-			continue
+		if err := s.ingest(env, core.OriginDeferred); err != nil {
+			// Storage failure (e.g. disk full): keep the file and retry on the next cycle.
+			s.Log.Printf("spool %s: %v (se reintentará)", n, err)
+			return
 		}
 		_ = os.Remove(p)
 	}

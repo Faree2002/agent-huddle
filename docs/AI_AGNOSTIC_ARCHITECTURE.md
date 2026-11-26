@@ -1,6 +1,8 @@
 # Arquitectura AI-Agnostic — propuesta
 
-> **Estado: propuesta para revisión. No hay código modificado.** Ningún cambio se implementa hasta que lo apruebes.
+> **Estado (2026-11-26):** etapas **1 (núcleo independiente)** y **2 (adaptador Claude Code)** implementadas en la rama local `multi-ia` (sin push). Codex, Gemini CLI, Copilot CLI y Cursor siguen como **propuesta**: no se implementan hasta revisar el informe de estas dos etapas.
+>
+> Leyenda usada en este documento: **[Implementado]** = código + tests; **[Verificado]** = comprobado con Claude Code real o con documentación/código oficial del proveedor; **[Propuesta]** = diseño pendiente.
 
 Documentos relacionados:
 
@@ -44,25 +46,40 @@ El hook actual **no declara de qué proveedor viene el evento**. Esto ya es un r
 
 Si un usuario migra su configuración, Huddle recibiría eventos de Codex o Copilot y los registraría como de Claude. La arquitectura nueva lo corrige con una identificación **explícita y verificada** del proveedor (sección 5).
 
-## 3. Visión general
+## 3. Visión general (diagrama actualizado)
 
 ```
-              ┌──────────── proceso del hook (lo ejecuta cada herramienta) ────────────┐
-Claude Code ─►│ huddle hook --provider claude-code                                      │
-Codex CLI   ─►│ huddle hook --provider codex          ─► adaptador.Slim() ─► sobre v2   │─┐
-Gemini CLI  ─►│ huddle hook --provider gemini-cli        (descarta contenido, redacta)  │ │
-Copilot CLI ─►│ huddle hook --provider copilot-cli                                      │ │
-              └─────────────────────────────────────────────────────────────────────────┘ │
-                       entrega: POST a 127.0.0.1 (hooks async)  o  spool-first (hooks sync) │
-                                                                                            ▼
-┌──────────────────────────────── huddle serve (núcleo, sin saber de proveedores) ────────────┐
-│ registro de adaptadores ─► adaptador.Normalize() ─► []Event canónicos                         │
-│        │                                                     │                                │
-│        └─ capacidades declaradas                              ▼                                │
-│                                     validación + deduplicación + redacción final             │
-│                                                              ▼                                │
-│                                máquina de estados canónica ─► SQLite ─► API / SSE ─► UI      │
-└──────────────────────────────────────────────────────────────────────────────────────────────┘
+ PROCESO DEL HOOK (lo lanza cada herramienta; no escribe en stdout; exit 0 siempre)
+ ┌───────────────────────────────────────────────────────────────────────────────────────┐
+ │ huddle hook --provider <id> --agent-huddle         (sin --provider = instalación v1)  │
+ │   └─► providers.Get(id) ─► adaptador.Slim(): descarta contenido, recorta, redacta     │
+ │         └─► sobre v2 {v, provider, hook_ts, ppid, payload saneado}                    │
+ │               ├─ entrega "post"        ─► POST 127.0.0.1 (token) ──┐  si falla        │
+ │               └─ entrega "spool-first" ─► spool/ (archivo 0600) ◄──┘                  │
+ └──────────────────────────────────────────────────────┬────────────────────────────────┘
+                                                        ▼
+ HUDDLE SERVE (núcleo: no conoce a ningún proveedor)
+ ┌───────────────────────────────────────────────────────────────────────────────────────┐
+ │ pipeline.Process                                                     [Implementado]   │
+ │   1. versión del sobre (1..2; futuro → rechazo)                                        │
+ │   2. proveedor registrado (desconocido → rechazo)                                      │
+ │   3. tamaño ≤ 1 MiB, JSON objeto                                                       │
+ │   4. adaptador.CheckShape ─ mismatch → rechazo "provider_mismatch" (nunca reatribuye)  │
+ │   5. adaptador.Normalize en recover() ─ panic/err → rechazo aislado                    │
+ │   6. el núcleo fija provider, identity, origin, schema_version, event_id ─► Validate   │
+ │        │ rechazos ─► tabla rejects (solo metadatos) ─► status / /api/diagnostics       │
+ │        ▼                                                                              │
+ │ store.Apply: deduplicación ─► máquina de estados por tipos canónicos ─► SQLite v2     │
+ │        ▼                                                                              │
+ │ API: /api/snapshot · /api/events · /api/stream (SSE) · /api/providers · /api/diag…    │
+ └──────────────────────────────────────────────────────┬────────────────────────────────┘
+                                                        ▼
+                            UI (navegador PC / celular con --lan)
+
+ ADAPTADORES (internal/providers, compilados, registro explícito)
+   claude-code  [Implementado, Verificado con 2.1.325 y 2.1.332]
+   codex · gemini-cli · copilot-cli  [Propuesta, fuentes oficiales leídas]
+   cursor  [Propuesta, sin verificar]
 ```
 
 ## 4. Componentes propuestos
@@ -154,3 +171,101 @@ En ambos modos el hook nunca escribe en stdout, siempre sale con código 0 y apl
 | Hooks síncronos que demoran al agente | Modo spool-first; presupuesto de 50 ms medido en los tests de conformidad. |
 | Proveedor mal atribuido por la migración cruzada de hooks | Sección 5. |
 | La abstracción crece más de lo necesario | Solo se agregan tipos canónicos que al menos dos proveedores reales usan. Lo demás va en `metadata`. |
+
+## 11. Revisión técnica: los 10 puntos
+
+### 11.1 Aislamiento de proveedores [Implementado]
+- `Normalize` y `CheckShape` corren dentro de `recover()` (`pipeline.safeNormalize`, `safeShape`). Un panic se convierte en un rechazo `adapter_panic` **de ese sobre**; el resto sigue funcionando (test `TestAdapterIsolation`, con un adaptador que hace panic deliberadamente).
+- Todo evento pasa por `core.Event.Validate()`: campos obligatorios, longitudes, tipo canónico conocido, procedencia válida, `detail` ≤ 64 KiB y ≤ 64 claves. Un adaptador defectuoso no puede guardar basura.
+- El núcleo sobrescribe `provider`, `identity`, `origin` y los identificadores: un adaptador no puede hacerse pasar por otro proveedor.
+- Error de almacenamiento (por ejemplo, disco lleno) ≠ evento inválido: el hook recibe 500 y guarda en el spool, y el spool se reintenta. Un evento inválido nunca se reintenta.
+
+### 11.2 Identificación segura [Implementado y Verificado]
+- El hook declara `--provider`; el adaptador **verifica la forma**. Señales fuertes en contra de Claude: `turn_id` (Codex), `sessionId`, `hookEventName`, `toolName` y `toolArgs` (Copilot en camelCase). Señal débil: `timestamp` (Gemini, Copilot en snake_case), que solo rechaza si no hay campos propios de Claude (`prompt_id`, `effort`, `scratchpad_dir`). Así, si Claude agrega `timestamp` en una versión futura, no se rechazan todos sus eventos.
+- Prueba real: payloads con forma de Codex y de Copilot enviados por el hook de Claude → **rechazados, ninguna sesión creada**.
+- **Limitación conocida:** `SessionStart` y `SessionEnd` de Codex no tienen `turn_id` ni otra señal fuerte. Si llegan por un hook v1 migrado, quedan `neutral` y se aceptan como Claude. Impacto acotado (sesión sin actividad), y desaparece con los hooks v2 de cada proveedor.
+
+### 11.3 Versionado [Implementado]
+| Elemento | Versión actual | Anterior | Futura |
+|---|---|---|---|
+| Sobre del hook (`v`) | 2 | 1: aceptado como `claude-code`, `identity=legacy` | > 2: rechazo `envelope_version` (contado, nunca adivinado) |
+| Evento canónico (`schema_version`) | 2 | 1: filas migradas conservan `schema_version=1` | Un tipo canónico nuevo requiere subir la versión |
+| Base de datos (`PRAGMA user_version`) | 2 | 1 → migración aditiva automática | > 2: Huddle se niega a abrirla |
+
+### 11.4 Extensibilidad [Implementado]
+Un desarrollador externo crea `internal/providers/<id>/` implementando `core.Adapter`, pasa `conformance.Run`, agrega **una línea** al registro y abre un PR. El núcleo no se modifica. Guía: [AI_ADAPTER_DEVELOPMENT.md](AI_ADAPTER_DEVELOPMENT.md). Los plugins dinámicos quedan descartados (ADR-02).
+
+### 11.5 Detección de cambios incompatibles [Implementado]
+- Cada adaptador declara `tested_versions`.
+- Un cambio de formato aparece como rechazos (`provider_mismatch`, `invalid_event`, `no_session`) o como eventos `unknown`. `huddle status` y `/api/diagnostics` muestran los rechazos de las últimas 24 h por proveedor y motivo, con el último detalle.
+- Los fixtures reales de cada versión probada quedan en `testdata/` y el kit los re-ejecuta.
+- Verificado: Claude Code pasó de 2.1.325 a 2.1.332 durante el desarrollo y no hubo rechazos ni eventos `unknown`.
+
+### 11.6 Original, normalizado e inferido [Implementado]
+| Dato | Dónde | Tipo |
+|---|---|---|
+| Nombre del evento del proveedor | `provider_event` (columna `event`) | Original |
+| Tipo canónico | `event_type` + `type_exact` (false = mapeo parcial) | Normalizado |
+| Nombre de la herramienta / categoría | `tool_name` / `tool_category` | Original / normalizado |
+| Padre de un subagente | `parent_agent_id` + `parent_provenance` | `reported`, `confirmed` o `inferred` |
+| Proveedor | `identity` | `verified`, `declared` o `legacy` |
+| Hora | `hook_ts` + `timestamp_source` | `provider`, `hook` o `server` |
+| Momento de captura | `origin` | `live`, `deferred` o `recovered` |
+
+Regla: una relación `confirmed` nunca se degrada (`setParent` con `WHERE parent_provenance<>'confirmed'`). La UI ya marca lo inferido ("?" con borde punteado); el futuro mapa de agentes usará línea punteada.
+
+### 11.7 Rendimiento [Implementado y Medido]
+| Límite | Valor | Dónde |
+|---|---|---|
+| Entrada del hook | 16 MiB | `hookcli` |
+| Payload saneado | ≤ 256 KiB (si no, marcador) | adaptador |
+| Payload en el servidor | ≤ 1 MiB | `pipeline.MaxPayload` |
+| `detail` por evento | ≤ 64 KiB, ≤ 64 claves | `core.Validate` |
+| Strings | comandos 1000, mensajes 500, tool_input 4000 bytes | adaptador |
+| Spool | ≤ 50.000 archivos | `hookcli` |
+| Retención | 30 días (configurable) | `store.Prune` |
+| Presupuesto de `Slim` | < 50 ms (test del kit) | conformance |
+| **Medido:** `Slim` típico | 0,02 ms | benchmark |
+| **Medido:** `Slim` con escritura de 1 MiB | 7,7 ms | benchmark |
+| **Medido:** hook completo (proceso + slim + POST) | mediana 5,8 ms, máximo 7,5 ms | 20 ejecuciones reales |
+| Concurrencia | una escritura a la vez (SQLite, `MaxOpenConns=1`); los hooks de Claude son asíncronos | store |
+
+### 11.8 Privacidad [Implementado]
+- **Se guarda:** metadatos (ver [AI_EVENT_SCHEMA.md](AI_EVENT_SCHEMA.md) §5), en la carpeta del usuario (0700), 30 días.
+- **Se descarta en el hook:** contenido de archivos y de ediciones (solo queda su longitud), salidas de herramientas (lista blanca de 4 campos) y prompts más allá de 500 caracteres. Todo texto pasa por la redacción.
+- **Rechazos:** solo proveedor, motivo, nombre del evento y tamaño; nunca el payload.
+- **Aislamiento:** cada sesión pertenece a un proveedor (clave con espacio de nombres) y a un proyecto (raíz Git). Los datos no se mezclan entre proveedores (test `TestProvidersDoNotCollide`).
+- **Pendiente:** no hay aislamiento entre proyectos para quien abre la UI. Todo el que accede ve todos los proyectos (mismo usuario o `--lan` con código). Un filtro por proyecto para el acceso `--lan` queda como propuesta.
+
+### 11.9 MCP como interfaz adicional [Propuesta]
+- **Para capturar eventos, no:** a una herramienta MCP la invoca el **modelo**, así que gasta tokens y depende de que el modelo decida usarla. Los hooks son deterministas y no cuestan tokens. MCP no reemplaza a los hooks.
+- **Como interfaz de consulta, sí:** Huddle podría exponer un servidor MCP de **solo lectura**, local y opcional (por ejemplo, "estado de mis agentes", "qué archivos tocó otro agente"), para que un agente consulte a Huddle cuando el usuario lo pida. Eso consume tokens del agente que pregunta, por decisión del usuario, nunca para supervisar.
+- **Requisitos antes de implementarlo:** auditoría propia, transporte solo local, nada de capacidades de control y desactivado por defecto.
+
+### 11.10 Pruebas contractuales [Implementado]
+`internal/providers/conformance` (12 pruebas) corre sobre cada adaptador:
+- declaración válida;
+- payloads reales normalizan a eventos válidos;
+- eventos desconocidos → `unknown`;
+- sin sesión → `ErrNoSession`;
+- campos opcionales ausentes;
+- payloads de otros proveedores rechazados;
+- los propios nunca rechazados;
+- `Slim` sin fugas de contenido ni secretos;
+- `Slim` nunca devuelve la entrada cruda;
+- presupuesto de latencia;
+- 200 mutaciones por payload sin panic;
+- ids determinísticos.
+
+Además: `pipeline_test` (identificación, versiones, aislamiento, procedencia) y `store` (migración, deduplicación, colisiones, procedencia reportada, rechazos).
+
+## 12. Riesgos y limitaciones actualizados
+
+| Riesgo | Estado |
+|---|---|
+| `SessionStart`/`SessionEnd` de Codex por hooks v1 migrados se aceptan como Claude | Limitación conocida (11.2) |
+| Duplicados sin id natural (`SessionStart` doble) visibles en el historial | Aceptado (ADR-11) |
+| Formatos de proveedores no probados en sesiones reales (Codex, Gemini, Copilot) | Se verificarán al implementar cada adaptador |
+| Cursor sin documentación primaria | Bloqueado hasta verificarlo |
+| La UI todavía no muestra el proveedor ni las capacidades | Siguiente etapa |
+| Validación real en Windows | Pendiente desde la etapa 1 |

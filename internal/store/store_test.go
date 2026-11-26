@@ -9,8 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"agenthuddle/internal/ingest"
+	"agenthuddle/internal/core"
+	"agenthuddle/internal/pipeline"
 	"agenthuddle/internal/projects"
+	"agenthuddle/internal/providers"
 )
 
 func testStore(t *testing.T) *Store {
@@ -43,12 +45,9 @@ func replay(t *testing.T, s *Store, file string) {
 			continue
 		}
 		ts += int64(time.Millisecond)
-		e, err := ingest.Normalize(sc.Bytes(), ts, ts, 4242, ingest.OriginLive)
-		if err != nil {
-			t.Fatalf("normalize: %v", err)
-		}
-		if _, err := s.Apply(e); err != nil {
-			t.Fatalf("apply %s: %v", e.Name, err)
+		e := legacyEvent(t, sc.Bytes(), ts, 4242)
+		if _, _, err := s.Apply(e); err != nil {
+			t.Fatalf("apply %s: %v", e.ProviderEvent, err)
 		}
 	}
 }
@@ -105,13 +104,28 @@ func TestReplayRealSession(t *testing.T) {
 	}
 }
 
-func ev(t *testing.T, ts int64, payload string) *ingest.Event {
+// legacyEvent runs a Claude Code payload through the real ingest pipeline exactly as an existing
+// (pre-multi-provider, envelope v1) hook installation delivers it.
+func legacyEvent(t *testing.T, payload []byte, ts int64, ppid int) *core.Event {
 	t.Helper()
-	e, err := ingest.Normalize([]byte(payload), ts, ts, 0, ingest.OriginLive)
-	if err != nil {
-		t.Fatal(err)
+	evs, rej := pipeline.Process(registry{}, core.Envelope{V: 1, HookTS: ts, PPID: ppid, Payload: payload}, core.OriginLive, ts)
+	if rej != nil {
+		t.Fatalf("rejected: %+v", rej)
 	}
-	return e
+	if len(evs) != 1 {
+		t.Fatalf("events = %d", len(evs))
+	}
+	return &evs[0]
+}
+
+type registry struct{}
+
+func (registry) Get(id string) (core.Adapter, bool) { return providers.Get(id) }
+func (registry) All() []core.Adapter                { return providers.All() }
+
+func ev(t *testing.T, ts int64, payload string) *core.Event {
+	t.Helper()
+	return legacyEvent(t, []byte(payload), ts, 0)
 }
 
 func agentState(t *testing.T, s *Store, sid, aid string) Agent {
@@ -227,9 +241,9 @@ func TestInferredParentUntilConfirmed(t *testing.T) {
 	}
 }
 
-func mustApply(t *testing.T, s *Store, e *ingest.Event) {
+func mustApply(t *testing.T, s *Store, e *core.Event) {
 	t.Helper()
-	if _, err := s.Apply(e); err != nil {
+	if _, _, err := s.Apply(e); err != nil {
 		t.Fatal(err)
 	}
 }
