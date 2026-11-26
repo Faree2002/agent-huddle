@@ -57,4 +57,4 @@ Describí qué cambia, por qué y cómo lo probaste. Si tu cambio toca seguridad
 
 ## Licencia
 
-Pendiente de definir por el mantenedor. Hasta que exista un archivo `LICENSE`, no hay licencia de uso concedida.
+Al contribuir aceptás que tu aporte se publique bajo la [licencia MIT](LICENSE) del proyecto.
