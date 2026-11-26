@@ -1,6 +1,6 @@
 # Seguridad en la arquitectura multi-IA (propuesta)
 
-> **Estado: propuesta para revisión.** Complementa [SECURITY.md](../SECURITY.md) y [SECURITY_AUDIT.md](../SECURITY_AUDIT.md).
+> **Estado: propuesta para revisión.** Complementa [SECURITY.md](../SECURITY.md) y [SECURITY_AUDIT.md](historial/SECURITY_AUDIT.md).
 
 Sumar proveedores **no puede debilitar** ninguno de los controles existentes. Cada adaptador hereda las mismas reglas y algunas nuevas, propias de tener varias fuentes de eventos.
 
