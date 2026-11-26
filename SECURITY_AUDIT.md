@@ -158,10 +158,10 @@ Todas ejecutadas en este entorno (Linux x86-64, Go 1.26.0) sobre un **clon limpi
 - [x] README con requisitos, compatibilidad, instalación reproducible, datos y privacidad.
 - [x] `SECURITY.md`, `CONTRIBUTING.md`, `config.example.json`.
 - [x] Tests, vet, staticcheck y gitleaks en verde.
-- [ ] **Elegir y agregar `LICENSE`** (bloqueante para open source).
+- [x] `LICENSE` MIT agregada (2026-11-26).
 - [ ] **Ejecutar `govulncheck ./...`** fuera de este entorno y adjuntar el resultado.
-- [ ] **Unir `auditoria-seguridad` a `main`** y hacer push (requiere tu autorización).
-- [ ] **Decidir sobre la rama `descargas`** (recomendado: borrarla).
+- [x] `auditoria-seguridad` unida a `main` y publicada (2026-11-26, autorizado).
+- [ ] **Borrar la rama `descargas`**: autorizado, pero el entorno de la sesión bloquea el borrado de ramas (HTTP 403); hay que hacerlo desde GitHub.
 - [ ] Habilitar *Private vulnerability reporting* y, opcionalmente, *secret scanning* y *push protection* en GitHub.
 - [ ] (Opcional) Corregir la autoría y los mensajes de commit reescribiendo el historial.
 - [ ] (Recomendado) Validar en Windows real.
