@@ -4,9 +4,13 @@ const S = {
   projects: new Map(), sessions: new Map(), agents: new Map(), requests: new Map(),
   recent: [], errors: [], skewMs: 0,
   filter: null,          // {type:'project'|'session', id}
+  providers: new Map(),  // id → {name, short, color, capabilities…} from /api/providers
+  provider: '',          // provider filter ('' = all)
+  rejects: [],           // /api/diagnostics rejects in the last 24 h
   showEnded: false, frozen: false, tab: 'requests', drawer: null,
 };
-const ERROR_EVENTS = new Set(['PostToolUseFailure', 'StopFailure', 'PermissionDenied']);
+// Canonical event types (provider-independent). The UI never switches on a provider's own names.
+const ERROR_TYPES = new Set(['tool.failed', 'turn.failed', 'permission.denied']);
 const ATTN = new Set(['waiting_permission', 'waiting_input']);
 const RUN = new Set(['working', 'tool']);
 const CLOSED = new Set(['ended', 'lost']);
@@ -58,12 +62,34 @@ function sessionName(s, n = 48) {
   return short(s.alias || s.title || s.session_id.slice(0, 8), n);
 }
 function projectName(p) { return p ? (p.alias || p.name) : '?'; }
+function providerOf(sessionId) { return S.sessions.get(sessionId)?.provider || ''; }
+function providerInfo(id) { return S.providers.get(id) || { id, name: id || '?', short: '?', color: '#7c8a9c' }; }
+function providerBadge(id) {
+  const p = providerInfo(id);
+  const b = el('span', { class: 'prov', title: p.name, text: p.short });
+  b.style.setProperty('--prov', p.color); // CSSOM, allowed by the CSP (no inline style attribute)
+  return b;
+}
 function target(d) {
   if (!d) return '';
   return d.command || d.file_path || d.pattern || d.url || d.query || d.description || d.subagent_type || d.to || '';
 }
 
 // ---------- data ----------
+async function loadProviders() {
+  const r = await fetch('api/providers', { cache: 'no-store' });
+  if (!r.ok) return;
+  const d = await r.json();
+  S.providers = new Map(d.providers.map((p) => [p.id, p]));
+  S.capKeys = d.capability_keys;
+}
+async function loadDiagnostics() {
+  try {
+    const r = await fetch('api/diagnostics', { cache: 'no-store' });
+    if (r.ok) S.rejects = (await r.json()).rejects_24h || [];
+  } catch { /* offline */ }
+}
+
 async function loadSnapshot() {
   const r = await fetch('api/snapshot', { cache: 'no-store' });
   if (r.status === 401) { location.href = 'login'; return; }
@@ -93,7 +119,7 @@ function applyUpdate(m) {
     S.recent.unshift(m.event);
     S.recent.sort((a, b) => b.hook_ts - a.hook_ts || b.id - a.id);
     if (S.recent.length > 400) S.recent.length = 400;
-    if (ERROR_EVENTS.has(m.event.event)) {
+    if (ERROR_TYPES.has(m.event.event_type)) {
       S.errors.unshift(m.event);
       if (S.errors.length > 100) S.errors.length = 100;
     }
@@ -124,6 +150,7 @@ function setConn(state) {
 
 // ---------- visibility ----------
 function matchesFilter(s) {
+  if (S.provider && s.provider !== S.provider) return false;
   if (S.filter?.type === 'project' && s.project_id !== S.filter.id) return false;
   if (S.filter?.type === 'session' && s.session_id !== S.filter.id) return false;
   return true;
@@ -201,6 +228,7 @@ function renderTree() {
         title: `${s.cwd}\n${s.session_id}`,
         onclick: () => setFilter({ type: 'session', id: s.session_id }),
       }, el('span', { class: 'dotstate s-' + s.state }),
+      providerBadge(s.provider),
       el('span', { class: 'name', text: sessionName(s) }),
       s.is_worktree ? el('span', { class: 'kind', text: t('projects.worktree') }) : null,
       s.branch ? el('span', { class: 'meta', text: s.branch }) : null));
@@ -324,6 +352,9 @@ function activityCell(a, s) {
   return box;
 }
 
+// provenance of an agent's parent link (schema v2), falling back to the legacy boolean.
+function provenance(a) { return a.parent_provenance || (a.parent_agent_id ? (a.parent_confirmed ? 'confirmed' : 'inferred') : ''); }
+
 function renderAgents() {
   const rows = orderedAgents();
   $('agent-count').textContent = rows.length;
@@ -336,10 +367,10 @@ function renderAgents() {
     return el('tr', { class: depth ? 'child' : '', onclick: () => openDrawer(akey(a)) },
       el('td', {}, el('span', { class: 'state s-' + a.state, text: t('state.' + a.state) })),
       el('td', {},
-        el('div', {}, el('span', { class: 'agent-name', text: (depth ? '↳ '.repeat(1) : '') + agentName(a) }),
+        el('div', {}, depth ? null : providerBadge(s?.provider), el('span', { class: 'agent-name', text: (depth ? '↳ ' : '') + agentName(a) }),
           a.role ? el('span', { class: 'tag', text: a.role }) : null,
           a.agent_type && a.agent_type !== agentName(a) ? el('span', { class: 'tag', text: a.agent_type }) : null,
-          parent && !a.parent_confirmed ? el('span', { class: 'tag inferred', title: t('detail.parent_inferred'), text: t('agents.parent', { name: agentName(parent) }) + ' ?' }) : null),
+          parent && provenance(a) !== 'confirmed' ? el('span', { class: 'tag ' + (provenance(a) === 'inferred' ? 'inferred' : 'reported'), title: t('prov.' + provenance(a)), text: t('agents.parent', { name: agentName(parent) }) + (provenance(a) === 'inferred' ? ' ?' : '') }) : null),
         a.description ? el('div', { class: 'sub', text: a.description, title: a.description }) : null),
       el('td', {}, activityCell(a, s)),
       el('td', {}, el('div', { text: projectName(p) }), el('div', { class: 'sub', text: sessionName(s) + (s?.branch ? ' · ' + s.branch : '') })),
@@ -363,9 +394,14 @@ function renderAlerts() {
     if (a.consecutive_failures >= 3) items.push({ ts: a.last_event_at, sev: 'warn', text: `${agentName(a)} — ${t('alerts.consecutive', { n: a.consecutive_failures, tool: a.last_failed_tool })}`, key: akey(a) });
   }
   for (const e of S.errors) {
+    if (!ERROR_TYPES.has(e.event_type || legacyType(e))) continue;
     if (!vis.has(e.session_id)) continue;
     const a = S.agents.get(akey(e));
-    items.push({ ts: e.hook_ts, sev: e.event === 'StopFailure' ? 'bad' : 'warn', text: `${agentName(a)} — ${summary(e)}`, key: akey(e) });
+    items.push({ ts: e.hook_ts, sev: (e.event_type || legacyType(e)) === 'turn.failed' ? 'bad' : 'warn', text: `${agentName(a)} — ${summary(e)}`, key: akey(e) });
+  }
+  for (const r of S.rejects) {
+    if (S.provider && r.provider !== S.provider) continue;
+    items.push({ ts: r.last, sev: 'warn', text: t('alerts.rejects', { n: r.count, provider: providerInfo(r.provider).name, reason: t('reject.' + r.reason), detail: r.detail }), key: '' });
   }
   items.sort((a, b) => b.ts - a.ts);
   const list = items.slice(0, 40);
@@ -373,33 +409,39 @@ function renderAlerts() {
   $('tab-alert').textContent = list.filter((i) => i.sev === 'bad').length || '';
   const box = $('alerts');
   if (!list.length) { box.replaceChildren(el('div', { class: 'empty', text: t('alerts.empty') })); return; }
-  box.replaceChildren(...list.map((i) => el('div', { class: 'alert ' + i.sev, onclick: () => openDrawer(i.key) },
+  box.replaceChildren(...list.map((i) => el('div', { class: 'alert ' + i.sev, onclick: () => i.key && openDrawer(i.key) },
     el('span', { class: 'when', text: ago(i.ts) }), el('span', { class: 'what', text: i.text, title: i.text }))));
+}
+
+// Schema-v1 rows that predate event_type (never expected after migration; defensive).
+function legacyType(e) {
+  return ({ PostToolUseFailure: 'tool.failed', StopFailure: 'turn.failed', PermissionDenied: 'permission.denied', PermissionRequest: 'permission.requested' })[e.event] || 'unknown';
 }
 
 function summary(e) {
   const d = e.detail || {};
   const tg = target(d);
-  switch (e.event) {
-    case 'SessionStart': return t('ev.SessionStart', { source: d.source || '' });
-    case 'SessionEnd': return t('ev.SessionEnd', { reason: d.reason || '' });
-    case 'UserPromptSubmit': return d.system_turn ? t('ev.system_turn', { text: d.task_summary || d.task_status || '' }) : t('ev.prompt', { text: d.prompt || '' });
-    case 'PreToolUse': return t('ev.pre', { tool: e.tool_name, target: tg });
-    case 'PostToolUse': return t('ev.post', { tool: e.tool_name, target: tg, dur: d.duration_ms != null ? `(${Math.round(d.duration_ms)} ms)` : '' });
-    case 'PostToolUseFailure': return t('ev.fail', { tool: e.tool_name, error: d.error || '' });
-    case 'PermissionRequest': return t('ev.PermissionRequest', { tool: e.tool_name, target: tg });
-    case 'PermissionDenied': return t('ev.PermissionDenied', { tool: e.tool_name, reason: d.reason || '' });
-    case 'Notification': return t('ev.Notification', { text: d.message || d.notification_type || '' });
-    case 'SubagentStart': return t('ev.SubagentStart', { type: e.agent_type || '' });
-    case 'SubagentStop': return t('ev.SubagentStop', { text: d.last_message || '' });
-    case 'Stop': return t('ev.Stop', { text: d.last_message || '' });
-    case 'StopFailure': return t('ev.StopFailure', { error: d.error || '' });
-    case 'TeammateIdle': return t('ev.TeammateIdle', { name: d.teammate_name || '' });
-    case 'TaskCreated': return t('ev.TaskCreated', { text: d.task_subject || '' });
-    case 'TaskCompleted': return t('ev.TaskCompleted', { text: d.task_subject || '' });
-    case 'PreCompact': return t('ev.PreCompact', { trigger: d.trigger || '' });
-    case 'PostCompact': return t('ev.PostCompact', { trigger: d.trigger || '' });
-    case 'CwdChanged': return t('ev.CwdChanged');
+  switch (e.event_type || legacyType(e)) {
+    case 'session.started': return t('ev.session.started', { source: d.source || '' });
+    case 'session.ended': return t('ev.session.ended', { reason: d.reason || '' });
+    case 'turn.started': return d.system_turn ? t('ev.system_turn', { text: d.task_summary || d.task_status || '' }) : t('ev.prompt', { text: d.prompt || '' });
+    case 'turn.completed': return t('ev.turn.completed', { text: d.last_message || '' });
+    case 'turn.failed': return t('ev.turn.failed', { error: d.error || '' });
+    case 'turn.interrupted': return t('ev.turn.interrupted');
+    case 'tool.started': return t('ev.pre', { tool: e.tool_name, target: tg });
+    case 'tool.completed': return t('ev.post', { tool: e.tool_name, target: tg, dur: d.duration_ms != null ? `(${Math.round(d.duration_ms)} ms)` : '' });
+    case 'tool.failed': return t('ev.fail', { tool: e.tool_name, error: d.error || '' });
+    case 'permission.requested': return t('ev.permission.requested', { tool: e.tool_name, target: tg });
+    case 'permission.denied': return t('ev.permission.denied', { tool: e.tool_name, reason: d.reason || '' });
+    case 'notification': return t('ev.notification', { text: d.message || d.notification_type || '' });
+    case 'agent.started': return t('ev.agent.started', { type: e.agent_type || '' });
+    case 'agent.stopped': return t('ev.agent.stopped', { text: d.last_message || '' });
+    case 'agent.idle': return t('ev.agent.idle', { name: d.teammate_name || '' });
+    case 'task.created': return t('ev.task.created', { text: d.task_subject || '' });
+    case 'task.completed': return t('ev.task.completed', { text: d.task_subject || '' });
+    case 'context.compacting': return t('ev.context.compacting', { trigger: d.trigger || '' });
+    case 'context.compacted': return t('ev.context.compacted', { trigger: d.trigger || '' });
+    case 'workspace.changed': return t('ev.workspace.changed');
     default: return t('ev.other', { name: e.event });
   }
 }
@@ -407,12 +449,13 @@ function summary(e) {
 function timelineItem(e, showWho = true) {
   const a = S.agents.get(akey(e));
   const s = S.sessions.get(e.session_id);
-  const cls = 'tl' + (ERROR_EVENTS.has(e.event) ? ' fail' : '') + (e.event === 'PermissionRequest' ? ' perm' : '');
+  const type = e.event_type || legacyType(e);
+  const cls = 'tl' + (ERROR_TYPES.has(type) ? ' fail' : '') + (type === 'permission.requested' ? ' perm' : '');
   const txt = summary(e);
   return el('li', { class: cls, onclick: () => openDrawer(akey(e)) },
     el('span', { class: 't', text: clock(e.hook_ts) }),
     el('div', {},
-      showWho ? el('div', { class: 'who' }, `${agentName(a)} · ${sessionName(s, 28)}`,
+      showWho ? el('div', { class: 'who' }, providerBadge(e.provider || s?.provider), `${agentName(a)} · ${sessionName(s, 28)}`,
         e.origin !== 'live' ? el('span', { class: 'origin', title: t('origin.' + e.origin + '.hint'), text: t('origin.' + e.origin) }) : null) : null,
       el('div', { class: 'txt', text: txt, title: txt })));
 }
@@ -442,7 +485,7 @@ function closeDrawer() {
 function renderDrawerHead() {
   const a = S.agents.get(S.drawer);
   if (!a) return;
-  $('drawer-title').textContent = `${agentName(a)} — ${t('state.' + a.state)}`;
+  $('drawer-title').replaceChildren(providerBadge(providerOf(a.session_id)), ` ${agentName(a)} — ${t('state.' + a.state)}`);
   const st = document.getElementById('drawer-state');
   if (st) st.textContent = `${t('state.' + a.state)} · ${t('detail.since', { d: dur(nowNs() - a.state_since) })}`;
 }
@@ -468,7 +511,7 @@ function renderDrawer() {
       el('div', { class: 'form-row' }, el('label', {}, t('detail.alias'), alias), el('label', {}, t('detail.role'), role), save, saved)),
     el('section', {}, el('h2', { text: t('detail.title') }), el('dl', { class: 'kv' },
       kv('detail.description', a.description),
-      kv('detail.parent', parent ? `${agentName(parent)} — ${a.parent_confirmed ? t('detail.parent_confirmed') : t('detail.parent_inferred')}` : (a.agent_id === 'main' ? '' : t('common.none'))),
+      kv('detail.parent', parent ? `${agentName(parent)} — ${t('prov.' + provenance(a))}` : (a.agent_id === 'main' ? '' : t('common.none'))),
       kv('detail.current', cur, true),
       kv('detail.project', p ? `${projectName(p)} (${p.root})` : ''),
       kv('detail.cwd', s?.cwd, true),
@@ -476,6 +519,7 @@ function renderDrawer() {
       kv('detail.mode', s?.permission_mode),
       [el('dt', { text: t('agents.col.tools') }), el('dd', { text: t('detail.counts', { tools: a.tool_count, errors: a.error_count }) })])),
     a.last_message ? el('section', {}, el('h2', { text: t('detail.last_message') }), el('div', { class: 'msg', text: a.last_message })) : null,
+    providerSection(s),
     el('section', {}, el('h2', { text: t('detail.identity') }), el('dl', { class: 'kv' },
       kv('detail.session_id', a.session_id, true),
       kv('detail.agent_id', a.agent_id, true),
@@ -487,6 +531,28 @@ function renderDrawer() {
   ].filter(Boolean));
   renderDrawerHead();
 }
+function providerSection(s) {
+  if (!s) return null;
+  const p = providerInfo(s.provider);
+  const caps = p.capabilities || {};
+  const keys = S.capKeys || Object.keys(caps);
+  const row = (k) => {
+    const c = caps[k] || { state: 'unavailable', note: '' };
+    return el('li', { class: 'cap' },
+      el('span', { class: 'cap-state c-' + c.state, text: t('cap.state.' + c.state) }),
+      el('span', { text: t('cap.' + k) }),
+      c.note ? el('div', { class: 'sub cap-note', text: c.note, title: c.note }) : null);
+  };
+  return el('section', {}, el('h2', {}, providerBadge(s.provider), ' ', t('detail.provider', { name: p.name })),
+    el('dl', { class: 'kv' },
+      [el('dt', { text: t('detail.identity_label') }), el('dd', { text: t('identity.' + s.identity) })],
+      [el('dt', { text: t('detail.provider_session') }), el('dd', { class: 'mono', text: s.provider_session_id || s.session_id })]),
+    s.identity === 'legacy' ? el('div', { class: 'note', text: t('identity.legacy.hint') }) : null,
+    el('h2', { text: t('detail.capabilities') }),
+    el('ul', { class: 'caps' }, keys.filter((k) => k.startsWith('observe.')).map(row)),
+    el('ul', { class: 'caps' }, keys.filter((k) => k.startsWith('control.')).map(row)));
+}
+
 async function refreshDrawerEvents() {
   const a = S.agents.get(S.drawer);
   if (!a) return;
@@ -529,9 +595,16 @@ async function init() {
   document.querySelectorAll('#tabbar button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
   setTab('requests');
 
+  try { await loadProviders(); } catch (e) { console.error(e); }
+  const sel = $('provider-filter');
+  sel.replaceChildren(el('option', { value: '', text: t('providers.all') }),
+    ...[...S.providers.values()].map((p) => el('option', { value: p.id, text: p.name })));
+  sel.addEventListener('change', () => { S.provider = sel.value; render(); });
+  await loadDiagnostics();
   try { await loadSnapshot(); } catch (e) { console.error(e); }
   connect();
   setInterval(() => { if (!document.hidden) scheduleRender(); }, 1000);
+  setInterval(async () => { if (!document.hidden) { await loadDiagnostics(); scheduleRender(); } }, 30000);
 }
 
 init();

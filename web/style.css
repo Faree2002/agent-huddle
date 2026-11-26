@@ -196,3 +196,18 @@ input[type="text"] { font: inherit; color: var(--text); background: var(--panel)
 .login input { flex: 1; min-width: 0; font: 20px var(--mono); letter-spacing: .15em; text-transform: uppercase; padding: 10px; }
 .login .btn { font-size: 16px; padding: 10px 16px; }
 .login-err { color: var(--bad); min-height: 1.4em; margin: 0; }
+
+/* providers */
+.prov { --prov: #7c8a9c; display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 16px; padding: 0 4px; margin-right: 6px; border-radius: 4px; font: 700 9px/1 var(--font); letter-spacing: .03em; color: #fff; background: var(--prov); vertical-align: middle; flex: none; }
+.select { font: inherit; font-size: 11px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 2px 4px; max-width: 160px; }
+.side-head { flex-wrap: wrap; }
+.tag.reported { border-style: solid; color: var(--info); border-color: var(--info); }
+.caps { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
+.cap { display: grid; grid-template-columns: 150px 1fr; gap: 2px 8px; align-items: baseline; }
+.cap-note { grid-column: 2; white-space: normal; max-width: none; }
+.cap-state { font-size: 10px; font-weight: 700; border: 1px solid currentColor; border-radius: 999px; padding: 0 6px; justify-self: start; }
+.c-available { color: var(--ok); }
+.c-partial { color: var(--warn); }
+.c-unavailable, .c-unsupported { color: var(--faint); }
+.c-requires_config { color: var(--info); }
+@media (max-width: 820px) { .cap { grid-template-columns: 1fr; } .cap-note { grid-column: 1; } }
