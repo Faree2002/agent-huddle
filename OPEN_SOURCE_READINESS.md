@@ -7,7 +7,7 @@ Evaluación de qué falta para publicar el repositorio y recibir contribuciones 
 | Área | Estado | Comentario |
 |---|---|---|
 | Seguridad del contenido | ✅ Listo | Sin secretos ni datos personales en código ni historial. |
-| Licencia | ❌ **Falta** | Sin `LICENSE`, el código es visible pero **nadie puede usarlo, modificarlo ni contribuir legalmente**. |
+| Licencia | ✅ Listo | MIT (`LICENSE`), elegida por el mantenedor el 2026-11-26. |
 | README | ✅ Listo | Qué hace hoy (sin prometer etapas futuras), requisitos, compatibilidad, instalación, configuración y privacidad. |
 | SECURITY.md | ⚠️ Casi | Falta habilitar *Private vulnerability reporting* en GitHub. |
 | CONTRIBUTING.md | ✅ Listo | Principios, entorno, estructura y reglas para fixtures, interfaz y dependencias. |

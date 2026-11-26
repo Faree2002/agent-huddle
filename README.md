@@ -135,3 +135,7 @@ Claude Code ──hook async (exec, sin shell)──► huddle hook ──► 12
 - **Confirmado vs. inferido**: por ejemplo, la relación padre→subagente se muestra *inferida* hasta que Claude Code la confirma.
 
 Arquitectura: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) · Seguridad: [SECURITY.md](SECURITY.md) · Contribuir: [CONTRIBUTING.md](CONTRIBUTING.md)
+
+## Licencia
+
+[MIT](LICENSE) © 2026 Fabricio Pereira. Las dependencias tienen licencias BSD y MIT (ver sus archivos `LICENSE`); si redistribuís binarios, incluí sus avisos.
