@@ -25,6 +25,7 @@ import (
 	"agenthuddle/internal/providers"
 	"agenthuddle/internal/providers/claudecode"
 	"agenthuddle/internal/server"
+	"agenthuddle/internal/setup"
 	"agenthuddle/internal/store"
 	"agenthuddle/web"
 )
@@ -34,6 +35,9 @@ var version = "0.4.0-dev"
 const usage = `Agent Huddle %s — centro de operaciones para agentes de Claude Code
 
 Uso:
+  huddle setup [--yes] [--lan]            Instala todo: copia el programa, registra los hooks (pide
+                                          confirmación) y crea el acceso directo "Agent Huddle"
+  huddle uninstall [--yes]                Quita los hooks y los accesos directos (no borra datos)
   huddle serve [--port N] [--open] [--lan]  Inicia el servidor y la interfaz (http://127.0.0.1:7357)
                                           --lan: permite verlo desde el celular en la misma red (con código)
   huddle install-hooks [--dry-run]        Registra los hooks de observación (--provider claude-code)
@@ -51,6 +55,19 @@ Uso interno (lo invoca Claude Code, no lo ejecutes a mano):
 
 func main() {
 	if len(os.Args) < 2 {
+		if runtime.GOOS == "windows" {
+			// Double-click on huddle.exe (e.g. from Descargas): run the guided installer, which
+			// asks before changing anything, and keep the window open at the end.
+			err := runSetup(nil)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "\nerror:", err)
+			}
+			pause()
+			if err != nil {
+				os.Exit(1)
+			}
+			return
+		}
 		fmt.Fprintf(os.Stderr, usage, version)
 		os.Exit(2)
 	}
@@ -61,6 +78,10 @@ func main() {
 		os.Exit(0) // always: the hook must never disturb the AI tool
 	case "serve":
 		exitIf(serve(args))
+	case "setup":
+		exitIf(runSetup(args))
+	case "uninstall":
+		exitIf(runUninstall(args))
 	case "install-hooks":
 		exitIf(installHooks(args, false))
 	case "uninstall-hooks":
@@ -195,9 +216,11 @@ func installHooks(args []string, remove bool) error {
 	} else {
 		e := *exe
 		if e == "" {
-			if e, err = selfPath(); err != nil {
+			self, err := selfPath()
+			if err != nil {
 				return err
 			}
+			e = setup.HookExe(filepath.Dir(self)) // huddlew.exe next to us → no console window
 		}
 		res, err = install.Install(path, e, *dry)
 	}

@@ -7,8 +7,12 @@ const S = {
   providers: new Map(),  // id → {name, short, color, capabilities…} from /api/providers
   provider: '',          // provider filter ('' = all)
   rejects: [],           // /api/diagnostics rejects in the last 24 h
-  showEnded: false, frozen: false, tab: 'requests', drawer: null,
+  showEnded: false, frozen: false, tab: 'attention', drawer: null,
+  hideFinished: true,    // hide finished subagents in the agents table
+  ui: { order: ['attention', 'agents', 'alerts'], hidden: [] }, // layout from config.json (/api/ui)
 };
+const CENTRAL = ['attention', 'agents', 'alerts'];
+const SIDE = ['projects', 'activity'];
 // Canonical event types (provider-independent). The UI never switches on a provider's own names.
 const ERROR_TYPES = new Set(['tool.failed', 'turn.failed', 'permission.denied']);
 const ATTN = new Set(['waiting_permission', 'waiting_input']);
@@ -173,7 +177,7 @@ function render() {
   renderCounters();
   renderTree();
   renderFilter();
-  renderRequests();
+  renderAttention();
   renderAgents();
   renderAlerts();
   if (!S.frozen) renderTimeline();
@@ -184,21 +188,36 @@ function renderCounters() {
   const live = [...S.sessions.values()].filter((s) => !CLOSED.has(s.state));
   const liveIds = new Set(live.map((s) => s.session_id));
   const agents = [...S.agents.values()].filter((a) => liveIds.has(a.session_id));
-  const attn = S.requests.size;
+  const attn = attentionItems().length;
   const c = {
     attention: attn,
     working: agents.filter((a) => RUN.has(a.state)).length,
     idle: agents.filter((a) => a.state === 'idle').length,
-    errors: agents.filter((a) => a.state === 'error').length + [...S.sessions.values()].filter((s) => s.state === 'lost').length,
-    finished: agents.filter((a) => a.state === 'finished').length,
     sessions: live.length,
   };
   const box = $('counters');
-  box.replaceChildren(...Object.entries(c).map(([k, n]) => el('span', {
-    class: 'counter' + (k === 'attention' && n ? ' hot' : '') + (k === 'errors' && n ? ' bad' : '') + (['idle', 'finished'].includes(k) ? ' optional' : ''),
+  box.replaceChildren(...Object.entries(c).map(([k, n]) => el(k === 'attention' ? 'button' : 'span', {
+    type: k === 'attention' ? 'button' : null,
+    class: 'counter' + (k === 'attention' ? (n ? ' hot' : ' calm') : '') + (k === 'idle' ? ' optional' : '') + (n ? '' : ' zero'),
+    onclick: k === 'attention' ? () => focusPanel('attention') : null,
   }, el('b', { text: n }), t('counters.' + k))));
   document.title = (attn ? `(${attn}) ` : '') + 'Agent Huddle';
-  $('tab-req').textContent = attn || '';
+  $('tab-attn').textContent = attn || '';
+  setFavicon(attn > 0);
+}
+
+// Favicon turns orange while something needs attention, so it is visible from another tab.
+let faviconHot = null;
+function setFavicon(hot) {
+  if (hot === faviconHot) return;
+  faviconHot = hot;
+  const fill = hot ? '%23f5a524' : '%2322c55e';
+  $('favicon').href = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='${fill}'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%230b1017'/%3E%3C/svg%3E`;
+}
+function focusPanel(id) {
+  setTab(id);
+  const p = document.querySelector(`[data-panel="${id}"]`);
+  if (p && !p.hidden) { setFolded(p, false); p.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 }
 
 function renderTree() {
@@ -256,35 +275,85 @@ function renderFilter() {
     : t('filter.session', { name: sessionName(S.sessions.get(S.filter.id)) });
 }
 
-function renderRequests() {
+// Everything the user should act on now: pending permissions/questions, lost sessions, API
+// errors and tools failing in a loop. Requests first (they block an agent), then by age.
+function attentionItems() {
   const vis = new Set(visibleSessions().map((s) => s.session_id));
-  const list = [...S.requests.values()].filter((q) => vis.has(q.session_id)).sort((a, b) => a.created_at - b.created_at);
-  $('req-count').textContent = list.length;
-  const box = $('requests');
-  if (!list.length) { box.replaceChildren(el('div', { class: 'empty', text: t('requests.empty') })); return; }
-  box.replaceChildren(...list.map((q) => {
-    const a = S.agents.get(`${q.session_id}|${q.agent_id}`);
-    const s = S.sessions.get(q.session_id);
-    const d = q.detail || {};
-    const body = [];
-    if (q.kind === 'question' && Array.isArray(d.questions)) {
-      for (const qq of d.questions) {
-        body.push(el('div', { text: qq.question }));
-        body.push(el('ul', {}, (qq.options || []).map((o) => el('li', { text: o }))));
+  const items = [];
+  for (const q of S.requests.values()) {
+    if (vis.has(q.session_id)) items.push({ kind: 'request', sev: 'warn', ts: q.created_at, q, key: `${q.session_id}|${q.agent_id}` });
+  }
+  for (const s of S.sessions.values()) {
+    if (s.state === 'lost' && matchesFilter(s)) items.push({ kind: 'lost', sev: 'bad', ts: s.ended_at || s.last_event_at, s, key: `${s.session_id}|main` });
+  }
+  for (const a of S.agents.values()) {
+    if (!vis.has(a.session_id)) continue;
+    if (a.state === 'error') items.push({ kind: 'api', sev: 'bad', ts: a.state_since, a, key: akey(a) });
+    else if (a.consecutive_failures >= 3 && !CLOSED.has(a.state) && a.state !== 'finished') items.push({ kind: 'loop', sev: 'warn', ts: a.last_event_at, a, key: akey(a) });
+  }
+  const rank = { request: 0, lost: 1, api: 1, loop: 2 };
+  return items.sort((x, y) => rank[x.kind] - rank[y.kind] || x.ts - y.ts);
+}
+
+function attentionCard(i) {
+  const where = (sid) => {
+    const s = S.sessions.get(sid);
+    return `${projectName(S.projects.get(s?.project_id))} · ${sessionName(s)}`;
+  };
+  let title, sub, body = [], hint = '';
+  switch (i.kind) {
+    case 'request': {
+      const q = i.q, d = q.detail || {};
+      title = q.kind === 'question' ? t('requests.question') : t('requests.permission', { tool: q.tool_name });
+      sub = `${agentName(S.agents.get(i.key))} · ${where(q.session_id)}`;
+      if (q.kind === 'question' && Array.isArray(d.questions)) {
+        for (const qq of d.questions) {
+          body.push(el('div', { text: qq.question }));
+          body.push(el('ul', {}, (qq.options || []).map((o) => el('li', { text: o }))));
+        }
+      } else {
+        const tg = target(d);
+        if (tg) body.push(el('pre', { text: tg }));
+        if (d.description && d.description !== tg) body.push(el('div', { class: 'sub wrap', text: d.description }));
       }
-    } else {
-      const tg = target(d);
-      if (tg) body.push(el('pre', { text: tg }));
-      if (d.description && d.description !== tg) body.push(el('div', { class: 'where', text: d.description }));
+      hint = t('requests.where');
+      break;
     }
-    return el('div', { class: 'req', onclick: () => openDrawer(`${q.session_id}|${q.agent_id}`) },
-      el('div', { class: 'req-head' },
-        el('span', { text: q.kind === 'question' ? t('requests.question') : t('requests.permission', { tool: q.tool_name }) }),
-        el('span', { class: 'meta', text: t('requests.waiting', { d: dur(nowNs() - q.created_at) }) })),
-      el('div', { class: 'sub', text: `${agentName(a)} · ${projectName(S.projects.get(s?.project_id))} · ${sessionName(s)}` }),
-      ...body,
-      el('div', { class: 'where', text: t('requests.where') }));
-  }));
+    case 'lost':
+      title = t('state.lost');
+      sub = where(i.s.session_id);
+      hint = t('alerts.lost');
+      break;
+    case 'api':
+      title = t('alerts.api', { err: i.a.error_type || '' });
+      sub = `${agentName(i.a)} · ${where(i.a.session_id)}`;
+      break;
+    case 'loop':
+      title = t('alerts.consecutive', { n: i.a.consecutive_failures, tool: i.a.last_failed_tool });
+      sub = `${agentName(i.a)} · ${where(i.a.session_id)}`;
+      break;
+  }
+  return el('article', { class: 'attn-card ' + i.sev, tabindex: 0, onclick: () => openDrawer(i.key),
+    onkeydown: (e) => { if (e.key === 'Enter') openDrawer(i.key); } },
+    el('div', { class: 'attn-head' },
+      el('span', { class: 'attn-title', text: title }),
+      el('span', { class: 'meta', text: i.kind === 'request' ? t('requests.waiting', { d: dur(nowNs() - i.ts) }) : ago(i.ts) })),
+    el('div', { class: 'sub', text: sub, title: sub }),
+    ...body,
+    hint ? el('div', { class: 'hint', text: hint }) : null);
+}
+
+function renderAttention() {
+  const list = attentionItems();
+  $('attn-count').textContent = list.length || '';
+  const panel = $('panel-attention');
+  panel.classList.toggle('hot', list.length > 0);
+  const box = $('attention');
+  if (!list.length) {
+    box.replaceChildren(el('div', { class: 'all-clear' }, el('span', { class: 'ok-mark', 'aria-hidden': 'true', text: '✓' }), t('attention.empty')));
+    return;
+  }
+  box.replaceChildren(...list.map(attentionCard));
 }
 
 function orderedAgents() {
@@ -292,7 +361,8 @@ function orderedAgents() {
     (PRIORITY[a.state] ?? 9) - (PRIORITY[b.state] ?? 9) || b.last_event_at - a.last_event_at);
   const out = [];
   for (const s of sessions) {
-    const mine = [...S.agents.values()].filter((a) => a.session_id === s.session_id);
+    const mine = [...S.agents.values()].filter((a) => a.session_id === s.session_id &&
+      !(S.hideFinished && a.agent_id !== 'main' && a.state === 'finished'));
     const kids = new Map();
     for (const a of mine) {
       const p = a.agent_id === 'main' ? null : (a.parent_agent_id || 'main');
@@ -359,7 +429,7 @@ function renderAgents() {
   const rows = orderedAgents();
   $('agent-count').textContent = rows.length;
   const body = $('agents');
-  if (!rows.length) { body.replaceChildren(el('tr', {}, el('td', { colspan: 7, class: 'empty', text: t('agents.empty') }))); return; }
+  if (!rows.length) { body.replaceChildren(el('tr', {}, el('td', { colspan: 5, class: 'empty', text: t('agents.empty') }))); return; }
   body.replaceChildren(...rows.map(([a, depth]) => {
     const s = S.sessions.get(a.session_id);
     const p = S.projects.get(s?.project_id);
@@ -371,11 +441,11 @@ function renderAgents() {
           a.role ? el('span', { class: 'tag', text: a.role }) : null,
           a.agent_type && a.agent_type !== agentName(a) ? el('span', { class: 'tag', text: a.agent_type }) : null,
           parent && provenance(a) !== 'confirmed' ? el('span', { class: 'tag ' + (provenance(a) === 'inferred' ? 'inferred' : 'reported'), title: t('prov.' + provenance(a)), text: t('agents.parent', { name: agentName(parent) }) + (provenance(a) === 'inferred' ? ' ?' : '') }) : null),
-        a.description ? el('div', { class: 'sub', text: a.description, title: a.description }) : null),
+        a.description ? el('div', { class: 'sub', text: a.description, title: a.description }) : null,
+        el('div', { class: 'counts' }, t('agents.tools_n', { n: a.tool_count }),
+          a.error_count ? el('span', { class: 'bad', text: ' · ' + t('agents.errors_n', { n: a.error_count }) }) : null)),
       el('td', {}, activityCell(a, s)),
       el('td', {}, el('div', { text: projectName(p) }), el('div', { class: 'sub', text: sessionName(s) + (s?.branch ? ' · ' + s.branch : '') })),
-      el('td', { class: 'num', text: a.tool_count }),
-      el('td', { class: 'num' + (a.error_count ? ' bad' : ''), text: a.error_count }),
       el('td', { class: 'nowrap', title: clock(a.last_event_at), text: ago(a.last_event_at) }));
   }));
 }
@@ -383,16 +453,6 @@ function renderAgents() {
 function renderAlerts() {
   const vis = new Set(visibleSessions().map((s) => s.session_id));
   const items = [];
-  for (const s of S.sessions.values()) {
-    if (s.state === 'lost' && matchesFilter(s)) {
-      items.push({ ts: s.ended_at || s.last_event_at, sev: 'bad', text: `${projectName(S.projects.get(s.project_id))} · ${sessionName(s, 40)} — ${t('alerts.lost')}`, key: `${s.session_id}|main` });
-    }
-  }
-  for (const a of S.agents.values()) {
-    if (!vis.has(a.session_id)) continue;
-    if (a.state === 'error') items.push({ ts: a.state_since, sev: 'bad', text: `${agentName(a)} — ${t('alerts.api', { err: a.error_type })}`, key: akey(a) });
-    if (a.consecutive_failures >= 3) items.push({ ts: a.last_event_at, sev: 'warn', text: `${agentName(a)} — ${t('alerts.consecutive', { n: a.consecutive_failures, tool: a.last_failed_tool })}`, key: akey(a) });
-  }
   for (const e of S.errors) {
     if (!ERROR_TYPES.has(e.event_type || legacyType(e))) continue;
     if (!vis.has(e.session_id)) continue;
@@ -405,7 +465,7 @@ function renderAlerts() {
   }
   items.sort((a, b) => b.ts - a.ts);
   const list = items.slice(0, 40);
-  $('alert-count').textContent = list.length;
+  $('alert-count').textContent = list.length || '';
   $('tab-alert').textContent = list.filter((i) => i.sev === 'bad').length || '';
   const box = $('alerts');
   if (!list.length) { box.replaceChildren(el('div', { class: 'empty', text: t('alerts.empty') })); return; }
@@ -517,7 +577,7 @@ function renderDrawer() {
       kv('detail.cwd', s?.cwd, true),
       kv('detail.branch', s?.branch ? `${s.branch}${s.is_worktree ? ' · ' + t('projects.worktree') : ''}` : ''),
       kv('detail.mode', s?.permission_mode),
-      [el('dt', { text: t('agents.col.tools') }), el('dd', { text: t('detail.counts', { tools: a.tool_count, errors: a.error_count }) })])),
+      [el('dt', { text: t('detail.activity_counts') }), el('dd', { text: t('detail.counts', { tools: a.tool_count, errors: a.error_count }) })])),
     a.last_message ? el('section', {}, el('h2', { text: t('detail.last_message') }), el('div', { class: 'msg', text: a.last_message })) : null,
     providerSection(s),
     el('section', {}, el('h2', { text: t('detail.identity') }), el('dl', { class: 'kv' },
@@ -568,6 +628,71 @@ function setTab(tab) {
   S.tab = tab;
   document.querySelectorAll('[data-tab]').forEach((n) => n.classList.toggle('active', n.dataset.tab === tab));
 }
+// ---------- layout & settings (config.json "ui") ----------
+function applyLayout() {
+  const hidden = new Set(S.ui.hidden);
+  S.ui.order.forEach((id, i) => { const p = document.querySelector(`[data-panel="${id}"]`); if (p) p.style.order = String(i + 1); });
+  for (const id of [...CENTRAL, ...SIDE]) {
+    const p = document.querySelector(`[data-panel="${id}"]`);
+    if (p) p.hidden = hidden.has(id);
+    const tab = document.querySelector(`#tabbar [data-tab="${id}"]`);
+    if (tab) { tab.hidden = hidden.has(id); tab.style.order = String(S.ui.order.indexOf(id) + 1 || 9); }
+  }
+  const lay = $('layout');
+  lay.classList.toggle('no-projects', hidden.has('projects'));
+  lay.classList.toggle('no-activity', hidden.has('activity'));
+  $('tabbar').style.setProperty('--tabs', String([...CENTRAL, 'activity'].filter((id) => !hidden.has(id)).length || 1));
+  if (hidden.has(S.tab)) setTab(S.ui.order.find((id) => !hidden.has(id)) || 'activity');
+}
+async function loadUI() {
+  try {
+    const r = await fetch('api/ui', { cache: 'no-store' });
+    if (r.ok) S.ui = await r.json();
+  } catch { /* defaults */ }
+  applyLayout();
+}
+
+let draft = null;
+function openSettings() {
+  draft = { order: [...S.ui.order], hidden: new Set(S.ui.hidden) };
+  $('settings-msg').textContent = '';
+  renderSettings();
+  $('settings').showModal();
+}
+function renderSettings() {
+  const toggle = (id) => el('input', { type: 'checkbox', checked: !draft.hidden.has(id), 'aria-label': t('settings.show', { name: t('panel.' + id) }),
+    onchange: (e) => { if (e.target.checked) draft.hidden.delete(id); else draft.hidden.add(id); } });
+  const move = (i, d) => { const j = i + d; [draft.order[i], draft.order[j]] = [draft.order[j], draft.order[i]]; renderSettings(); };
+  $('settings-central').replaceChildren(...draft.order.map((id, i) => el('li', {},
+    el('label', { class: 'check big' }, toggle(id), t('panel.' + id)),
+    el('span', { class: 'spacer' }),
+    el('button', { type: 'button', class: 'btn small', disabled: i === 0, 'aria-label': t('settings.up'), title: t('settings.up'), text: '↑', onclick: () => move(i, -1) }),
+    el('button', { type: 'button', class: 'btn small', disabled: i === draft.order.length - 1, 'aria-label': t('settings.down'), title: t('settings.down'), text: '↓', onclick: () => move(i, 1) }))));
+  $('settings-side').replaceChildren(...SIDE.map((id) => el('li', {}, el('label', { class: 'check big' }, toggle(id), t('panel.' + id)))));
+}
+async function saveSettings() {
+  const body = { order: draft.order, hidden: [...CENTRAL, ...SIDE].filter((id) => draft.hidden.has(id)) };
+  const msg = $('settings-msg');
+  try {
+    const r = await fetch('api/ui', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) { msg.textContent = t('settings.error', { err: (await r.text()).trim() || r.status }); return; }
+    S.ui = await r.json();
+  } catch (e) { msg.textContent = t('settings.error', { err: e.message }); return; }
+  applyLayout();
+  render();
+  $('settings').close();
+}
+
+// Folding a panel is a per-device convenience (localStorage), not part of config.json.
+function foldedSet() { try { return new Set(JSON.parse(localStorage.getItem('huddle.folded') || '[]')); } catch { return new Set(); } }
+function setFolded(panel, folded) {
+  panel.classList.toggle('folded', folded);
+  panel.querySelector('.fold')?.setAttribute('aria-expanded', String(!folded));
+  const f = foldedSet();
+  if (folded) f.add(panel.dataset.panel); else f.delete(panel.dataset.panel);
+  try { localStorage.setItem('huddle.folded', JSON.stringify([...f])); } catch { /* storage unavailable */ }
+}
+
 const THEMES = ['dark', 'light', 'auto'];
 function applyTheme(th) {
   document.documentElement.dataset.theme = th;
@@ -593,7 +718,17 @@ async function init() {
   $('drawer-backdrop').addEventListener('click', closeDrawer);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
   document.querySelectorAll('#tabbar button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
-  setTab('requests');
+  setTab('attention');
+  $('hide-finished').addEventListener('change', (e) => { S.hideFinished = e.target.checked; render(); });
+  const folded = foldedSet();
+  document.querySelectorAll('.panel[data-panel]').forEach((p) => {
+    if (folded.has(p.dataset.panel)) setFolded(p, true);
+    p.querySelector('.fold').addEventListener('click', () => setFolded(p, !p.classList.contains('folded')));
+  });
+  $('settings-btn').addEventListener('click', openSettings);
+  $('settings-save').addEventListener('click', saveSettings);
+  $('settings-reset').addEventListener('click', () => { draft = { order: [...CENTRAL], hidden: new Set() }; renderSettings(); });
+  await loadUI();
 
   try { await loadProviders(); } catch (e) { console.error(e); }
   const sel = $('provider-filter');
