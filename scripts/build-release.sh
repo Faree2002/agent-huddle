@@ -12,6 +12,7 @@ LD="-s -w -X main.version=${VERSION}"
 go build -trimpath -ldflags "$LD" -o "$OUT/huddle.exe" ./cmd/huddle
 go build -trimpath -ldflags "$LD -X main.silentBuild=true -H windowsgui" -o "$OUT/huddlew.exe" ./cmd/huddle
 cp LICENSE "$OUT/LICENSE.txt"
+scripts/third-party-notices.sh "$OUT/huddle.exe" > "$OUT/THIRD_PARTY_NOTICES.txt"
 cat > "$OUT/LEEME.txt" <<TXT
 Agent Huddle ${VERSION}
 

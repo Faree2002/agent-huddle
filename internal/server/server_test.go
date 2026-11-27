@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 
-	"agenthuddle/internal/config"
-	"agenthuddle/internal/hookcli"
-	"agenthuddle/internal/projects"
-	"agenthuddle/internal/store"
+	"github.com/Faree2002/agent-huddle/internal/config"
+	"github.com/Faree2002/agent-huddle/internal/hookcli"
+	"github.com/Faree2002/agent-huddle/internal/projects"
+	"github.com/Faree2002/agent-huddle/internal/store"
 )
 
 type env struct {

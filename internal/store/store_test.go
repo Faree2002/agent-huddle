@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"agenthuddle/internal/core"
-	"agenthuddle/internal/pipeline"
-	"agenthuddle/internal/projects"
-	"agenthuddle/internal/providers"
+	"github.com/Faree2002/agent-huddle/internal/core"
+	"github.com/Faree2002/agent-huddle/internal/pipeline"
+	"github.com/Faree2002/agent-huddle/internal/projects"
+	"github.com/Faree2002/agent-huddle/internal/providers"
 )
 
 func testStore(t *testing.T) *Store {

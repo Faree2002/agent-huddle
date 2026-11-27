@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"agenthuddle/internal/providers/claudecode"
+	"github.com/Faree2002/agent-huddle/internal/providers/claudecode"
 )
 
 // Marker is the extra argument that identifies hooks owned by Agent Huddle.

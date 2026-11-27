@@ -9,7 +9,7 @@ import (
 	"errors"
 	"fmt"
 
-	"agenthuddle/internal/core"
+	"github.com/Faree2002/agent-huddle/internal/core"
 )
 
 // MaxPayload is the largest slimmed payload accepted (adapters slim to ≤ 256 KiB).

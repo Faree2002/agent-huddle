@@ -3,7 +3,7 @@ package claudecode
 import (
 	"strings"
 
-	"agenthuddle/internal/sanitize"
+	"github.com/Faree2002/agent-huddle/internal/sanitize"
 )
 
 // detail and toolInput extract normalized, trimmed and redacted metadata from a Claude Code

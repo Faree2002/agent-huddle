@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"sort"
 
-	"agenthuddle/internal/core"
-	"agenthuddle/internal/providers/claudecode"
+	"github.com/Faree2002/agent-huddle/internal/core"
+	"github.com/Faree2002/agent-huddle/internal/providers/claudecode"
 )
 
 var adapters = []core.Adapter{

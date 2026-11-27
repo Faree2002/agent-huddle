@@ -1,4 +1,4 @@
-module agenthuddle
+module github.com/Faree2002/agent-huddle
 
 go 1.26.0
 

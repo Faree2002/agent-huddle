@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"agenthuddle/internal/core"
-	"agenthuddle/internal/providers"
+	"github.com/Faree2002/agent-huddle/internal/core"
+	"github.com/Faree2002/agent-huddle/internal/providers"
 )
 
 // buildV1 creates a database exactly as Agent Huddle ≤ 0.3 left it (schema v1, Claude only).

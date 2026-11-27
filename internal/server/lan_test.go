@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"agenthuddle/internal/config"
-	"agenthuddle/internal/store"
-	"agenthuddle/web"
+	"github.com/Faree2002/agent-huddle/internal/config"
+	"github.com/Faree2002/agent-huddle/internal/store"
+	"github.com/Faree2002/agent-huddle/web"
 )
 
 func lanServer(t *testing.T, enable bool) (*Server, http.Handler) {

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"agenthuddle/internal/core"
+	"github.com/Faree2002/agent-huddle/internal/core"
 )
 
 // Suite describes the adapter under test and its sample payloads.

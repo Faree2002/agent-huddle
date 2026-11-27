@@ -2,6 +2,7 @@
 package server
 
 import (
+	"compress/gzip"
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
@@ -19,13 +20,13 @@ import (
 	"sync"
 	"time"
 
-	"agenthuddle/internal/config"
-	"agenthuddle/internal/core"
-	"agenthuddle/internal/pipeline"
-	"agenthuddle/internal/proc"
-	"agenthuddle/internal/providers"
-	"agenthuddle/internal/sanitize"
-	"agenthuddle/internal/store"
+	"github.com/Faree2002/agent-huddle/internal/config"
+	"github.com/Faree2002/agent-huddle/internal/core"
+	"github.com/Faree2002/agent-huddle/internal/pipeline"
+	"github.com/Faree2002/agent-huddle/internal/proc"
+	"github.com/Faree2002/agent-huddle/internal/providers"
+	"github.com/Faree2002/agent-huddle/internal/sanitize"
+	"github.com/Faree2002/agent-huddle/internal/store"
 )
 
 const maxBody = pipeline.MaxPayload + 64<<10
@@ -80,7 +81,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /login", s.handleLoginPage)
 	mux.HandleFunc("POST /api/login", s.handleLogin)
 	if s.Static != nil {
-		mux.Handle("GET /", http.FileServer(http.FS(s.Static)))
+		static, err := newStaticFS(s.Static)
+		if err != nil {
+			s.Log.Printf("interfaz: %v", err)
+		} else {
+			mux.Handle("GET /", static)
+		}
 	}
 	return s.guard(mux)
 }
@@ -128,7 +134,7 @@ func (s *Server) hostAllowed(host string) bool {
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, map[string]any{"ok": true, "app": "agent-huddle", "version": s.Version})
+	writeJSON(w, r, map[string]any{"ok": true, "app": "agent-huddle", "version": s.Version})
 }
 
 func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
@@ -200,7 +206,7 @@ func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 	for _, a := range providers.All() {
 		out = append(out, entry{a.Info(), a.Delivery(), a.Capabilities()})
 	}
-	writeJSON(w, map[string]any{"schema_version": core.SchemaVersion, "envelope_version": core.EnvelopeVersion,
+	writeJSON(w, r, map[string]any{"schema_version": core.SchemaVersion, "envelope_version": core.EnvelopeVersion,
 		"control_enabled": core.ControlEnabled, "capability_keys": core.AllCapabilityKeys, "providers": out})
 }
 
@@ -210,7 +216,7 @@ func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, map[string]any{"rejects_24h": rej})
+	writeJSON(w, r, map[string]any{"rejects_24h": rej})
 }
 
 func (s *Server) broadcastSession(sessionID string, eventID int64) {
@@ -246,7 +252,7 @@ func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, snap)
+	writeJSON(w, r, snap)
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
@@ -260,7 +266,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, rows)
+	writeJSON(w, r, rows)
 }
 
 // handleLabel stores Huddle-only alias/role metadata. Requires a same-origin JSON request.
@@ -293,7 +299,7 @@ func (s *Server) handleUIGet(w http.ResponseWriter, r *http.Request) {
 	s.uiMu.Lock()
 	u := s.Cfg.UIPrefs()
 	s.uiMu.Unlock()
-	writeJSON(w, u)
+	writeJSON(w, r, u)
 }
 
 // handleUISet saves the layout chosen in Ajustes into config.json ("ui" section).
@@ -322,7 +328,7 @@ func (s *Server) handleUISet(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no se pudo guardar config.json", http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, u)
+	writeJSON(w, r, u)
 }
 
 func (s *Server) sameOrigin(r *http.Request) bool {
@@ -489,10 +495,26 @@ func short(id string) string {
 	return id
 }
 
-func writeJSON(w http.ResponseWriter, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(v)
+// writeJSON sends v as JSON, gzipped when the client accepts it and the body is large enough to
+// benefit (the snapshot of a busy day is tens of KB).
+func writeJSON(w http.ResponseWriter, r *http.Request, v any) {
+	h := w.Header()
+	h.Set("Content-Type", "application/json; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Vary", "Accept-Encoding")
+	body, err := json.Marshal(v)
+	if err != nil {
+		http.Error(w, "error interno", http.StatusInternalServerError)
+		return
+	}
+	if len(body) > 1024 && acceptsGzip(r) {
+		h.Set("Content-Encoding", "gzip")
+		zw, _ := gzip.NewWriterLevel(w, gzip.BestSpeed)
+		_, _ = zw.Write(body)
+		_ = zw.Close()
+		return
+	}
+	_, _ = w.Write(body)
 }
 
 // ---- SSE hub ----

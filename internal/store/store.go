@@ -13,8 +13,8 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"agenthuddle/internal/core"
-	"agenthuddle/internal/projects"
+	"github.com/Faree2002/agent-huddle/internal/core"
+	"github.com/Faree2002/agent-huddle/internal/projects"
 )
 
 // Agent states.

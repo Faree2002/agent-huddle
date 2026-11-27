@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"testing"
 
-	"agenthuddle/internal/core"
-	"agenthuddle/internal/providers"
-	"agenthuddle/internal/providers/conformance"
+	"github.com/Faree2002/agent-huddle/internal/core"
+	"github.com/Faree2002/agent-huddle/internal/providers"
+	"github.com/Faree2002/agent-huddle/internal/providers/conformance"
 )
 
 // reg is the real registry plus a deliberately broken adapter, to prove isolation.
