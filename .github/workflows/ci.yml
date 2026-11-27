@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Versión de Go
+        run: go version
+
+      - name: Formato (gofmt)
+        if: runner.os == 'Linux'
+        run: |
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then echo "Archivos sin formatear:"; echo "$out"; exit 1; fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: Tests con race detector
+        if: runner.os == 'Linux'
+        run: go test -race ./...
+
+      - name: Tests
+        if: runner.os == 'Windows'
+        run: go test ./...
+
+      - name: Compilar
+        run: go build -trimpath -o huddle-ci${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/huddle
+
+  govulncheck:
+    name: Vulnerabilidades (govulncheck)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Versión de Go
+        run: go version
+
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...

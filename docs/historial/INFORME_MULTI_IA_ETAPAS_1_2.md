@@ -62,7 +62,7 @@
 **Sin cambios:** la interfaz (`web/`), `internal/projects`, `internal/proc`, `internal/config` y `internal/server/lan.go`.
 
 ## 3. Decisiones técnicas
-Ver [ADR.md](ADR.md): 16 decisiones implementadas y 2 propuestas. Las más relevantes:
+Ver [ADR.md](../ADR.md): 16 decisiones implementadas y 2 propuestas. Las más relevantes:
 - adaptadores compilados (ADR-02);
 - sobre versionado más verificación de forma (ADR-04 y ADR-05);
 - migración aditiva (ADR-09);
