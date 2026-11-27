@@ -23,6 +23,7 @@
 
 **Limitaciones conocidas**
 - No probado aún en **Windows real** (compilado para Windows; prueba manual pendiente: criterio de aceptación).
+- Instalador (`huddle setup`, `install.ps1`, accesos directos con PowerShell, hooks vía `huddlew.exe` sin consola): probado en Linux; en Windows falta verificar el acceso directo, que no parpadee ninguna ventana y `install.ps1` contra una release publicada.
 - El acceso desde el celular requiere red local + autenticación de UI: **no habilitado** todavía (solo `127.0.0.1`).
 - Sin detección de bloqueo por umbrales, ni consumo de tokens, ni recuperación desde transcripts (etapa 2).
 - Mientras el modelo genera una respuesta larga no hay eventos: se ve "Pensando / respondiendo · hace X".
