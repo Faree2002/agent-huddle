@@ -1,0 +1,135 @@
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+// Panels the UI knows about. "attention", "agents" and "alerts" live in the central column and can
+// be reordered; "projects" and "activity" are side columns that can only be shown or hidden.
+var (
+	CentralPanels = []string{"attention", "agents", "alerts"}
+	SidePanels    = []string{"projects", "activity"}
+)
+
+// UIPrefs is the "ui" section of config.json, edited from the web UI (Ajustes).
+type UIPrefs struct {
+	// Order of the central panels. Unknown ids are dropped, missing ones appended.
+	Order []string `json:"order"`
+	// Hidden lists panels (central or side) the user chose not to see.
+	Hidden []string `json:"hidden"`
+}
+
+// DefaultUI returns the layout used when config.json has no "ui" section.
+func DefaultUI() UIPrefs {
+	return UIPrefs{Order: append([]string(nil), CentralPanels...), Hidden: []string{}}
+}
+
+// Normalize fixes an arbitrary (possibly hand-edited) value into a valid one.
+func (u UIPrefs) Normalize() UIPrefs {
+	known := map[string]bool{}
+	for _, p := range CentralPanels {
+		known[p] = true
+	}
+	out := UIPrefs{Order: []string{}, Hidden: []string{}}
+	seen := map[string]bool{}
+	for _, p := range u.Order {
+		if known[p] && !seen[p] {
+			seen[p] = true
+			out.Order = append(out.Order, p)
+		}
+	}
+	for _, p := range CentralPanels {
+		if !seen[p] {
+			out.Order = append(out.Order, p)
+		}
+	}
+	for _, p := range SidePanels {
+		known[p] = true
+	}
+	seen = map[string]bool{}
+	for _, p := range u.Hidden {
+		if known[p] && !seen[p] {
+			seen[p] = true
+			out.Hidden = append(out.Hidden, p)
+		}
+	}
+	return out
+}
+
+// Validate rejects values a client should never send (unknown or repeated panels).
+func (u UIPrefs) Validate() error {
+	if len(u.Order) > len(CentralPanels) || len(u.Hidden) > len(CentralPanels)+len(SidePanels) {
+		return errors.New("demasiados paneles")
+	}
+	n := u.Normalize()
+	if len(n.Hidden) != len(u.Hidden) {
+		return errors.New("panel oculto desconocido o repetido")
+	}
+	for i, p := range u.Order {
+		if n.Order[i] != p {
+			return fmt.Errorf("orden inválido en %q", p)
+		}
+	}
+	return nil
+}
+
+func (c *Config) configPath() string { return filepath.Join(c.DataDir, "config.json") }
+
+// UIPrefs returns the saved layout (normalized) or the default.
+func (c *Config) UIPrefs() UIPrefs {
+	if c.UI == nil {
+		return DefaultUI()
+	}
+	return c.UI.Normalize()
+}
+
+// SaveUI writes the "ui" section into config.json, keeping every other key the user wrote
+// (including ones this version does not know) exactly as it was. The file is replaced atomically.
+func (c *Config) SaveUI(u UIPrefs) error {
+	u = u.Normalize()
+	raw := map[string]json.RawMessage{}
+	b, err := os.ReadFile(c.configPath())
+	switch {
+	case err == nil:
+		if err := json.Unmarshal(b, &raw); err != nil {
+			return fmt.Errorf("config.json inválido, no se sobrescribe: %w", err)
+		}
+	case !errors.Is(err, os.ErrNotExist):
+		return err
+	}
+	enc, err := json.Marshal(u)
+	if err != nil {
+		return err
+	}
+	raw["ui"] = enc
+	out, err := json.MarshalIndent(raw, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := c.EnsureDirs(); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(c.DataDir, "config-*.json.tmp")
+	if err != nil {
+		return err
+	}
+	if _, err := tmp.Write(append(out, '\n')); err != nil {
+		tmp.Close()
+		os.Remove(tmp.Name())
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	if err := os.Rename(tmp.Name(), c.configPath()); err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	c.UI = &u
+	return nil
+}

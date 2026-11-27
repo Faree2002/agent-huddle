@@ -26,6 +26,8 @@ type Config struct {
 	Listen string `json:"listen"`
 	// RetentionDays: events and ended sessions older than this are deleted (default 30).
 	RetentionDays int `json:"retention_days"`
+	// UI holds the interface layout chosen in the web UI (Ajustes). nil = defaults.
+	UI *UIPrefs `json:"ui,omitempty"`
 }
 
 // DataDir returns the per-user data directory.

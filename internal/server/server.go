@@ -39,6 +39,7 @@ type Server struct {
 	Log     *log.Logger
 
 	hub        *hub
+	uiMu       sync.Mutex
 	logMu      sync.Mutex
 	rejectSeen map[string]int
 	stopOnce   sync.Once
@@ -66,6 +67,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/events", s.handleEvents)
 	mux.HandleFunc("GET /api/stream", s.handleStream)
 	mux.HandleFunc("POST /api/agents/label", s.handleLabel)
+	mux.HandleFunc("GET /api/ui", s.handleUIGet)
+	mux.HandleFunc("POST /api/ui", s.handleUISet)
 	mux.HandleFunc("GET /api/providers", s.handleProviders)
 	mux.HandleFunc("GET /api/diagnostics", s.handleDiagnostics)
 	mux.HandleFunc("GET /login", s.handleLoginPage)
@@ -278,6 +281,42 @@ func (s *Server) handleLabel(w http.ResponseWriter, r *http.Request) {
 	}
 	s.broadcastSession(in.SessionID, 0)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleUIGet(w http.ResponseWriter, r *http.Request) {
+	s.uiMu.Lock()
+	u := s.Cfg.UIPrefs()
+	s.uiMu.Unlock()
+	writeJSON(w, u)
+}
+
+// handleUISet saves the layout chosen in Ajustes into config.json ("ui" section).
+func (s *Server) handleUISet(w http.ResponseWriter, r *http.Request) {
+	if !s.sameOrigin(r) || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		http.Error(w, "origen no permitido", http.StatusForbidden)
+		return
+	}
+	var in config.UIPrefs
+	dec := json.NewDecoder(io.LimitReader(r.Body, 4096))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&in); err != nil {
+		http.Error(w, "datos inválidos", http.StatusBadRequest)
+		return
+	}
+	if err := in.Validate(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	s.uiMu.Lock()
+	err := s.Cfg.SaveUI(in)
+	u := s.Cfg.UIPrefs()
+	s.uiMu.Unlock()
+	if err != nil {
+		s.Log.Printf("no se pudo guardar la configuración de la interfaz: %v", err)
+		http.Error(w, "no se pudo guardar config.json", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, u)
 }
 
 func (s *Server) sameOrigin(r *http.Request) bool {
