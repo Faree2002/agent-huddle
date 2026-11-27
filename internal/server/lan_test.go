@@ -12,6 +12,7 @@ import (
 
 	"agenthuddle/internal/config"
 	"agenthuddle/internal/store"
+	"agenthuddle/web"
 )
 
 func lanServer(t *testing.T, enable bool) (*Server, http.Handler) {
@@ -134,5 +135,25 @@ func TestLANGlobalLockout(t *testing.T) {
 	// loopback access is unaffected by LAN lockouts
 	if w := do(h, "GET", "/api/snapshot", "127.0.0.1:5000", "127.0.0.1:7357", "", nil); w.Code != 200 {
 		t.Errorf("loopback blocked: %d", w.Code)
+	}
+}
+
+func TestLANPublicAssetsOnlyIcons(t *testing.T) {
+	s, _ := lanServer(t, true)
+	s.Static = web.Files
+	h := s.Handler()
+	for _, p := range []string{"/icon.svg", "/icon-192.png", "/apple-touch-icon.png", "/manifest.webmanifest"} {
+		if w := do(h, "GET", p, phone, lanHost, "", nil); w.Code != http.StatusOK {
+			t.Errorf("%s before login: %d", p, w.Code)
+		}
+	}
+	if w := do(h, "GET", "/manifest.webmanifest", phone, lanHost, "", nil); !strings.HasPrefix(w.Header().Get("Content-Type"), "application/manifest+json") {
+		t.Errorf("manifest content-type %q", w.Header().Get("Content-Type"))
+	}
+	// Everything else still requires the access code.
+	for _, p := range []string{"/", "/app.js", "/api/snapshot", "/api/providers", "/i18n/es.json"} {
+		if w := do(h, "GET", p, phone, lanHost, "", nil); w.Code == http.StatusOK {
+			t.Errorf("%s served without login", p)
+		}
 	}
 }

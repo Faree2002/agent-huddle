@@ -1,0 +1,34 @@
+// Windows resources for huddle.exe / huddlew.exe: application icon and version information.
+// Regenerate the .syso with scripts/gen-winres.sh after changing this file or the icon.
+// Numeric values instead of <winver.h>, so no MinGW headers are needed.
+
+1 ICON "agent-huddle.ico"
+
+1 VERSIONINFO
+FILEVERSION     0,4,0,0
+PRODUCTVERSION  0,4,0,0
+FILEFLAGSMASK   0x3fL
+FILEFLAGS       0x0L
+FILEOS          0x40004L
+FILETYPE        0x1L
+FILESUBTYPE     0x0L
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "0c0a04b0"
+    BEGIN
+      VALUE "CompanyName",      "Agent Huddle"
+      VALUE "FileDescription",  "Agent Huddle: consola local de agentes de IA"
+      VALUE "FileVersion",      "0.4.0"
+      VALUE "InternalName",     "huddle"
+      VALUE "LegalCopyright",   "Copyright (c) 2026 Fabricio Pereira. Licencia MIT."
+      VALUE "OriginalFilename", "huddle.exe"
+      VALUE "ProductName",      "Agent Huddle"
+      VALUE "ProductVersion",   "0.4.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0c0a, 1200
+  END
+END
