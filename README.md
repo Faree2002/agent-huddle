@@ -152,3 +152,7 @@ Arquitectura: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) · Seguridad: [SECURI
 ## Licencia
 
 [MIT](LICENSE) © 2026 Fabricio Pereira. Las dependencias tienen licencias BSD y MIT (ver sus archivos `LICENSE`); si redistribuís binarios, incluí sus avisos.
+
+## Ícono
+
+El ícono (agentes de distintos colores reunidos en ronda, como los distintos proveedores de IA) está en [`assets/branding/`](assets/branding/) en SVG, PNG e ICO. En Windows va embebido en `huddle.exe` y `huddlew.exe` junto con los datos de versión; para regenerarlo después de cambiarlo: `scripts/gen-winres.sh`.

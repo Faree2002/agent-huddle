@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"mime"
 	"net"
 	"net/http"
 	"os"
@@ -48,6 +49,11 @@ type Server struct {
 	LAN *LAN
 	// LostGrace: a session is only marked lost if its process is gone AND it was quiet this long.
 	LostGrace time.Duration
+}
+
+func init() {
+	// Go's mime table does not know the web app manifest extension.
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
 }
 
 func New(cfg *config.Config, st *store.Store, token string, static fs.FS, version string, lg *log.Logger) *Server {

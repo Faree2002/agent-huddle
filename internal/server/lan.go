@@ -177,6 +177,13 @@ func isLoopback(r *http.Request) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// publicAsset are static files served to LAN devices before login: the login page's icon and the
+// files a phone reads when adding Huddle to its home screen. They contain no data.
+var publicAsset = map[string]bool{
+	"/icon.svg": true, "/icon-alert.svg": true, "/icon-192.png": true, "/icon-512.png": true,
+	"/apple-touch-icon.png": true, "/manifest.webmanifest": true,
+}
+
 // lanGate decides whether a non-loopback request may continue. It writes the response itself
 // when it returns false.
 func (s *Server) lanGate(w http.ResponseWriter, r *http.Request) bool {
@@ -194,7 +201,7 @@ func (s *Server) lanGate(w http.ResponseWriter, r *http.Request) bool {
 	case p == "/api/ingest":
 		http.Error(w, "no disponible por red", http.StatusForbidden)
 		return false
-	case p == "/login" || p == "/api/login" || p == "/style.css":
+	case p == "/login" || p == "/api/login" || p == "/style.css" || publicAsset[p]:
 		return true
 	case s.LAN.authed(r):
 		return true
@@ -219,7 +226,8 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write([]byte(`<!doctype html><html lang="es" data-theme="dark"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Agent Huddle</title>
-<link rel="stylesheet" href="style.css"></head><body><main class="login">
+<link rel="stylesheet" href="style.css"><link rel="icon" type="image/svg+xml" href="icon.svg"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="robots" content="noindex, nofollow"></head><body><main class="login">
+<img class="login-logo" src="icon.svg" alt="" width="56" height="56">
 <h1>Agent Huddle</h1>
 <p>Ingresá el código de acceso que muestra Agent Huddle en la PC.</p>
 <form method="post" action="api/login">
