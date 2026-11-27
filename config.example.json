@@ -1,5 +1,9 @@
 {
   "port": 7357,
   "listen": "127.0.0.1",
-  "retention_days": 30
+  "retention_days": 30,
+  "ui": {
+    "order": ["attention", "agents", "alerts"],
+    "hidden": []
+  }
 }

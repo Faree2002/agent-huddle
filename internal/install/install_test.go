@@ -160,3 +160,58 @@ func TestLegacyEntryIsUpgradedInPlace(t *testing.T) {
 		t.Errorf("args=%v", args)
 	}
 }
+
+func TestForeignHooksListsOthersOnly(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "settings.json")
+	os.WriteFile(p, []byte(existing), 0o600)
+	if _, err := Install(p, `C:\x\huddlew.exe`, false); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ForeignHooks(p)
+	if err != nil || len(got) != 1 || got[0] != "/usr/local/bin/guard.sh" {
+		t.Fatalf("got %v %v", got, err)
+	}
+	if got, err := ForeignHooks(filepath.Join(dir, "nope.json")); err != nil || got != nil {
+		t.Fatalf("missing file: %v %v", got, err)
+	}
+}
+
+// A different tool with a similar name (e.g. huddle-hook.exe) must never be treated as ours.
+func TestSimilarlyNamedToolIsPreserved(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "settings.json")
+	other := `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"C:\\Tools\\huddle-hook.exe","args":["stop"]}]}]}}`
+	os.WriteFile(p, []byte(other), 0o600)
+	if _, err := Install(p, `C:\x\huddlew.exe`, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Uninstall(p, false); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(p)
+	if !strings.Contains(string(b), `huddle-hook.exe`) || strings.Contains(string(b), "huddlew.exe") {
+		t.Fatalf("after install+uninstall: %s", b)
+	}
+}
+
+func TestBackupsNeverOverwrite(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "settings.json")
+	os.WriteFile(p, []byte(existing), 0o600)
+	r1, err := Install(p, "/x/huddle", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r2, err := Uninstall(p, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r1.BackupPath == r2.BackupPath {
+		t.Fatalf("same backup path %s", r1.BackupPath)
+	}
+	b, _ := os.ReadFile(r1.BackupPath)
+	if string(b) != existing {
+		t.Fatal("first backup was overwritten")
+	}
+}

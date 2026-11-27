@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -254,8 +255,28 @@ func modify(settingsPath string, dryRun bool, f func(*ordered, *Result) error) (
 		return nil, err
 	}
 	if len(orig) > 0 {
-		r.BackupPath = settingsPath + ".bak-huddle-" + time.Now().Format("20060102-150405")
-		if err := os.WriteFile(r.BackupPath, orig, 0o600); err != nil {
+		// O_EXCL: never overwrite an earlier backup (two changes within the same second).
+		base := settingsPath + ".bak-huddle-" + time.Now().Format("20060102-150405")
+		var f *os.File
+		var err error
+		for i := 0; i < 100; i++ {
+			r.BackupPath = base
+			if i > 0 {
+				r.BackupPath = fmt.Sprintf("%s-%d", base, i)
+			}
+			f, err = os.OpenFile(r.BackupPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+			if !errors.Is(err, os.ErrExist) {
+				break
+			}
+		}
+		if err != nil {
+			return nil, fmt.Errorf("no se pudo crear el backup: %w", err)
+		}
+		_, err = f.Write(orig)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
 			return nil, fmt.Errorf("no se pudo crear el backup: %w", err)
 		}
 	}
@@ -381,4 +402,51 @@ func (r *Result) DescribeChanges() string {
 		fmt.Fprintf(&b, "Quitados (%d): %s\n", len(r.Removed), strings.Join(r.Removed, ", "))
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// ForeignHooks lists the commands of hooks that do NOT belong to Agent Huddle (other tools), so
+// the installer can show the user they will be preserved. Missing settings → nil, nil.
+func ForeignHooks(settingsPath string) ([]string, error) {
+	b, err := os.ReadFile(settingsPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var doc struct {
+		Hooks map[string][]struct {
+			Hooks []map[string]any `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if len(bytes.TrimSpace(b)) == 0 {
+		return nil, nil
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		return nil, fmt.Errorf("%s no es JSON válido: %w", settingsPath, err)
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, groups := range doc.Hooks {
+		for _, g := range groups {
+			for _, h := range g.Hooks {
+				if isOurs(h) {
+					continue
+				}
+				c, _ := h["command"].(string)
+				if c == "" {
+					c, _ = h["url"].(string)
+				}
+				if c == "" {
+					c, _ = h["type"].(string)
+				}
+				if c != "" && !seen[c] {
+					seen[c] = true
+					out = append(out, c)
+				}
+			}
+		}
+	}
+	sort.Strings(out)
+	return out, nil
 }
