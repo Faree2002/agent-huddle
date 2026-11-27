@@ -1,0 +1,11 @@
+# Dependabot opens a PR when a GitHub Action or a Go dependency has a new version.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly

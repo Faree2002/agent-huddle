@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"agenthuddle/internal/providers/conformance"
+	"github.com/Faree2002/agent-huddle/internal/providers/conformance"
 )
 
 func realFixtures(t *testing.T) [][]byte {

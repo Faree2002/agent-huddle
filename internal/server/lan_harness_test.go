@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"agenthuddle/internal/config"
-	"agenthuddle/internal/store"
-	"agenthuddle/web"
+	"github.com/Faree2002/agent-huddle/internal/config"
+	"github.com/Faree2002/agent-huddle/internal/store"
+	"github.com/Faree2002/agent-huddle/web"
 )
 
 // Manual browser harness: serves the real UI and handler, but makes every request look like it

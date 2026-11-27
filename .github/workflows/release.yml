@@ -7,19 +7,24 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+# Read-only by default; only the job that publishes the release can write.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
       - name: Tests
-        run: go test ./...
+        run: go test -race ./...
       - name: Versión
         id: v
         run: |
@@ -27,7 +32,7 @@ jobs:
           else echo "version=0.0.0-dev.${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"; fi
       - name: Compilar paquete de Windows
         run: scripts/build-release.sh "${{ steps.v.outputs.version }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: AgentHuddle-${{ steps.v.outputs.version }}-windows-amd64
           path: |

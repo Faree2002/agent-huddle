@@ -34,7 +34,20 @@ function el(tag, attrs = {}, ...kids) {
     else e.setAttribute(k, v === true ? '' : v);
   }
   for (const c of kids.flat()) if (c != null && c !== false) e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  if (typeof attrs.onclick === 'function' && !NATIVE_INTERACTIVE.has(tag)) makeOperable(e);
   return e;
+}
+
+// Elements that already work with the keyboard. Anything else that has a click handler (table rows,
+// cards, list items) gets tabindex and Enter/Space, so the whole UI can be used without a mouse
+// (WCAG 2.1.1).
+const NATIVE_INTERACTIVE = new Set(['a', 'button', 'input', 'select', 'textarea', 'summary']);
+function makeOperable(e) {
+  if (!e.hasAttribute('tabindex')) e.tabIndex = 0;
+  if (!['tr', 'li'].includes(e.tagName.toLowerCase()) && !e.hasAttribute('role')) e.setAttribute('role', 'button');
+  e.addEventListener('keydown', (ev) => {
+    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target === e) { ev.preventDefault(); e.click(); }
+  });
 }
 
 // ---------- time ----------
@@ -72,7 +85,18 @@ function providerBadge(id) {
   const p = providerInfo(id);
   const b = el('span', { class: 'prov', title: p.name, text: p.short });
   b.style.setProperty('--prov', p.color); // CSSOM, allowed by the CSP (no inline style attribute)
+  b.style.setProperty('--prov-fg', readableOn(p.color));
   return b;
+}
+// readableOn returns near-black or white, whichever has more contrast on the hex background color
+// (WCAG relative luminance), so every provider color keeps its badge text legible.
+function readableOn(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return '#ffffff';
+  const lin = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  const [r, g, b] = [0, 2, 4].map((i) => lin(parseInt(m[1].slice(i, i + 2), 16)));
+  const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return (1.05 / (L + 0.05)) >= ((L + 0.05) / 0.0548) ? '#ffffff' : '#0b1017';
 }
 function target(d) {
   if (!d) return '';

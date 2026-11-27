@@ -10,7 +10,9 @@
 param(
   [string]$Zip,
   [string]$Version = "latest",
-  [string]$Repo = "Faree2002/agent-huddle"
+  [string]$Repo = "Faree2002/agent-huddle",
+  # Install even if the release has no SHA256SUMS.txt (not recommended).
+  [switch]$SkipVerify
 )
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
@@ -40,8 +42,10 @@ try {
       $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $Zip).Hash.ToLower()
       if ($expected -ne $actual) { throw "El SHA-256 del zip no coincide: descarga dañada o alterada. No se instaló nada." }
       Write-Host "Verificación SHA-256: OK"
+    } elseif ($SkipVerify) {
+      Write-Warning "La release no trae SHA256SUMS.txt: se instala SIN verificar porque usaste -SkipVerify."
     } else {
-      Write-Warning "La release no trae SHA256SUMS.txt: no se pudo verificar la descarga."
+      throw "La release no trae SHA256SUMS.txt: no se puede verificar la descarga, así que no se instaló nada. Si igual querés instalarla, usá -SkipVerify."
     }
   }
   $Zip = (Resolve-Path -LiteralPath $Zip).Path

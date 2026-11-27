@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"agenthuddle/internal/config"
-	"agenthuddle/internal/install"
-	"agenthuddle/internal/setup"
+	"github.com/Faree2002/agent-huddle/internal/config"
+	"github.com/Faree2002/agent-huddle/internal/install"
+	"github.com/Faree2002/agent-huddle/internal/setup"
 )
 
 var stdin = bufio.NewReader(os.Stdin)

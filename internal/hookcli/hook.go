@@ -21,9 +21,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"agenthuddle/internal/config"
-	"agenthuddle/internal/core"
-	"agenthuddle/internal/providers"
+	"github.com/Faree2002/agent-huddle/internal/config"
+	"github.com/Faree2002/agent-huddle/internal/core"
+	"github.com/Faree2002/agent-huddle/internal/providers"
 )
 
 const (

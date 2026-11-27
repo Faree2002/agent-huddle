@@ -7,8 +7,8 @@ import (
 	"encoding/json"
 	"strings"
 
-	"agenthuddle/internal/core"
-	"agenthuddle/internal/sanitize"
+	"github.com/Faree2002/agent-huddle/internal/core"
+	"github.com/Faree2002/agent-huddle/internal/sanitize"
 )
 
 // ID is the provider id. It equals core.LegacyProvider: databases and hook installs created before
