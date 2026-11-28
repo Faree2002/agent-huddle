@@ -1,27 +1,57 @@
-# Agent Huddle
+<p align="center"><img src="assets/branding/agent-huddle-512.png" alt="" width="96" height="96"></p>
 
-Centro de operaciones local para supervisar agentes de **Claude Code** en tiempo real, **sin consumir tokens adicionales**.
+<h1 align="center">Agent Huddle</h1>
 
-Huddle no usa modelos para supervisar: escucha los [hooks](https://code.claude.com/docs/en/hooks) que Claude Code ya ejecuta, aplica reglas locales y muestra el estado en una web en `http://127.0.0.1:7357`.
+<p align="center">
+Consola local para supervisar en tiempo real a tus agentes de IA (hoy <b>Claude Code</b>) <b>sin gastar ni un token extra</b>.
+</p>
 
-> **Estado: etapa 1, observación.** Huddle muestra lo que hacen tus agentes, pero todavía **no** aprueba permisos, no pausa ni cancela. Hoja de ruta: [docs/ETAPAS.md](docs/ETAPAS.md).
+<p align="center">
+<a href="https://github.com/Faree2002/agent-huddle/actions/workflows/ci.yml"><img src="https://github.com/Faree2002/agent-huddle/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-blue.svg" alt="Licencia MIT"></a>
+<img src="https://img.shields.io/badge/Go-1.26-00ADD8.svg" alt="Go 1.26">
+<img src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-lightgrey.svg" alt="Windows, Linux, macOS">
+</p>
 
-## Qué hace hoy
+<p align="center"><a href="README.en.md">English</a> · <a href="CHANGELOG.md">Cambios</a> · <a href="docs/ARQUITECTURA.md">Arquitectura</a></p>
 
-- Lista en vivo de sesiones y agentes (principal, subagentes y teammates), agrupados por repositorio Git (worktrees juntos) o por carpeta.
-- Estados por reglas: trabajando, ejecutando herramienta, esperando permiso, esperando respuesta, finalizado, error de API, cerrada y **proceso perdido** (Claude terminó sin avisar).
-- Panel **Necesita tu atención** arriba de todo: permisos y preguntas pendientes, procesos perdidos, errores de API y herramientas que fallan en bucle (solo lectura: se responden en la terminal o con Remote Control). Cuando no hay nada, muestra «Todo en orden»; si hay algo, el ícono de la pestaña se pone naranja.
-- Paneles plegables y **Ajustes** para elegir qué paneles ver y en qué orden (se guarda en `config.json`).
-- Historial de errores, actividad en vivo y detalle de cada agente, con alias y roles propios de Huddle.
-- Vista para celular en la red local, con código de acceso (`serve --lan`).
-- Si Huddle está cerrado, los eventos no se pierden: se guardan y se cargan al abrirlo (marcados como **diferidos**).
+![Consola de Agent Huddle: un permiso pendiente, tests fallando en bucle, subagentes trabajando y la actividad en vivo](docs/media/consola.png)
+
+<sub>Capturas hechas con datos de demostración enviados por el hook real.</sub>
+
+Cuando tenés varias sesiones de Claude Code abiertas (con subagentes, worktrees y tareas en segundo plano) es fácil no ver que una está esperando permiso hace diez minutos o que otra repite el mismo test fallido. Agent Huddle lo junta todo en una sola pantalla, en la PC o en el celular.
+
+No usa modelos de IA para supervisar: escucha los [hooks](https://code.claude.com/docs/en/hooks) que Claude Code ya ejecuta, aplica reglas locales y muestra el estado en `http://127.0.0.1:7357`. Es un solo ejecutable en Go, sin servicios en la nube y sin dependencias de C.
+
+> **Estado: observación (v0.4).** Huddle muestra lo que hacen tus agentes, pero no aprueba permisos ni pausa ni cancela: esas funciones están desactivadas hasta pasar una auditoría propia. Hoja de ruta: [docs/ETAPAS.md](docs/ETAPAS.md).
+
+## Qué hace
+
+- **Necesita tu atención**, arriba de todo: permisos y preguntas pendientes, herramientas que fallan en bucle, errores de API y **procesos perdidos** (Claude se cerró sin avisar). Si hay algo, el ícono de la pestaña se pone naranja.
+- **Agentes en vivo**: sesión principal, subagentes y teammates, con la herramienta que están usando y hace cuánto. Agrupados por repositorio Git (los worktrees quedan juntos).
+- **Confirmado vs. inferido**: cada dato dice de dónde sale. La relación padre → subagente, por ejemplo, se marca *inferida* hasta que Claude Code la confirma.
+- **Detalle bajo demanda** de cada agente, alias y roles propios de Huddle (no tocan a Claude), historial de errores y actividad en vivo.
+- **Celular en la red local** con código de acceso (`serve --lan`), y paneles configurables desde **Ajustes**.
+- **No pierde eventos**: si Huddle está cerrado, el hook los guarda y se cargan al abrirlo, marcados como *diferidos*.
+- **Preparado para varios proveedores**: el núcleo trabaja con eventos canónicos y cada IA entra por un adaptador con su kit de pruebas de conformidad. Claude Code es el primero; el estado de Codex, Gemini CLI, Cursor y Copilot está en [docs/AI_PROVIDER_COMPATIBILITY.md](docs/AI_PROVIDER_COMPATIBILITY.md).
+
+<table>
+<tr>
+<td width="68%"><img src="docs/media/detalle.png" alt="Detalle de un subagente: tarea asignada, padre verificado, proveedor y capacidades"></td>
+<td><img src="docs/media/celular.png" alt="Vista de celular con el panel de atención"></td>
+</tr>
+<tr>
+<td align="center"><sub>Detalle de un subagente, con el origen de cada dato</sub></td>
+<td align="center"><sub>Vista de celular</sub></td>
+</tr>
+</table>
 
 ## Requisitos y compatibilidad
 
 | | |
 |---|---|
 | Sistema | **Windows 10/11 x64** (objetivo principal). También compila y funciona en Linux y macOS. |
-| Claude Code | Versión con hooks `async` y forma exec (`args`). Probado con **2.1.325**. |
+| Claude Code | Versión con hooks `async` y forma exec (`args`). Probado con **2.1.325** y **2.1.332**. |
 | Git | Opcional. Sin Git, los proyectos se agrupan por carpeta. |
 | Para instalar | Nada más: el zip de Releases trae el programa compilado. |
 | Para compilar | [Go](https://go.dev/dl/) **1.26** o superior. Sin CGO ni compilador de C. |
@@ -147,11 +177,17 @@ Claude Code ──hook async (exec, sin shell)──► huddle hook ──► 12
 - **No altera a Claude**: los hooks son asíncronos, no producen salida y siempre terminan con `exit 0`.
 - **Confirmado vs. inferido**: por ejemplo, la relación padre→subagente se muestra *inferida* hasta que Claude Code la confirma.
 
-Arquitectura: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) · Seguridad: [SECURITY.md](SECURITY.md) · Contribuir: [CONTRIBUTING.md](CONTRIBUTING.md)
+Arquitectura: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) · Decisiones: [docs/ADR.md](docs/ADR.md) · Seguridad: [SECURITY.md](SECURITY.md) · Contribuir: [CONTRIBUTING.md](CONTRIBUTING.md)
+
+## Calidad y seguridad
+
+- Tests con el detector de carreras (`go test -race ./...`), `go vet` y staticcheck en cada push (GitHub Actions, con las acciones fijadas por hash). Incluye un kit de conformidad que cualquier adaptador nuevo tiene que pasar.
+- La ingesta solo acepta conexiones desde la propia PC, con token, chequeo de `Host` y una CSP estricta en la web.
+- Auditoría de seguridad y de preparación para código abierto: [SECURITY.md](SECURITY.md) y [docs/historial/](docs/historial/).
 
 ## Licencia
 
-[MIT](LICENSE) © 2026 Fabricio Pereira. Las dependencias tienen licencias BSD y MIT (ver sus archivos `LICENSE`); si redistribuís binarios, incluí sus avisos.
+[MIT](LICENSE) © 2026 Fabricio Pereira. Las dependencias tienen licencias BSD y MIT; el zip de Windows incluye sus avisos en `THIRD_PARTY_NOTICES.txt`.
 
 ## Ícono
 
