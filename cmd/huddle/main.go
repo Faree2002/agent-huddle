@@ -43,7 +43,9 @@ Uso:
                                           (Windows; en otros sistemas equivale a serve --open)
   huddle serve [--port N] [--open] [--lan]  Inicia solo el servidor (--open abre el navegador; no en Windows)
                                           --lan: permite verlo desde el celular en la misma red (con código)
-  huddle install-hooks [--dry-run] [--gui]  Registra los hooks de observación (--provider claude-code)
+  huddle install-hooks [--dry-run] [--gui] [--only-existing]
+                                          Registra los hooks de observación (--provider claude-code);
+                                          --only-existing solo refresca los ya registrados
   huddle uninstall-hooks [--dry-run]      Quita únicamente los hooks de Agent Huddle
   huddle status                           Diagnóstico: servidor, hooks, base de datos, spool
   huddle update [--check]                 Busca una versión nueva, verifica su firma y la instala (Windows).
@@ -113,11 +115,38 @@ func main() {
 }
 
 func exitIf(err error) {
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
-		os.Exit(1)
+	code := exitCode(err)
+	if code == 0 {
+		return
 	}
+	if code == 1 {
+		fmt.Fprintln(os.Stderr, "error:", err)
+	}
+	os.Exit(code)
 }
+
+// exitHooksDeclined is install-hooks --gui's exit code when the user answers "No": the Setup.exe
+// records it (HooksDeclined=1) so silent installs and updates do not add the hooks later.
+const exitHooksDeclined = 3
+
+// errHooksDeclined: the user did not accept the hooks. Not a failure.
+var errHooksDeclined = errors.New("el usuario no aceptó los hooks")
+
+func exitCode(err error) int {
+	switch {
+	case err == nil:
+		return 0
+	case errors.Is(err, errHooksDeclined):
+		return exitHooksDeclined
+	}
+	return 1
+}
+
+// Dialogs used by install-hooks --gui (replaced in tests).
+var (
+	hookConfirm = guiConfirm
+	hookInfo    = guiInfo
+)
 
 // running is a started Agent Huddle server.
 type running struct {
@@ -285,6 +314,7 @@ func installHooks(args []string, remove bool) error {
 	exe := fsg.String("exe", "", "ruta del ejecutable de huddle")
 	provider := fsg.String("provider", claudecode.ID, "proveedor de IA cuyos hooks se configuran")
 	gui := fsg.Bool("gui", false, "Windows: mostrar los cambios en un cuadro de diálogo y pedir confirmación (lo usa el instalador)")
+	onlyExisting := fsg.Bool("only-existing", false, "solo actualizar los hooks de Agent Huddle que ya estén registrados; nunca agregarlos (lo usa la actualización silenciosa)")
 	if err := fsg.Parse(args); err != nil {
 		return err
 	}
@@ -318,6 +348,17 @@ func installHooks(args []string, remove bool) error {
 			}
 			e = setup.HookExe(filepath.Dir(self)) // huddlew.exe next to us → no console window
 		}
+		if *onlyExisting {
+			// The user's earlier "No" (or a manual removal) must survive silent updates.
+			inst, _, _, err := install.Status(path)
+			if err != nil {
+				return err
+			}
+			if len(inst) == 0 {
+				fmt.Println("No hay hooks de Agent Huddle registrados en", path+": no se agregan (--only-existing).")
+				return nil
+			}
+		}
 		if *gui && !*dry {
 			return installHooksGUI(path, e)
 		}
@@ -348,7 +389,7 @@ func installHooks(args []string, remove bool) error {
 func installHooksGUI(path, exe string) error {
 	const title = "Agent Huddle: hooks de Claude Code"
 	fail := func(err error) error {
-		guiInfo(title, "No se pudieron registrar los hooks:\n\n"+err.Error()+"\n\nPodés intentarlo después con: huddle install-hooks")
+		hookInfo(title, "No se pudieron registrar los hooks:\n\n"+err.Error()+"\n\nPodés intentarlo después con: huddle install-hooks")
 		return err
 	}
 	preview, err := install.Install(path, exe, true)
@@ -374,9 +415,10 @@ func installHooksGUI(path, exe string) error {
 		}
 	}
 	b.WriteString("\nAntes de escribir se guarda una copia de seguridad del archivo.\n\n¿Registrar los hooks?")
-	if !guiConfirm(title, b.String()) {
-		guiInfo(title, "No se modificó la configuración de Claude Code.\n\nSin los hooks, Agent Huddle no recibe eventos. Podés registrarlos después reinstalando o con: huddle install-hooks")
-		return nil
+	if !hookConfirm(title, b.String()) {
+		hookInfo(title, "No se modificó la configuración de Claude Code.\n\nSin los hooks, Agent Huddle no recibe eventos. Las actualizaciones no los van a agregar. "+
+			"Podés registrarlos después reinstalando o con: huddle install-hooks")
+		return errHooksDeclined
 	}
 	if _, err := install.Install(path, exe, false); err != nil {
 		return fail(err)

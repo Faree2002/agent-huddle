@@ -7,7 +7,9 @@
 ; Instala para el usuario actual, sin permisos de administrador, en
 ; %LOCALAPPDATA%\Programs\AgentHuddle (la misma carpeta que "huddle setup", así que actualiza
 ; también una instalación hecha con el zip). Los hooks de Claude Code se muestran en un cuadro de
-; diálogo y solo se registran si el usuario dice que sí (huddlew.exe install-hooks --gui).
+; diálogo y solo se registran si el usuario dice que sí (huddlew.exe install-hooks --gui). Si dice
+; que no, se guarda HooksDeclined=1 y las instalaciones silenciosas (/S) y las actualizaciones
+; (/UPDATE, /KEEPHOOKS) solo refrescan los hooks que ya existan: nunca los agregan.
 ; El desinstalador quita los hooks, los accesos directos, el programa y el historial.
 
 Unicode true
@@ -84,6 +86,8 @@ Var WantDesktop
 Var WantLan
 Var AppArgs
 Var IsUpdate
+Var KeepHooks
+Var HooksDeclined
 
 Function .onInit
   StrCpy $WantDesktop ${BST_CHECKED}
@@ -98,14 +102,28 @@ Function .onInit
   ${If} $0 == "0"
     StrCpy $WantDesktop ${BST_UNCHECKED}
   ${EndIf}
-  ; Command line: Setup.exe /S [/LAN] [/NODESKTOP] [/UPDATE]
+  ; ...and whether the user said "No" to the hooks (written below after install-hooks --gui).
+  ClearErrors
+  ReadRegDWORD $HooksDeclined HKCU "${UNINSTKEY}" "HooksDeclined"
+  ${If} ${Errors}
+    StrCpy $HooksDeclined "0"
+  ${EndIf}
+  ; Command line: Setup.exe /S [/LAN] [/NODESKTOP] [/UPDATE] [/KEEPHOOKS]
   ; /UPDATE is what the app passes when it updates itself: reopen it when done.
+  ; /KEEPHOOKS (implied by /UPDATE): only refresh existing hooks, never add them.
   ${GetParameters} $1
   StrCpy $IsUpdate "0"
+  StrCpy $KeepHooks "0"
   ClearErrors
   ${GetOptions} $1 "/UPDATE" $2
   ${IfNot} ${Errors}
     StrCpy $IsUpdate "1"
+    StrCpy $KeepHooks "1"
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $1 "/KEEPHOOKS" $2
+  ${IfNot} ${Errors}
+    StrCpy $KeepHooks "1"
   ${EndIf}
   ClearErrors
   ${GetOptions} $1 "/LAN" $2
@@ -174,11 +192,24 @@ Section "Agent Huddle" SecMain
 
   DetailPrint "Hooks de Claude Code..."
   ${If} ${Silent}
-    ExecWait '"$INSTDIR\${APPEXE}" install-hooks' $0
+    ${If} $HooksDeclined == "1"
+    ${OrIf} $KeepHooks == "1"
+      ; The user said "No" before, or this is an update: never add hooks, only refresh ours.
+      ExecWait '"$INSTDIR\${APPEXE}" install-hooks --only-existing' $0
+    ${Else}
+      ExecWait '"$INSTDIR\${APPEXE}" install-hooks' $0
+    ${EndIf}
   ${Else}
     ExecWait '"$INSTDIR\${APPEXE}" install-hooks --gui' $0
+    ; 3 = the user answered "No" (cmd/huddle exitHooksDeclined); 0 = registered or already there.
+    ${If} $0 == 3
+      WriteRegDWORD HKCU "${UNINSTKEY}" "HooksDeclined" 1
+    ${ElseIf} $0 == 0
+      DeleteRegValue HKCU "${UNINSTKEY}" "HooksDeclined"
+    ${EndIf}
   ${EndIf}
   ${If} $0 != 0
+  ${AndIf} $0 != 3
     DetailPrint "No se pudieron registrar los hooks (código $0). Probá después con: huddle install-hooks"
   ${EndIf}
 

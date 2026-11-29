@@ -27,7 +27,7 @@ Descargá **`AgentHuddle-Setup-<versión>.exe`** desde [Releases](https://github
 3. Muestra en un cuadro de diálogo los cambios en `%USERPROFILE%\.claude\settings.json` y los hooks de otros programas que se conservan; recién con tu «Sí» los aplica, con copia de seguridad.
 4. Crea **Agent Huddle** en el menú Inicio (y en el Escritorio) y lo registra en *Configuración → Aplicaciones*, con desinstalador.
 
-Como el instalador no está firmado, Windows SmartScreen puede avisar: «Más información → Ejecutar de todas formas». Instalación desatendida: `AgentHuddle-Setup-<versión>.exe /S [/LAN] [/NODESKTOP]` (registra los hooks sin preguntar).
+Como el instalador no está firmado, Windows SmartScreen puede avisar: «Más información → Ejecutar de todas formas». Instalación desatendida: `AgentHuddle-Setup-<versión>.exe /S [/LAN] [/NODESKTOP] [/KEEPHOOKS]`. En una PC nueva registra los hooks sin preguntar; si alguna vez respondiste «No» a los hooks (queda `HooksDeclined=1` en `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\AgentHuddle`), o con `/KEEPHOOKS` o `/UPDATE`, solo actualiza los hooks que ya estén registrados y nunca los agrega. Las actualizaciones de la app siempre usan este modo.
 
 **La app:** el acceso directo abre Agent Huddle en **su propia ventana** (WebView2, incluido en Windows 10/11), sin navegador ni consola. Al cerrar la ventana sigue funcionando en la **bandeja del sistema** (junto al reloj) para no perder alertas; desde su menú podés volver a abrirla, ver la dirección y el código para el celular, buscar actualizaciones o **Salir**. Si abrís el acceso directo con Huddle ya abierto, trae la ventana al frente. En la PC no hay modo navegador: la interfaz es la app (el navegador solo lo usa el celular, con `--lan`).
 

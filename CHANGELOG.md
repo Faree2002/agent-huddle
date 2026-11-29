@@ -21,6 +21,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 - El actualizador ya no corta todo a los 2 minutos: cada consulta a GitHub tiene 30 s y la descarga del instalador, 15 min.
 
 ### Corregido
+- **Consentimiento de los hooks**: si respondés «No» a los hooks en el instalador, se guarda `HooksDeclined=1` en HKCU y ni las instalaciones silenciosas (`/S`) ni las actualizaciones (`/UPDATE`, `/KEEPHOOKS`) los vuelven a agregar: solo refrescan los que ya estén registrados (`install-hooks --only-existing`). Antes, `/S` los registraba sin preguntar. `install-hooks --gui` termina con código 3 cuando la respuesta es «No». Los cambios en el instalador NSIS no se pudieron compilar ni probar en esta etapa.
 - El tope del spool (50.000 eventos) ahora se respeta siempre; antes se revisaba al azar 1 de cada 50 veces.
 - Un evento del spool que falla siempre ya no frena a los demás: se saltea y, tras 3 intentos, pasa a `spool/bad/`. Una falla del almacenamiento (disco lleno, base bloqueada) no aparta nada: se reintenta después.
 

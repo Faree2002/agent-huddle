@@ -8,10 +8,11 @@ import (
 )
 
 // startInstaller runs the downloaded (and verified) Setup.exe silently, keeping the user's
-// choices. The installer closes this app and replaces the files; with reopen it opens the new
-// version afterwards (/UPDATE). Without reopen (installing on exit) the app stays closed.
+// choices: /KEEPHOOKS refreshes the hooks only if they are registered, never adds them. The
+// installer closes this app and replaces the files; with reopen it opens the new version
+// afterwards (/UPDATE). Without reopen (installing on exit) the app stays closed.
 func startInstaller(path string, reopen bool) error {
-	args := []string{"/S"}
+	args := []string{"/S", "/KEEPHOOKS"}
 	if reopen {
 		args = append(args, "/UPDATE")
 	}
