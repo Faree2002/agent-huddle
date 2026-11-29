@@ -40,7 +40,7 @@ jobs:
             echo "::error::Falta el secreto MINISIGN_SECRET_KEY: no se publica una release sin firmar." >&2
             exit 1
           fi
-          if ! grep -Eq '^RW[A-Za-z0-9+/]{54}$' internal/update/minisign.pub; then
+          if ! tr -d '\r' < internal/update/minisign.pub | grep -Eq '^RW[A-Za-z0-9+/]{54}$'; then
             echo "::error::internal/update/minisign.pub no tiene una clave pública minisign: los programas no podrían verificar la release." >&2
             exit 1
           fi

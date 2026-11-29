@@ -89,7 +89,7 @@ El actualizador solo instala una versión si `SHA256SUMS.txt.minisig` es una fir
    minisign -G -p minisign.pub -s minisign.key        # pide una contraseña
    # o, sin contraseña (el secreto de GitHub es la única protección): minisign -G -W -p minisign.pub -s minisign.key
    ```
-2. Copiar `minisign.pub` a `internal/update/minisign.pub` y hacer commit. Es pública: no es un secreto.
+2. Copiar `minisign.pub` a `internal/update/minisign.pub` y hacer commit (con finales de línea LF). Es pública: no es un secreto.
 3. Cargar la clave secreta como secreto del repositorio (mejor en un *environment* con aprobación manual):
    ```sh
    gh secret set MINISIGN_SECRET_KEY < minisign.key
