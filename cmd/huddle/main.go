@@ -59,6 +59,10 @@ Opciones de install/uninstall:
 
 Uso interno (lo invoca Claude Code, no lo ejecutes a mano):
   huddle hook
+
+Uso interno del actualizador:
+  huddle --healthcheck                    Abre y migra la base, responde /api/health en un puerto libre
+                                          y termina con 0 si la versión instalada funciona
 `
 
 func main() {
@@ -103,6 +107,8 @@ func main() {
 		exitIf(status())
 	case "update":
 		exitIf(runUpdate(args))
+	case "--healthcheck", "healthcheck":
+		exitIf(runHealthcheck())
 	case "version", "--version", "-v":
 		fmt.Println("agent-huddle", version)
 	case "help", "--help", "-h":
@@ -222,9 +228,7 @@ func startServer(port int, lan bool) (*running, error) {
 		return nil, fmt.Errorf("no se pudo escuchar en %s (¿Agent Huddle ya está abierto?): %w", bind, err)
 	}
 	lg := newLogger(cfg)
-	st, err := store.Open(cfg.DBPath(), projects.NewResolver(),
-		store.WithLegacyEventTypes(providers.LegacyEventTypes()),
-		store.WithRecovery(cfg.BackupDir(), lg.Printf))
+	st, err := openStore(cfg, lg)
 	if err != nil {
 		lg.Printf("base de datos: %v", err)
 		ln.Close()
@@ -237,6 +241,14 @@ func startServer(port int, lan bool) (*running, error) {
 		fmt.Fprintf(os.Stderr, "\nATENCIÓN: la base de datos estaba dañada. Se guardó en %s y se empezó una nueva.\n\n", st.Recovered)
 	}
 	return &running{srv: srv, ln: ln, st: st, url: "http://" + addr, lan: lanAuth, cfg: cfg}, nil
+}
+
+// openStore opens and migrates the database the way the app does (backup before migrating,
+// quarantine of a corrupt file). The healthcheck uses it too, so it proves what the app will do.
+func openStore(cfg *config.Config, lg *log.Logger) (*store.Store, error) {
+	return store.Open(cfg.DBPath(), projects.NewResolver(),
+		store.WithLegacyEventTypes(providers.LegacyEventTypes()),
+		store.WithRecovery(cfg.BackupDir(), lg.Printf))
 }
 
 // newLogger writes to stderr and to logs\huddle.log: huddlew.exe has no console, so the file is
