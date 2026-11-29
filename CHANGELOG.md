@@ -2,6 +2,22 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones según [SemVer](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
+### Agregado
+- **Registro en archivo**: `logs\huddle.log` en la carpeta de datos, con rotación (5 × 1 MB). La app de Windows no tiene consola y antes no dejaba ningún rastro. Solo mensajes del sistema, nunca prompts ni contenido.
+- **Copia de la base antes de migrar**: antes de actualizar el esquema, `huddle.db` se copia a `backups\` (se guardan las 3 últimas). Si la copia falla, no se migra.
+- **Base dañada**: al abrir se corre `PRAGMA quick_check`. Si SQLite la reporta dañada, se aparta como `huddle.corrupt-<fecha>.db` (no se borra), se crea una nueva y la app avisa.
+
+### Cambiado
+- `huddle status` abre la base en solo lectura: ya no la migra ni la modifica.
+- El servidor atiende la interfaz y los hooks enseguida; el spool pendiente se carga en segundo plano.
+- Sin argumentos y sin una consola interactiva (por ejemplo, un hook que perdió sus argumentos), `huddle` termina en silencio con código 0 en vez de abrir el instalador o mostrar la ayuda.
+
+### Corregido
+- El tope del spool (50.000 eventos) ahora se respeta siempre; antes se revisaba al azar 1 de cada 50 veces.
+- Un evento del spool que falla siempre ya no frena a los demás: se saltea y, tras 3 intentos, pasa a `spool/bad/`. Una falla del almacenamiento (disco lleno, base bloqueada) no aparta nada: se reintenta después.
+
 ## [0.5.0] — 2026-11-29
 
 ### Agregado
