@@ -93,6 +93,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/ui", s.handleUISet)
 	mux.HandleFunc("GET /api/providers", s.handleProviders)
 	mux.HandleFunc("GET /api/diagnostics", s.handleDiagnostics)
+	mux.HandleFunc("POST /api/backup", s.handleBackup)
 	mux.HandleFunc("GET /login", s.handleLoginPage)
 	mux.HandleFunc("POST /api/login", s.handleLogin)
 	if s.Static != nil {
@@ -151,7 +152,9 @@ func (s *Server) hostAllowed(host string) bool {
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, map[string]any{"ok": true, "app": "agent-huddle", "version": s.Version,
 		// The UI shows "Ir a la sesión" only where it can work: on this PC (not a phone) on Windows.
-		"can_focus": proc.FocusSupported && isLoopback(r)})
+		"can_focus": proc.FocusSupported && isLoopback(r),
+		// local: this PC, not a phone; PC-only actions such as the backup button depend on it.
+		"local": isLoopback(r)})
 }
 
 func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
@@ -353,6 +356,24 @@ func (s *Server) handleFocus(w http.ResponseWriter, r *http.Request) {
 	default:
 		res(http.StatusConflict, "no_window")
 	}
+}
+
+// handleBackup copies the database to backups\ (the "Copia de seguridad" button). Only from this
+// PC: a phone on the LAN must not write files on it. Restoring needs the app closed, so it is a
+// command (huddle restore), not a button.
+func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
+	if !isLoopback(r) || !s.sameOrigin(r) || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		http.Error(w, "origen no permitido", http.StatusForbidden)
+		return
+	}
+	p, err := s.Store.BackupTo(s.Cfg.BackupDir())
+	if err != nil {
+		s.Log.Printf("copia de seguridad: %v", err)
+		http.Error(w, "no se pudo hacer la copia de seguridad", http.StatusInternalServerError)
+		return
+	}
+	s.Log.Printf("copia de seguridad de la base en %s", p)
+	writeJSON(w, r, map[string]string{"path": p, "name": filepath.Base(p)})
 }
 
 func (s *Server) handleUIGet(w http.ResponseWriter, r *http.Request) {

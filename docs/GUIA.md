@@ -115,6 +115,16 @@ Termina con código 1 si encuentra problemas. Con `--fix` vuelve a registrar los
 
 **`huddle diagnostics --export [--out ARCHIVO.zip]`** arma un zip para pedir ayuda, por defecto en la carpeta `diagnostics` de los datos. Contiene la versión, el sistema, el resultado de `huddle doctor`, los logs y `config.json`. **No** incluye el token, los códigos del modo `--lan`, la base, el spool ni las copias de seguridad, así que no lleva eventos ni prompts. Las rutas fuera de la carpeta de datos se reemplazan por `<ruta>` (las de Claude Code y del programa, por `<claude>` y `<programa>`). Agent Huddle no lo envía a ningún lado: lo revisás y lo compartís vos.
 
+**Copia de seguridad:** `huddle backup [--dir CARPETA]` guarda una copia consistente de la base en `backups\huddle-backup-<fecha>.db`. Funciona con la app abierta. También está el botón **Hacer una copia ahora** en la ayuda («?») de la app, solo en la PC. Estas copias no se borran solas.
+
+**Restaurar:** `huddle restore [--yes] ARCHIVO` vuelve a una copia. Antes de tocar nada:
+
+1. Se niega si Agent Huddle está abierto (o si otro programa usa su puerto): cerralo con «Salir» en la bandeja.
+2. Valida la copia: tiene que pasar `quick_check` y ser de esta versión o de una anterior. Una copia de una versión más nueva se rechaza.
+3. Pide confirmación (salvo `--yes`) y guarda la base actual en `backups\huddle-before-restore-<fecha>.db`. Si la base actual está dañada y no se puede copiar, se mueve ahí tal cual. Nunca se borra sin copia.
+
+Si la copia es de un esquema anterior, se actualiza (con su copia previa) al abrir Agent Huddle.
+
 ### Verlo desde el celular (opcional, misma red Wi-Fi)
 
 En Windows, elegí «Permitir verlo desde el celular» en el instalador: la dirección y el código aparecen en el menú del ícono de la bandeja («Acceso desde el celular…»). Desde una consola, o en Linux y macOS:
@@ -158,7 +168,8 @@ Carpeta de datos: `%LOCALAPPDATA%\AgentHuddle` en Windows, o `~/.local/share/age
 | `lan-code`, `lan-secret` | Código de acceso y clave de sesión del modo `--lan`. |
 | `spool/` | Eventos pendientes mientras Huddle estaba cerrado (como máximo 50.000). Los que no se pueden cargar tras 3 intentos pasan a `spool/bad/`. |
 | `logs/` | Registro de la app (`huddle.log`, hasta 5 archivos de 1 MB). Solo mensajes del sistema: nunca prompts, comandos ni contenido. Es lo primero que conviene mirar si algo falla. |
-| `backups/` | Copia de `huddle.db` hecha antes de cada actualización del esquema de la base (se guardan las 3 últimas). |
+| `backups/` | Copias de `huddle.db`: las hechas antes de cada actualización del esquema (`huddle-schema*`, se guardan las 3 últimas), las de `huddle backup` o del botón (`huddle-backup-*`) y la base reemplazada por `huddle restore` (`huddle-before-restore-*`). Estas dos últimas no se borran solas. |
+| `diagnostics/` | Zips de `huddle diagnostics --export`. |
 | `huddle.corrupt-<fecha>.db` | Solo si la base estaba dañada: Huddle la aparta (no la borra), empieza una nueva y te avisa. |
 | `updates/` | Instalador descargado por la actualización automática (se borra después de usarlo). |
 | `webview2/` | Perfil de la ventana de la app (WebView2). |

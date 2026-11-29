@@ -145,24 +145,38 @@ func quarantine(path string) (string, error) {
 // backupBeforeMigrate copies the database (schema v) with VACUUM INTO, a consistent snapshot
 // that includes the WAL, then keeps only the newest copies.
 func backupBeforeMigrate(db *sql.DB, dir string, v int, logf func(string, ...any)) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	stamp := time.Now().Format("20060102-150405")
-	dst := filepath.Join(dir, fmt.Sprintf("huddle-schema%d-%s.db", v, stamp))
-	for i := 1; ; i++ {
-		if _, err := os.Stat(dst); errors.Is(err, os.ErrNotExist) {
-			break
-		}
-		dst = filepath.Join(dir, fmt.Sprintf("huddle-schema%d-%s-%d.db", v, stamp, i))
-	}
-	if _, err := db.Exec(`VACUUM INTO ?`, dst); err != nil {
-		_ = os.Remove(dst)
+	dst, err := vacuumInto(db, dir, fmt.Sprintf("huddle-schema%d", v))
+	if err != nil {
 		return err
 	}
 	logf("base de datos respaldada en %s antes de actualizar el esquema %d → %d", dst, v, SchemaVersion)
 	pruneBackups(dir, keepBackups)
 	return nil
+}
+
+// backupName returns dir/<prefix>-<time>.db, with a counter when that name is taken.
+func backupName(dir, prefix string) string {
+	stamp := time.Now().Format("20060102-150405")
+	dst := filepath.Join(dir, fmt.Sprintf("%s-%s.db", prefix, stamp))
+	for i := 1; ; i++ {
+		if _, err := os.Stat(dst); errors.Is(err, os.ErrNotExist) {
+			return dst
+		}
+		dst = filepath.Join(dir, fmt.Sprintf("%s-%s-%d.db", prefix, stamp, i))
+	}
+}
+
+// vacuumInto writes a consistent copy of db (WAL included) to dir/<prefix>-<time>.db.
+func vacuumInto(db *sql.DB, dir, prefix string) (string, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	dst := backupName(dir, prefix)
+	if _, err := db.Exec(`VACUUM INTO ?`, dst); err != nil {
+		_ = os.Remove(dst)
+		return "", err
+	}
+	return dst, nil
 }
 
 // pruneBackups removes all but the newest keep pre-migration copies (names sort by time).

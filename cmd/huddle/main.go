@@ -52,6 +52,10 @@ Uso:
   huddle diagnostics --export [--out ARCHIVO.zip]
                                           Arma un zip para pedir ayuda: versión, sistema, doctor, logs
                                           y config.json, sin token, eventos ni prompts. No lo envía
+  huddle backup [--dir CARPETA]           Copia de seguridad de la base (en backups; funciona con la app
+                                          abierta). También desde la ayuda («?») de la app
+  huddle restore [--yes] ARCHIVO          Vuelve a una copia: la valida, respalda la base actual antes
+                                          y la reemplaza. Pide cerrar Agent Huddle antes
   huddle update [--check]                 Busca una versión nueva y la instala (Windows); la app lo
                                           hace sola cada 6 h salvo "auto_update": false en config.json
   huddle version
@@ -108,6 +112,10 @@ func main() {
 		exitIf(runDoctor(args))
 	case "diagnostics":
 		exitIf(runDiagnostics(args))
+	case "backup":
+		exitIf(runBackup(args))
+	case "restore":
+		exitIf(runRestore(args))
 	case "update":
 		exitIf(runUpdate(args))
 	case "version", "--version", "-v":
