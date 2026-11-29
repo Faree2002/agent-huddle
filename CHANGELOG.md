@@ -9,6 +9,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 - **Copia de la base antes de migrar**: antes de actualizar el esquema, `huddle.db` se copia a `backups\` (se guardan las 3 últimas). Si la copia falla, no se migra.
 - **Base dañada**: al abrir se corre `PRAGMA quick_check`. Si SQLite la reporta dañada, se aparta como `huddle.corrupt-<fecha>.db` (no se borra), se crea una nueva y la app avisa.
 - **Actualizaciones firmadas**: el actualizador verifica `SHA256SUMS.txt.minisig` (minisign, Ed25519) con la clave pública embebida en el programa **antes** de leer el hash o descargar el instalador. Sin firma, con firma inválida o firmada con otra clave, no instala. Si la compilación no trae clave pública, no instala ninguna actualización. También rechaza una release cuyo instalador no lleva la versión del tag.
+- **Releases firmadas**: el workflow firma `SHA256SUMS.txt` con el secreto `MINISIGN_SECRET_KEY` (y `MINISIGN_PASSWORD` si hace falta), verifica la firma con la clave pública del repositorio y publica `SHA256SUMS.txt.minisig`. Falla cerrado: sin el secreto o sin clave pública en `internal/update/minisign.pub`, la release no se publica. Cómo generar la clave: `docs/GUIA.md`, «Firma de las releases».
 - **`logs\update.log`**: búsqueda, descarga, verificación, rechazo (con el motivo) e instalación, con la misma rotación que `huddle.log`.
 
 ### Cambiado

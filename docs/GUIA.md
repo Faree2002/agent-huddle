@@ -73,6 +73,27 @@ cd agent-huddle
 
 En Linux o macOS: `go build -trimpath -ldflags "-s -w" -o huddle ./cmd/huddle` y después `./huddle setup` (instala en `~/.local/share/agent-huddle/bin`, sin accesos directos). El paquete de Windows (zip y `AgentHuddle-Setup-<versión>.exe`, este último con [NSIS](https://nsis.sourceforge.io/): `apt install nsis`) se arma desde cualquier sistema con `scripts/build-release.sh <versión>`; al subir un tag `vX.Y.Z`, GitHub Actions lo publica en Releases.
 
+#### Firma de las releases (mantenedor)
+
+El actualizador solo instala una versión si `SHA256SUMS.txt.minisig` es una firma válida de `SHA256SUMS.txt` hecha con la clave cuya parte pública está embebida en el programa. Si `internal/update/minisign.pub` está vacío, el programa compilado rechaza **todas** las actualizaciones, y el workflow `release.yml` falla antes de compilar. La clave la genera el autor una sola vez, fuera del repositorio:
+
+1. Instalar [minisign](https://jedisct1.github.io/minisign/) y generar el par:
+   ```sh
+   minisign -G -p minisign.pub -s minisign.key        # pide una contraseña
+   # o, sin contraseña (el secreto de GitHub es la única protección): minisign -G -W -p minisign.pub -s minisign.key
+   ```
+2. Copiar `minisign.pub` a `internal/update/minisign.pub` y hacer commit. Es pública: no es un secreto.
+3. Cargar la clave secreta como secreto del repositorio (mejor en un *environment* con aprobación manual):
+   ```sh
+   gh secret set MINISIGN_SECRET_KEY < minisign.key
+   gh secret set MINISIGN_PASSWORD            # solo si la clave tiene contraseña
+   ```
+4. Guardar `minisign.key` (y la contraseña) fuera de la PC, por ejemplo en un gestor de contraseñas. **Nunca** se sube al repositorio. Si se pierde, hay que generar otra y publicar una versión con la clave nueva: los programas con la clave vieja no podrán actualizarse solos a ella y habrá que instalar ese Setup.exe a mano.
+
+El workflow firma `SHA256SUMS.txt`, verifica la firma con `internal/update/minisign.pub` (si el secreto no corresponde a esa clave, falla) y publica `SHA256SUMS.txt.minisig` junto a los demás archivos. Para verificar una release a mano: `minisign -Vm SHA256SUMS.txt -p internal/update/minisign.pub` y después `sha256sum -c SHA256SUMS.txt --ignore-missing`.
+
+Sin probar todavía: el paso de firma del workflow no se ejecutó en GitHub (no hay clave cargada). La compatibilidad del verificador con firmas reales de `minisign` se prueba recién con la primera release firmada; los tests usan claves descartables con el mismo formato.
+
 ### Instalación manual de los hooks
 
 `setup` usa estos mismos comandos, que siguen disponibles:

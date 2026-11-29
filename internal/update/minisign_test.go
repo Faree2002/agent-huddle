@@ -119,6 +119,15 @@ func TestParsePublicKey(t *testing.T) {
 	}
 }
 
+// The committed minisign.pub is either still empty (every update rejected) or a valid key: a
+// malformed file would ship a binary that can never update, so it fails here first.
+func TestEmbeddedPublicKeyFileIsEmptyOrValid(t *testing.T) {
+	_, err := EmbeddedPublicKey()
+	if err != nil && !errors.Is(err, ErrNoPublicKey) {
+		t.Fatalf("internal/update/minisign.pub: %v", err)
+	}
+}
+
 // BLAKE2b-512("abc") from RFC 7693, appendix A: the prehash minisign uses.
 func TestBlake2bVector(t *testing.T) {
 	h := blake2b.Sum512([]byte("abc"))
