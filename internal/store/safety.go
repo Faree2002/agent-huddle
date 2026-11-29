@@ -62,7 +62,9 @@ func checkOrQuarantine(path string, logf func(string, ...any)) (string, error) {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)")
+	// Read-only: a read-write connection that hits SQLITE_NOTADB deletes the -wal and -shm when
+	// it closes, losing the last transactions before they can be quarantined.
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(5000)")
 	if err != nil {
 		return "", err
 	}
@@ -118,13 +120,24 @@ func quarantine(path string) (string, error) {
 		}
 		dst = fmt.Sprintf("%s.corrupt-%s-%d.db", base, time.Now().Format("20060102-150405"), i)
 	}
-	if err := os.Rename(path, dst); err != nil {
-		return "", err
-	}
-	for _, suf := range []string{"-wal", "-shm"} {
-		if _, err := os.Stat(path + suf); err == nil {
-			_ = os.Rename(path+suf, dst+suf)
+	// All or nothing: a -wal left behind would be replayed into the new database.
+	moved := []string{}
+	undo := func() {
+		for i := len(moved) - 1; i >= 0; i-- {
+			_ = os.Rename(dst+moved[i], path+moved[i])
 		}
+	}
+	for _, suf := range []string{"", "-wal", "-shm"} {
+		if suf != "" {
+			if _, err := os.Stat(path + suf); errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+		}
+		if err := os.Rename(path+suf, dst+suf); err != nil {
+			undo()
+			return "", err
+		}
+		moved = append(moved, suf)
 	}
 	return dst, nil
 }
