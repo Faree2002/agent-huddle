@@ -26,7 +26,11 @@ func TestDiagnosticsZipIsClean(t *testing.T) {
 	if err := os.MkdirAll(cfg.LogDir(), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	logText := "2026/11/29 10:00:00 Agent Huddle escuchando (datos: " + cfg.DataDir + ")\n" +
+	// Paths below Claude Code's folder or the program's folder may name projects too.
+	devDir := filepath.Join(sb.home, "dev")
+	logText := "2026/11/29 09:59:58 transcript " + filepath.Join(sb.claude, "projects", "C--x-cliente", "t.jsonl") + "\n" +
+		"2026/11/29 09:59:59 abierto " + filepath.Join(devDir, "cliente", "main.go") + " con " + filepath.Join(devDir, "huddlew.exe") + "\n" +
+		"2026/11/29 10:00:00 Agent Huddle escuchando (datos: " + cfg.DataDir + ")\n" +
 		"2026/11/29 10:00:01 spool: no se pudo leer " + foreign + "\n" +
 		"2026/11/29 10:00:02 otra ruta: D:\\trabajo\\repo\\x.txt y token " + token + "\n"
 	write := func(p, s string) {
@@ -47,7 +51,9 @@ func TestDiagnosticsZipIsClean(t *testing.T) {
 	write(filepath.Join(cfg.BackupDir(), "huddle-backup-x.db"), prompt)
 
 	out := filepath.Join(sb.root, "out", "diag.zip")
-	got, err := exportDiagnostics(out, sb.env(nil))
+	env := sb.env(nil)
+	env.hookExe = filepath.Join(devDir, "huddlew.exe") // not installed: the program's own folder
+	got, err := exportDiagnostics(out, env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,6 +98,9 @@ func TestDiagnosticsZipIsClean(t *testing.T) {
 	}
 	if !strings.Contains(files["info.txt"], version) {
 		t.Errorf("info.txt must say the version:\n%s", files["info.txt"])
+	}
+	if !strings.Contains(files["logs/huddle.log"], `<programa>`+string(filepath.Separator)+`huddlew.exe`) {
+		t.Errorf("a file directly in the program folder keeps its name:\n%s", files["logs/huddle.log"])
 	}
 	if !strings.Contains(files["logs/huddle.log"], `%LOCALAPPDATA%\AgentHuddle`) {
 		t.Errorf("paths inside the data dir stay readable:\n%s", files["logs/huddle.log"])

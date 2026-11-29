@@ -138,53 +138,74 @@ var winPath = regexp.MustCompile(`(?i)(\b[a-z]:[\\/]|\\\\[^\s\\/]+[\\/])` + path
 
 // newSanitizer returns a function that removes the token and every path outside the data dir.
 func newSanitizer(cfg *config.Config, env doctorEnv) func(string) string {
-	// whole: the label replaces the entire path, because the rest could name the user's projects.
+	// keepAll: the rest of the path stays (inside the data dir, allowed). keepName: only a file
+	// directly inside the folder keeps its name (settings.json, huddlew.exe); anything deeper
+	// could name the user's projects. whole: the entire path becomes <ruta>.
+	type mode int
+	const (
+		keepAll mode = iota
+		keepName
+		whole
+	)
 	type pair struct {
 		from, to string
-		whole    bool
+		mode     mode
 	}
 	var pairs []pair
-	add := func(from, to string, whole bool) {
+	add := func(from, to string, m mode) {
 		if from == "" || from == "." || from == string(filepath.Separator) {
 			return
 		}
-		pairs = append(pairs, pair{from, to, whole}, pair{filepath.ToSlash(from), filepath.ToSlash(to), whole})
+		pairs = append(pairs, pair{from, to, m}, pair{filepath.ToSlash(from), filepath.ToSlash(to), m})
 	}
 	if tok, err := cfg.Token(false); err == nil {
-		pairs = append(pairs, pair{tok, "<token>", false})
+		pairs = append(pairs, pair{tok, "<token>", keepAll})
 	}
-	// Agent Huddle's and Claude Code's own folders keep their file names (settings.json,
-	// huddlew.exe, logs…); any other path is replaced entirely.
-	add(cfg.DataDir, dataDirLabel, false)
+	add(cfg.DataDir, dataDirLabel, keepAll)
 	if d, err := config.ClaudeDir(); err == nil {
-		add(d, "<claude>", false)
+		add(d, "<claude>", keepName)
 	}
 	if d, err := setup.DefaultDir(); err == nil {
-		add(d, "<programa>", false)
+		add(d, "<programa>", keepName)
 	}
 	if env.hookExe != "" {
-		add(filepath.Dir(env.hookExe), "<programa>", false)
+		add(filepath.Dir(env.hookExe), "<programa>", keepName)
 	}
 	if self, err := selfPath(); err == nil {
-		add(filepath.Dir(self), "<programa>", false)
+		add(filepath.Dir(self), "<programa>", keepName)
 	}
 	if h, err := os.UserHomeDir(); err == nil {
-		add(h, "<ruta>", true)
+		add(h, "<ruta>", whole)
 	}
-	add(os.TempDir(), "<ruta>", true)
+	add(os.TempDir(), "<ruta>", whole)
 	// Longest first, so a path is replaced by its most specific label.
 	sort.SliceStable(pairs, func(i, j int) bool { return len(pairs[i].from) > len(pairs[j].from) })
 	res := make([]*regexp.Regexp, len(pairs))
 	for i, p := range pairs {
 		expr := `(?i)` + regexp.QuoteMeta(p.from)
-		if p.whole {
-			expr += pathTail
+		if p.mode != keepAll {
+			expr += `(` + pathTail + `)`
 		}
 		res[i] = regexp.MustCompile(expr)
 	}
 	return func(s string) string {
 		for i, p := range pairs {
-			s = res[i].ReplaceAllLiteralString(s, p.to)
+			switch p.mode {
+			case keepAll:
+				s = res[i].ReplaceAllLiteralString(s, p.to)
+			case whole:
+				s = res[i].ReplaceAllLiteralString(s, "<ruta>")
+			case keepName:
+				re, label := res[i], p.to
+				s = re.ReplaceAllStringFunc(s, func(m string) string {
+					tail := re.FindStringSubmatch(m)[1]
+					name := strings.TrimLeft(tail, `\/`)
+					if strings.ContainsAny(name, `\/`) {
+						return "<ruta>"
+					}
+					return label + tail
+				})
+			}
 		}
 		return winPath.ReplaceAllString(s, "<ruta>")
 	}
