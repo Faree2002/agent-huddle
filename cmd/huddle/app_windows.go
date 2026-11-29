@@ -35,6 +35,7 @@ var (
 	procSetForeground   = user32.NewProc("SetForegroundWindow")
 	procIsIconic        = user32.NewProc("IsIconic")
 	procGetSystemMetric = user32.NewProc("GetSystemMetrics")
+	procGetDpiForSystem = user32.NewProc("GetDpiForSystem") // Windows 10 1607+
 )
 
 // runApp is what the "Agent Huddle" shortcut starts (as huddlew.exe, so no console): the server
@@ -270,8 +271,15 @@ const webview2Missing = "No se pudo abrir la ventana de Agent Huddle porque falt
 	"Instalalo desde Windows Update o desde la página de Microsoft «WebView2 Runtime» y volvé a abrir " +
 	"Agent Huddle. Mientras tanto sigue funcionando en la bandeja y guardando los eventos."
 
-// scaled keeps the window inside small screens: at most 90% of the screen dimension.
+// scaled converts a size in 96-DPI pixels to physical pixels (the manifest makes the process
+// DPI-aware, so a 1280 px window would otherwise shrink at 150 %) and keeps the window inside small
+// screens: at most 90% of the screen dimension.
 func scaled(want uint, metric uintptr) uint {
+	if procGetDpiForSystem.Find() == nil {
+		if dpi, _, _ := procGetDpiForSystem.Call(); dpi > 96 {
+			want = want * uint(dpi) / 96
+		}
+	}
 	if n, _, _ := procGetSystemMetric.Call(metric); n > 0 && uint(n)*9/10 < want {
 		return uint(n) * 9 / 10
 	}

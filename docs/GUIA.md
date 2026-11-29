@@ -162,4 +162,4 @@ Arquitectura: [docs/ARQUITECTURA.md](ARQUITECTURA.md) · Decisiones: [docs/ADR.m
 
 ## Ícono
 
-El ícono (agentes de distintos colores reunidos en ronda) está en [`assets/branding/`](../assets/branding/) en SVG, PNG e ICO. En Windows va embebido en `huddle.exe` y `huddlew.exe` junto con los datos de versión; para regenerarlo: `scripts/gen-winres.sh`.
+El ícono (agentes de distintos colores reunidos en ronda) está en [`assets/branding/`](../assets/branding/) en SVG, PNG e ICO. En Windows va embebido en `huddle.exe` y `huddlew.exe` junto con los datos de versión y el manifiesto de la app (`cmd/huddle/winres/huddle.manifest`: escalado DPI `PerMonitorV2` y controles comunes v6); para regenerarlo: `scripts/gen-winres.sh` (necesita `windres` de MinGW, por ejemplo `apt install binutils-mingw-w64-x86-64`). Después de cambiar el `.rc`, el manifiesto o el ícono hay que regenerar y subir `cmd/huddle/rsrc_windows_amd64.syso`; si no, el ejecutable sigue con los recursos anteriores.

@@ -1,8 +1,12 @@
-// Windows resources for huddle.exe / huddlew.exe: application icon and version information.
-// Regenerate the .syso with scripts/gen-winres.sh after changing this file or the icon.
+// Windows resources for huddle.exe / huddlew.exe: application icon, manifest and version information.
+// Regenerate the .syso with scripts/gen-winres.sh after changing this file, the manifest or the icon.
 // Numeric values instead of <winver.h>, so no MinGW headers are needed.
 
 1 ICON "agent-huddle.ico"
+
+// Application manifest: 1 = CREATEPROCESS_MANIFEST_RESOURCE_ID, 24 = RT_MANIFEST.
+// Path relative to the repository root, where scripts/gen-winres.sh runs windres.
+1 24 "cmd/huddle/winres/huddle.manifest"
 
 1 VERSIONINFO
 FILEVERSION     0,5,0,0
