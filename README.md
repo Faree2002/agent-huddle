@@ -76,6 +76,8 @@ Como el instalador no está firmado, Windows SmartScreen puede avisar: «Más in
 
 **La app:** el acceso directo abre Agent Huddle en **su propia ventana** (WebView2, incluido en Windows 10/11), sin navegador ni consola. Al cerrar la ventana sigue funcionando en la **bandeja del sistema** (junto al reloj) para no perder alertas; desde su menú podés volver a abrirla, ver la dirección y el código para el celular, o **Salir**. Si abrís el acceso directo con Huddle ya abierto, trae la ventana al frente. En la PC no hay modo navegador: la interfaz es la app (el navegador solo lo usa el celular, con `--lan`).
 
+**Actualizaciones automáticas:** la app busca versiones nuevas en Releases al abrirse y cada 6 horas. Si hay una, descarga el Setup.exe, verifica su SHA-256 con `SHA256SUMS.txt` y lo instala en silencio encima de la versión actual: conserva hooks, historial y opciones, y vuelve a abrir la app en unos segundos. No hace falta desinstalar nunca. Desde una versión final solo pasa a versiones finales; desde una prerelease (`-rc`) también toma prereleases nuevas. También podés forzarlo desde la bandeja («Buscar actualizaciones») o con `huddle.exe update`. Para apagarlo: `"auto_update": false` en `%LOCALAPPDATA%\AgentHuddle\config.json`. Requiere que el repositorio sea público.
+
 **Desinstalar:** *Configuración → Aplicaciones → Agent Huddle → Desinstalar*. Quita los hooks de Huddle (los de otros programas no se tocan), los accesos directos, el programa **y el historial** (`%LOCALAPPDATA%\AgentHuddle`).
 
 ### Windows: zip con instalador de consola

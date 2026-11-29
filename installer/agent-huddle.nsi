@@ -83,6 +83,7 @@ Var LanCheck
 Var WantDesktop
 Var WantLan
 Var AppArgs
+Var IsUpdate
 
 Function .onInit
   StrCpy $WantDesktop ${BST_CHECKED}
@@ -92,8 +93,20 @@ Function .onInit
   ${If} $0 == "1"
     StrCpy $WantLan ${BST_CHECKED}
   ${EndIf}
-  ; Command line: Setup.exe /S [/LAN] [/NODESKTOP]
+  ; ...and the desktop-shortcut choice (an update must not bring back a removed shortcut).
+  ReadRegStr $0 HKCU "${UNINSTKEY}" "DesktopShortcut"
+  ${If} $0 == "0"
+    StrCpy $WantDesktop ${BST_UNCHECKED}
+  ${EndIf}
+  ; Command line: Setup.exe /S [/LAN] [/NODESKTOP] [/UPDATE]
+  ; /UPDATE is what the app passes when it updates itself: reopen it when done.
   ${GetParameters} $1
+  StrCpy $IsUpdate "0"
+  ClearErrors
+  ${GetOptions} $1 "/UPDATE" $2
+  ${IfNot} ${Errors}
+    StrCpy $IsUpdate "1"
+  ${EndIf}
   ClearErrors
   ${GetOptions} $1 "/LAN" $2
   ${IfNot} ${Errors}
@@ -196,9 +209,19 @@ Section "Agent Huddle" SecMain
   ${Else}
     WriteRegStr HKCU "${UNINSTKEY}" "LanAccess" "0"
   ${EndIf}
+  ${If} $WantDesktop == ${BST_CHECKED}
+    WriteRegStr HKCU "${UNINSTKEY}" "DesktopShortcut" "1"
+  ${Else}
+    WriteRegStr HKCU "${UNINSTKEY}" "DesktopShortcut" "0"
+  ${EndIf}
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   IntFmt $0 "0x%08X" $0
   WriteRegDWORD HKCU "${UNINSTKEY}" "EstimatedSize" "$0"
+
+  ; Automatic update: the app closed itself to be replaced; open the new version.
+  ${If} $IsUpdate == "1"
+    Exec '"$INSTDIR\${APPEXE}" $AppArgs'
+  ${EndIf}
 SectionEnd
 
 Function LaunchApp

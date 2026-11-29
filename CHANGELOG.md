@@ -9,6 +9,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 - **App de escritorio en Windows** (`huddlew.exe app`): ventana propia con WebView2 y el ícono de Huddle, sin navegador ni consola; sigue en la bandeja del sistema al cerrar la ventana (abrir, código para el celular, salir); una sola instancia, que trae la ventana al frente. Sin WebView2 Runtime avisa cómo instalarlo.
 - **Interfaz nueva, más fácil de leer**: una frase arriba («Todo en orden» / «2 sesiones te necesitan»), la lista «Te necesitan» con cada caso explicado en palabras, una tarjeta por sesión con lo que está haciendo ahora («Ejecutando un comando: npm test») y sus ayudantes, el detalle por sesión y el panel opcional «Qué pasó recién». Ayuda integrada (botón «?»).
 - **Ir a la sesión** (Windows): desde una alerta o una tarjeta trae al frente la ventana donde corre esa sesión de Claude (su consola o Windows Terminal, o la primera ventana de sus procesos padre, como VS Code). Endpoint `POST /api/sessions/focus`, solo desde la propia PC.
+- **Actualizaciones automáticas** (Windows): la app revisa GitHub Releases al abrirse y cada 6 h, descarga el Setup.exe, lo verifica con `SHA256SUMS.txt` y lo instala en silencio (`/S /UPDATE`), conservando opciones y volviendo a abrirse. «Buscar actualizaciones» en la bandeja, `huddle update [--check]` y `"auto_update": false` para apagarlo. Las prereleases solo se ofrecen a quien ya está en una prerelease.
+- El instalador recuerda si quitaste el acceso directo del Escritorio y no lo vuelve a crear al actualizar.
 - `install-hooks --gui`: muestra los cambios y pide confirmación en un cuadro de diálogo (lo usa el instalador).
 
 ### Cambiado
