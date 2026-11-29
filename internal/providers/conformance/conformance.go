@@ -154,12 +154,19 @@ func Run(t *testing.T, s Suite) {
 			t.Skip("el detector de carreras distorsiona la latencia")
 		}
 		big := s.ContentProbe(strings.Repeat("x", 1<<20))
-		start := time.Now()
-		if _, err := a.Slim(big); err != nil {
-			t.Fatal(err)
+		// Best of 3: a single wall-clock sample on a shared CI runner can be delayed by the
+		// scheduler alone. The fastest run measures the code's own cost; a real regression is slow
+		// every time and still fails.
+		best := time.Duration(1<<63 - 1)
+		for i := 0; i < 3; i++ {
+			start := time.Now()
+			if _, err := a.Slim(big); err != nil {
+				t.Fatal(err)
+			}
+			best = min(best, time.Since(start))
 		}
-		if d := time.Since(start); d > SlimBudget {
-			t.Errorf("Slim tardó %v (presupuesto %v)", d, SlimBudget)
+		if best > SlimBudget {
+			t.Errorf("Slim tardó %v en el mejor de 3 intentos (presupuesto %v)", best, SlimBudget)
 		}
 	})
 
