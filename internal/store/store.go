@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -35,25 +37,58 @@ type Store struct {
 	db       *sql.DB
 	mu       sync.Mutex
 	resolver *projects.Resolver
+	schema   int
+	// Recovered is the path a corrupt database was moved to when Open replaced it with a new
+	// one (WithRecovery). Empty when nothing was recovered.
+	Recovered string
 }
 
 // Option configures Open.
 type Option func(*options)
 
-type options struct{ legacyTypes map[string]core.EventType }
+type options struct {
+	legacyTypes map[string]core.EventType
+	backupDir   string
+	recover     bool
+	logf        func(string, ...any)
+}
 
 // WithLegacyEventTypes gives the v1→v2 migration the canonical type of each schema-v1 event name.
 func WithLegacyEventTypes(m map[string]core.EventType) Option {
 	return func(o *options) { o.legacyTypes = m }
 }
 
-// Open opens (or creates) the database at path and migrates it to the current schema.
+// WithRecovery is what the app uses: migrations back the database up to backupDir first, and a
+// database that fails PRAGMA quick_check is moved aside (never deleted) and replaced by a new
+// one. logf (optional) receives what happened.
+func WithRecovery(backupDir string, logf func(string, ...any)) Option {
+	return func(o *options) { o.backupDir, o.recover, o.logf = backupDir, true, logf }
+}
+
+const dsnPragmas = "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+
+// Open opens (or creates) the database at path and migrates it to the current schema. A
+// migration always backs the database up first (to WithRecovery's dir, or "backups" next to the
+// database) and does not run if the backup fails.
 func Open(path string, resolver *projects.Resolver, opts ...Option) (*Store, error) {
-	var o options
+	o := options{logf: func(string, ...any) {}}
 	for _, f := range opts {
 		f(&o)
 	}
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+	if o.logf == nil {
+		o.logf = func(string, ...any) {}
+	}
+	if o.backupDir == "" && path != ":memory:" {
+		o.backupDir = filepath.Join(filepath.Dir(path), "backups")
+	}
+	var recovered string
+	if o.recover && path != ":memory:" {
+		var err error
+		if recovered, err = checkOrQuarantine(path, o.logf); err != nil {
+			return nil, err
+		}
+	}
+	dsn := "file:" + path + dsnPragmas
 	if path == ":memory:" {
 		dsn = ":memory:"
 	}
@@ -62,21 +97,49 @@ func Open(path string, resolver *projects.Resolver, opts ...Option) (*Store, err
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if err := migrate(db, o.legacyTypes); err != nil {
+	backup := func(v int) error {
+		if path == ":memory:" {
+			return nil
+		}
+		return backupBeforeMigrate(db, o.backupDir, v, o.logf)
+	}
+	if err := migrate(db, o.legacyTypes, backup); err != nil {
 		db.Close()
 		return nil, err
 	}
 	if resolver == nil {
 		resolver = projects.NewResolver()
 	}
-	return &Store{db: db, resolver: resolver}, nil
+	return &Store{db: db, resolver: resolver, schema: SchemaVersion, Recovered: recovered}, nil
 }
+
+// OpenReadOnly opens the database for diagnostics: no migration, no backup, no writes. The
+// schema may be older than SchemaVersion (see SchemaVersion method); queries may then fail.
+func OpenReadOnly(path string) (*Store, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(5000)&_pragma=query_only(1)")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	var v int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &Store{db: db, resolver: projects.NewResolver(), schema: v}, nil
+}
+
+// SchemaVersion is the schema of the open database (OpenReadOnly may open an older one).
+func (s *Store) SchemaVersion() int { return s.schema }
 
 // SchemaVersion is the database schema this build writes. A database written by a newer
 // Agent Huddle is refused instead of being misread or downgraded.
 const SchemaVersion = 2
 
-func migrate(db *sql.DB, legacyTypes map[string]core.EventType) error {
+func migrate(db *sql.DB, legacyTypes map[string]core.EventType, backup func(v int) error) error {
 	var v int
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 		return err
@@ -86,6 +149,12 @@ func migrate(db *sql.DB, legacyTypes map[string]core.EventType) error {
 	}
 	if v == SchemaVersion {
 		return nil
+	}
+	if v > 0 && backup != nil {
+		// Existing data: never migrate without a copy to go back to.
+		if err := backup(v); err != nil {
+			return fmt.Errorf("no se pudo respaldar la base antes de actualizarla (no se modificó): %w", err)
+		}
 	}
 	tx, err := db.Begin()
 	if err != nil {
