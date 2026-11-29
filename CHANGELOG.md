@@ -7,9 +7,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 ### Agregado
 - **Instalador `AgentHuddle-Setup-<versión>.exe`** (NSIS): asistente en español, sin permisos de administrador, opciones de acceso directo y acceso desde el celular, confirmación de los hooks en un cuadro de diálogo, registro en *Configuración → Aplicaciones* y desinstalador (quita hooks, accesos directos, programa e historial). Modo desatendido `/S [/LAN] [/NODESKTOP]`.
 - **App de escritorio en Windows** (`huddlew.exe app`): ventana propia con WebView2 y el ícono de Huddle, sin navegador ni consola; sigue en la bandeja del sistema al cerrar la ventana (abrir, código para el celular, salir); una sola instancia, que trae la ventana al frente. Sin WebView2 Runtime avisa cómo instalarlo.
+- **Interfaz nueva, más fácil de leer**: una frase arriba («Todo en orden» / «2 sesiones te necesitan»), la lista «Te necesitan» con cada caso explicado en palabras, una tarjeta por sesión con lo que está haciendo ahora («Ejecutando un comando: npm test») y sus ayudantes, el detalle por sesión y el panel opcional «Qué pasó recién». Ayuda integrada (botón «?»).
+- **Ir a la sesión** (Windows): desde una alerta o una tarjeta trae al frente la ventana donde corre esa sesión de Claude (su consola o Windows Terminal, o la primera ventana de sus procesos padre, como VS Code). Endpoint `POST /api/sessions/focus`, solo desde la propia PC.
 - `install-hooks --gui`: muestra los cambios y pide confirmación en un cuadro de diálogo (lo usa el instalador).
 
 ### Cambiado
+- Se quitan de la interfaz el árbol de proyectos, la tabla de agentes, el filtro por proveedor y el diálogo de Ajustes (paneles); la API `/api/ui` sigue disponible.
 - Los accesos directos abren la app (`huddlew.exe app [--lan]`) en vez de `huddle.exe serve --open` con consola.
 - En Windows ya no hay modo navegador en la PC: `serve --open` se rechaza y remite a la app (`serve` sin `--open` sigue disponible). El celular sigue usando su navegador con `--lan`.
 

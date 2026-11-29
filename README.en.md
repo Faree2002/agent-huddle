@@ -15,7 +15,7 @@ A local console to watch your AI coding agents (today: <b>Claude Code</b>) in re
 
 <p align="center"><a href="README.md">Español</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="docs/ARQUITECTURA.md">Architecture (es)</a></p>
 
-![Agent Huddle console: a pending permission, tests failing in a loop, subagents at work and the live activity feed](docs/media/consola.png)
+![Agent Huddle: one sentence on top says how many sessions need you; below, one card per session explains what it is doing, with a "Go to session" button](docs/media/consola.png)
 
 <sub>Screenshots use demo data sent through the real hook. The interface is in Spanish (i18n-ready).</sub>
 

@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -74,6 +75,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/events", s.handleEvents)
 	mux.HandleFunc("GET /api/stream", s.handleStream)
 	mux.HandleFunc("POST /api/agents/label", s.handleLabel)
+	mux.HandleFunc("POST /api/sessions/focus", s.handleFocus)
 	mux.HandleFunc("GET /api/ui", s.handleUIGet)
 	mux.HandleFunc("POST /api/ui", s.handleUISet)
 	mux.HandleFunc("GET /api/providers", s.handleProviders)
@@ -134,7 +136,9 @@ func (s *Server) hostAllowed(host string) bool {
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, r, map[string]any{"ok": true, "app": "agent-huddle", "version": s.Version})
+	writeJSON(w, r, map[string]any{"ok": true, "app": "agent-huddle", "version": s.Version,
+		// The UI shows "Ir a la sesión" only where it can work: on this PC (not a phone) on Windows.
+		"can_focus": proc.FocusSupported && isLoopback(r)})
 }
 
 func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
@@ -293,6 +297,49 @@ func (s *Server) handleLabel(w http.ResponseWriter, r *http.Request) {
 	}
 	s.broadcastSession(in.SessionID, 0)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// focusFn brings a session's window to the front (replaced in tests).
+var focusFn = proc.Focus
+
+// handleFocus brings the window of a live session (its terminal, VS Code…) to the front. Only from
+// this PC: a phone on the LAN must not move windows on the desktop.
+func (s *Server) handleFocus(w http.ResponseWriter, r *http.Request) {
+	if !isLoopback(r) || !s.sameOrigin(r) || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		http.Error(w, "origen no permitido", http.StatusForbidden)
+		return
+	}
+	var in struct {
+		SessionID string `json:"session_id"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in); err != nil || in.SessionID == "" {
+		http.Error(w, "datos inválidos", http.StatusBadRequest)
+		return
+	}
+	sess, _, _, err := s.Store.SessionView(in.SessionID)
+	if err != nil || sess == nil {
+		http.Error(w, "sesión no encontrada", http.StatusNotFound)
+		return
+	}
+	res := func(code int, reason string) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(code)
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": code == http.StatusOK, "reason": reason})
+	}
+	if sess.EndedAt != nil || sess.ClaudePID <= 0 {
+		res(http.StatusConflict, "ended")
+		return
+	}
+	switch err := focusFn(sess.ClaudePID); {
+	case err == nil:
+		res(http.StatusOK, "")
+	case errors.Is(err, proc.ErrUnsupported):
+		res(http.StatusNotImplemented, "unsupported")
+	case errors.Is(err, proc.ErrGone):
+		res(http.StatusConflict, "ended")
+	default:
+		res(http.StatusConflict, "no_window")
+	}
 }
 
 func (s *Server) handleUIGet(w http.ResponseWriter, r *http.Request) {

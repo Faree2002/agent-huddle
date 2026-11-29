@@ -15,7 +15,7 @@ Consola local para supervisar en tiempo real a tus agentes de IA (hoy <b>Claude 
 
 <p align="center"><a href="README.en.md">English</a> · <a href="CHANGELOG.md">Cambios</a> · <a href="docs/ARQUITECTURA.md">Arquitectura</a></p>
 
-![Consola de Agent Huddle: un permiso pendiente, tests fallando en bucle, subagentes trabajando y la actividad en vivo](docs/media/consola.png)
+![Agent Huddle: arriba, en una frase, cuántas sesiones te necesitan; abajo, una tarjeta por sesión que explica qué está haciendo, con el botón «Ir a la sesión»](docs/media/consola.png)
 
 <sub>Capturas hechas con datos de demostración enviados por el hook real.</sub>
 
@@ -27,21 +27,22 @@ No usa modelos de IA para supervisar: escucha los [hooks](https://code.claude.co
 
 ## Qué hace
 
-- **Necesita tu atención**, arriba de todo: permisos y preguntas pendientes, herramientas que fallan en bucle, errores de API y **procesos perdidos** (Claude se cerró sin avisar). Si hay algo, el ícono de la pestaña se pone naranja.
-- **Agentes en vivo**: sesión principal, subagentes y teammates, con la herramienta que están usando y hace cuánto. Agrupados por repositorio Git (los worktrees quedan juntos).
+- **Una frase arriba de todo** dice si está todo en orden o cuántas sesiones te necesitan.
+- **Te necesitan**: permisos y preguntas pendientes, herramientas que fallan en bucle, errores de API y sesiones que **se cerraron sin avisar**, cada una explicada en palabras («Pide permiso para ejecutar un comando») y con el botón **Ir a la sesión**, que trae al frente la terminal o VS Code donde corre (Windows).
+- **Una tarjeta por sesión**, agrupadas por repositorio Git (los worktrees quedan juntos): qué está haciendo ahora («Ejecutando un comando: npm test»), sus ayudantes (subagentes y teammates) y cuánto lleva.
 - **Confirmado vs. inferido**: cada dato dice de dónde sale. La relación padre → subagente, por ejemplo, se marca *inferida* hasta que Claude Code la confirma.
-- **Detalle bajo demanda** de cada agente, alias y roles propios de Huddle (no tocan a Claude), historial de errores y actividad en vivo.
-- **Celular en la red local** con código de acceso (`serve --lan`), y paneles configurables desde **Ajustes**.
+- **Detalle de cada sesión**: quiénes trabajan en ella, el historial de cada agente, alias y roles propios de Huddle (no tocan a Claude) y los datos técnicos. El panel **Qué pasó recién** muestra la actividad en vivo y los errores.
+- **Celular en la red local** con código de acceso (`--lan`).
 - **No pierde eventos**: si Huddle está cerrado, el hook los guarda y se cargan al abrirlo, marcados como *diferidos*.
 - **Preparado para varios proveedores**: el núcleo trabaja con eventos canónicos y cada IA entra por un adaptador con su kit de pruebas de conformidad. Claude Code es el primero; el estado de Codex, Gemini CLI, Cursor y Copilot está en [docs/AI_PROVIDER_COMPATIBILITY.md](docs/AI_PROVIDER_COMPATIBILITY.md).
 
 <table>
 <tr>
-<td width="68%"><img src="docs/media/detalle.png" alt="Detalle de un subagente: tarea asignada, padre verificado, proveedor y capacidades"></td>
-<td><img src="docs/media/celular.png" alt="Vista de celular con el panel de atención"></td>
+<td width="68%"><img src="docs/media/detalle.png" alt="Detalle de una sesión: quiénes trabajan en ella, qué hace cada uno y su historial"></td>
+<td><img src="docs/media/celular.png" alt="Vista de celular con lo que te necesita"></td>
 </tr>
 <tr>
-<td align="center"><sub>Detalle de un subagente, con el origen de cada dato</sub></td>
+<td align="center"><sub>Detalle de una sesión y sus ayudantes</sub></td>
 <td align="center"><sub>Vista de celular</sub></td>
 </tr>
 </table>
