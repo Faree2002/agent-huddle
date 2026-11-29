@@ -97,6 +97,22 @@ Windows: abrí el acceso directo **Agent Huddle** (ventana propia + ícono en la
 
 Usá Claude Code como siempre: las sesiones aparecen solas. Diagnóstico: `huddle.exe status`.
 
+## Mantenimiento y diagnóstico
+
+Todos estos comandos se ejecutan con `huddle.exe` desde una consola (en Linux y macOS, `huddle`).
+
+**`huddle doctor [--fix] [--yes]`** muestra lo mismo que `huddle status` y después revisa:
+
+- que el programa que ejecutan los hooks exista y sea el instalado, y que los hooks tengan los argumentos (`args`) esperados y sean asíncronos (`async`);
+- `disableAllHooks` en `settings.json`;
+- que esté instalado WebView2 (solo Windows);
+- el token;
+- la base de datos con `PRAGMA quick_check` (la abre en solo lectura: nunca la migra ni la modifica);
+- el tamaño del spool y si tiene archivos dañados;
+- si el puerto está ocupado por otro programa.
+
+Termina con código 1 si encuentra problemas. Con `--fix` vuelve a registrar los hooks (muestra los cambios y pide confirmación; `--yes` no pregunta; antes guarda una copia de `settings.json`) y aparta los archivos dañados del spool en `spoolad` (no los borra). Lo que no puede arreglar solo lo explica: `disableAllHooks` apaga también los hooks de otros programas, así que se cambia a mano; WebView2 se instala desde Windows Update o desde Microsoft.
+
 ### Verlo desde el celular (opcional, misma red Wi-Fi)
 
 En Windows, elegí «Permitir verlo desde el celular» en el instalador: la dirección y el código aparecen en el menú del ícono de la bandeja («Acceso desde el celular…»). Desde una consola, o en Linux y macOS:

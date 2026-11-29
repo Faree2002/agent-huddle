@@ -494,7 +494,7 @@ func (s *Server) drainSpool() {
 			continue
 		}
 		var env core.Envelope
-		if err := json.Unmarshal(b, &env); err != nil {
+		if err := json.Unmarshal(b, &env); err != nil { // same rule as SpoolEntryValid
 			s.quarantine(p, n)
 			continue
 		}
@@ -543,10 +543,23 @@ func (s *Server) prune() {
 	}
 }
 
-func (s *Server) quarantine(p, n string) {
-	bad := filepath.Join(s.Cfg.SpoolDir(), "bad")
-	_ = os.MkdirAll(bad, 0o700)
-	_ = os.Rename(p, filepath.Join(bad, n))
+func (s *Server) quarantine(p, n string) { _ = QuarantineSpool(filepath.Dir(p), n) }
+
+// SpoolEntryValid reports whether b is a spool file the drain can read. A file that is not is
+// moved to spool/bad on the next drain (and by huddle doctor --fix).
+func SpoolEntryValid(b []byte) bool {
+	var env core.Envelope
+	return json.Unmarshal(b, &env) == nil
+}
+
+// QuarantineSpool moves spoolDir/name to spoolDir/bad/name. It never deletes the file: prune
+// removes quarantined files only after the retention period.
+func QuarantineSpool(spoolDir, name string) error {
+	bad := filepath.Join(spoolDir, "bad")
+	if err := os.MkdirAll(bad, 0o700); err != nil {
+		return err
+	}
+	return os.Rename(filepath.Join(spoolDir, name), filepath.Join(bad, name))
 }
 
 // checkLiveness asks the OS whether each live session's Claude process still exists.

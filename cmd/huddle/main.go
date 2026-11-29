@@ -2,7 +2,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -46,6 +45,10 @@ Uso:
   huddle install-hooks [--dry-run] [--gui]  Registra los hooks de observación (--provider claude-code)
   huddle uninstall-hooks [--dry-run]      Quita únicamente los hooks de Agent Huddle
   huddle status                           Diagnóstico: servidor, hooks, base de datos, spool
+  huddle doctor [--fix] [--yes]           status + revisión: programa de los hooks, args/async,
+                                          disableAllHooks, WebView2, token, base (quick_check),
+                                          spool y puerto. --fix vuelve a registrar los hooks (pide
+                                          confirmación salvo --yes) y aparta el spool dañado
   huddle update [--check]                 Busca una versión nueva y la instala (Windows); la app lo
                                           hace sola cada 6 h salvo "auto_update": false en config.json
   huddle version
@@ -98,6 +101,8 @@ func main() {
 		exitIf(installHooks(args, true))
 	case "status":
 		exitIf(status())
+	case "doctor":
+		exitIf(runDoctor(args))
 	case "update":
 		exitIf(runUpdate(args))
 	case "version", "--version", "-v":
@@ -392,83 +397,6 @@ func selfPath() (string, error) {
 		p = r
 	}
 	return filepath.Abs(p)
-}
-
-func status() error {
-	cfg, err := config.Load()
-	if err != nil {
-		return err
-	}
-	fmt.Println("Agent Huddle", version)
-	fmt.Println("Datos:", cfg.DataDir)
-	var names []string
-	for _, a := range providers.All() {
-		names = append(names, a.Info().Name)
-	}
-	fmt.Println("Proveedores:", strings.Join(names, ", "))
-
-	client := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{Proxy: nil}}
-	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/api/health", cfg.Port))
-	if err != nil {
-		fmt.Printf("Servidor: NO responde en 127.0.0.1:%d (los eventos se acumulan en el spool)\n", cfg.Port)
-	} else {
-		b, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		var h map[string]any
-		_ = json.Unmarshal(b, &h)
-		fmt.Printf("Servidor: activo en http://127.0.0.1:%d (versión %v)\n", cfg.Port, h["version"])
-	}
-
-	dir, err := config.ClaudeDir()
-	if err == nil {
-		sp := filepath.Join(dir, "settings.json")
-		inst, missing, disabled, err := install.Status(sp)
-		switch {
-		case err != nil:
-			fmt.Println("Hooks: no se pudo leer", sp, "-", err)
-		case len(missing) == 0:
-			fmt.Printf("Hooks: instalados en %s (%d eventos)\n", sp, len(inst))
-		case len(inst) == 0:
-			fmt.Println("Hooks: NO instalados. Ejecutá: huddle install-hooks")
-		default:
-			fmt.Printf("Hooks: incompletos, faltan %s. Ejecutá: huddle install-hooks\n", strings.Join(missing, ", "))
-		}
-		if disabled {
-			fmt.Println("ATENCIÓN: disableAllHooks=true en settings.json; Claude Code no ejecutará ningún hook.")
-		}
-	}
-
-	if ents, err := os.ReadDir(cfg.SpoolDir()); err == nil {
-		n := 0
-		for _, e := range ents {
-			if strings.HasSuffix(e.Name(), ".json") {
-				n++
-			}
-		}
-		fmt.Printf("Spool: %d eventos pendientes de ingesta\n", n)
-	}
-	if _, err := os.Stat(cfg.DBPath()); err == nil {
-		// Read-only: a diagnostic must never migrate or modify the database.
-		st, err := store.OpenReadOnly(cfg.DBPath())
-		if err != nil {
-			fmt.Println("Base de datos: no se pudo abrir:", err)
-		} else {
-			if v := st.SchemaVersion(); v != store.SchemaVersion {
-				fmt.Printf("Base de datos: esquema %d (esta versión usa %d; se actualiza al abrir la app)\n", v, store.SchemaVersion)
-			}
-			if s, err := st.Stats(); err == nil {
-				fmt.Printf("Base de datos: %d proyectos, %d sesiones, %d agentes, %d eventos\n", s["projects"], s["sessions"], s["agents"], s["events"])
-			}
-			if rej, err := st.RejectStats(time.Now().Add(-24 * time.Hour).UnixNano()); err == nil && len(rej) > 0 {
-				fmt.Println("Eventos rechazados en las últimas 24 h (posible cambio de formato de un proveedor):")
-				for _, r := range rej {
-					fmt.Printf("  %s / %s: %d — %s\n", r.Provider, r.Reason, r.Count, r.Detail)
-				}
-			}
-			st.Close()
-		}
-	}
-	return nil
 }
 
 func openBrowser(url string) {
