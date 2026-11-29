@@ -35,12 +35,15 @@ Hablá en español rioplatense (vos), con frases cortas y sin jerga innecesaria.
 ## Releases
 
 - Workflow `release.yml`: al subir un tag `vX.Y.Z` (o «Run workflow» indicando el tag) compila, corre los tests y publica zip + `AgentHuddle-Setup-X.Y.Z.exe` + `SHA256SUMS.txt`. Las versiones con sufijo (`-rc1`) salen como prerelease.
-- Publicadas: `v0.5.0-rc1`, `v0.5.0-rc2` (prereleases). La `v0.5.0` final todavía no.
+- Publicadas: `v0.5.0-rc1`, `v0.5.0-rc2` (prereleases) y `v0.5.0` (final, 2026-11-29).
+- Probado en Windows 11 real: Setup rc2 y 0.5.0 por encima (conserva datos y hooks), app, bandeja, «Ir a la sesión». `govulncheck` sin hallazgos.
+- La actualización automática entró después de la rc2: se prueba recién con una versión mayor a 0.5.0.
 
 ## Pendiente
 
-1. Probar en Windows real la 0.5.0-rc2: Setup.exe, app y bandeja, que los hooks no abran ventanas, «Ir a la sesión», actualización automática, celular por Wi-Fi.
-2. Publicar `v0.5.0` final cuando la prueba en Windows esté bien.
-3. Revisar los PRs de Dependabot (actions checkout 7, setup-go 7, upload-artifact 7).
-4. Para LinkedIn: descripción y topics del repo, borrar la rama `descargas`, pasar el repo a público (lo decide el autor) y publicar el post.
-5. `govulncheck ./...` (correrlo en la PC o en CI).
+Plan completo en `docs/AUDITORIA_PROFESIONALIZACION.md` (roadmap por etapas con criterios de aceptación).
+
+1. Etapa 0 (repo público): borrar la rama `descargas` y las ramas ya integradas, decidir la autoría de los commits (30 de 35 figuran como `noreply@anthropic.com`), activar *Private vulnerability reporting*, pasar el repo a público (lo decide el autor) y publicar el post.
+2. Revisar los PRs de Dependabot (actions checkout 7, setup-go 7, upload-artifact 7).
+3. Probar la actualización automática y el celular por Wi-Fi.
+4. Etapas 1 a 6 de la auditoría, en orden.
