@@ -88,6 +88,7 @@ Var AppArgs
 Var IsUpdate
 Var KeepHooks
 Var HooksDeclined
+Var NoRun
 
 Function .onInit
   StrCpy $WantDesktop ${BST_CHECKED}
@@ -108,12 +109,19 @@ Function .onInit
   ${If} ${Errors}
     StrCpy $HooksDeclined "0"
   ${EndIf}
-  ; Command line: Setup.exe /S [/LAN] [/NODESKTOP] [/UPDATE] [/KEEPHOOKS]
+  ; Command line: Setup.exe /S [/LAN] [/NODESKTOP] [/UPDATE] [/KEEPHOOKS] [/NORUN]
   ; /UPDATE is what the app passes when it updates itself: reopen it when done.
   ; /KEEPHOOKS (implied by /UPDATE): only refresh existing hooks, never add them.
+  ; /NORUN: do not reopen it (huddle update-apply opens it after checking the new version).
   ${GetParameters} $1
   StrCpy $IsUpdate "0"
   StrCpy $KeepHooks "0"
+  StrCpy $NoRun "0"
+  ClearErrors
+  ${GetOptions} $1 "/NORUN" $2
+  ${IfNot} ${Errors}
+    StrCpy $NoRun "1"
+  ${EndIf}
   ClearErrors
   ${GetOptions} $1 "/UPDATE" $2
   ${IfNot} ${Errors}
@@ -251,6 +259,7 @@ Section "Agent Huddle" SecMain
 
   ; Automatic update: the app closed itself to be replaced; open the new version.
   ${If} $IsUpdate == "1"
+  ${AndIf} $NoRun != "1"
     Exec '"$INSTDIR\${APPEXE}" $AppArgs'
   ${EndIf}
 SectionEnd

@@ -99,7 +99,7 @@ Los eventos llegan de procesos asíncronos y pueden desordenarse: cada evento ll
 - Validación del header `Host` contra DNS rebinding; los navegadores de otros sitios no pueden inyectar eventos.
 - Redacción de secretos (claves API, tokens, `password=`) en todo lo que se guarda.
 - `install-hooks` hace backup del `settings.json`, es idempotente y `uninstall-hooks` quita solo las entradas de Huddle.
-- Actualizaciones (`internal/update`): `SHA256SUMS.txt` firmado con minisign y verificado con la clave pública embebida antes de descargar el instalador; después, el SHA-256. `update.Manager` descarga y verifica en segundo plano, avisa y solo instala al confirmar o al salir. `POST /api/update` (actualizar, posponer, no buscar) solo desde `127.0.0.1` y el mismo origen: el celular no ve el aviso ni puede instalar nada en la PC.
+- Actualizaciones (`internal/update`): `SHA256SUMS.txt` firmado con minisign y verificado con la clave pública embebida antes de descargar el instalador; después, el SHA-256. `update.Manager` descarga y verifica en segundo plano, avisa y solo instala al confirmar o al salir. La instalación la hace `update.Apply` (`huddle update-apply`, el mismo binario copiado a `updates\`): cierre cooperativo (evento `Local\AgentHuddle.Quit` + mutex `Local\AgentHuddle.App`; como último recurso termina solo `huddlew.exe` de esa carpeta, por ruta completa), `VACUUM INTO` a `backups\huddle-<versión>.db`, ejecutables a `*.old`, Setup, `--healthcheck` de la versión nueva y, si algo falla, vuelta atrás de ejecutables y base. `POST /api/update` (actualizar, posponer, no buscar) solo desde `127.0.0.1` y el mismo origen: el celular no ve el aviso ni puede instalar nada en la PC.
 
 ## 8. Niveles de autoridad
 

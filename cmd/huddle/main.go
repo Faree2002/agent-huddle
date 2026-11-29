@@ -63,6 +63,11 @@ Uso interno (lo invoca Claude Code, no lo ejecutes a mano):
 Uso interno del actualizador:
   huddle --healthcheck                    Abre y migra la base, responde /api/health en un puerto libre
                                           y termina con 0 si la versión instalada funciona
+  huddle update-apply --setup S --install-dir D [--reopen]
+                                          Instala S desde una copia en updates\: cierra la app, respalda
+                                          la base, aparta los .exe como *.old y vuelve atrás si falla
+  huddle close-app --dir D [--timeout 30s]
+                                          Cierra solo la app instalada en D (la usa el instalador)
 `
 
 func main() {
@@ -109,6 +114,10 @@ func main() {
 		exitIf(runUpdate(args))
 	case "--healthcheck", "healthcheck":
 		exitIf(runHealthcheck())
+	case "update-apply":
+		exitIf(runUpdateApply(args))
+	case "close-app":
+		exitIf(runCloseApp(args))
 	case "version", "--version", "-v":
 		fmt.Println("agent-huddle", version)
 	case "help", "--help", "-h":

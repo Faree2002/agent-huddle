@@ -17,7 +17,7 @@ import (
 )
 
 // runUpdate is "huddle update [--check]": looks for a newer release and, on Windows, installs it
-// with the Setup.exe in update mode (silent, reopens the app).
+// through update-apply (which keeps the old version if the new one fails, and reopens the app).
 func runUpdate(args []string) error {
 	fsg := flag.NewFlagSet("update", flag.ContinueOnError)
 	check := fsg.Bool("check", false, "solo informar si hay una versión nueva")
@@ -55,7 +55,7 @@ func runUpdate(args []string) error {
 	}
 	fmt.Println("Instalando. Agent Huddle se cierra y se vuelve a abrir solo.")
 	c.Log.Printf("instalación: se inicia %s (pedida con huddle update)", filepath.Base(path))
-	return startInstaller(path, true)
+	return startApplyFn(cfg, path, true)
 }
 
 // updateLogName is the updater's own log in logs\, rotated like huddle.log.
@@ -67,13 +67,17 @@ var updateAPI = ""
 // newUpdateClient returns a GitHub client that writes every step to logs\update.log. If the log
 // cannot be opened the updater still works, without a log.
 func newUpdateClient(cfg *config.Config) (*update.Client, func()) {
-	c := &update.Client{API: updateAPI, Log: log.New(io.Discard, "", 0), Channel: update.Channel(cfg.UpdateChannel)}
+	lg, closeLog := openUpdateLog(cfg)
+	return &update.Client{API: updateAPI, Log: lg, Channel: update.Channel(cfg.UpdateChannel)}, closeLog
+}
+
+// openUpdateLog opens logs\update.log (a discarding logger if it cannot be opened).
+func openUpdateLog(cfg *config.Config) (*log.Logger, func()) {
 	w, err := logfile.OpenNamed(cfg.LogDir(), updateLogName, logfile.DefaultMaxSize, logfile.DefaultKeep)
 	if err != nil {
-		return c, func() {}
+		return log.New(io.Discard, "", 0), func() {}
 	}
-	c.Log = log.New(w, "", log.LstdFlags)
-	return c, func() { w.Close() }
+	return log.New(w, "", log.LstdFlags), func() { w.Close() }
 }
 
 // cleanUpdates deletes installers left from earlier updates (keeps nothing: once a version runs,
@@ -90,9 +94,25 @@ func cleanUpdates(dir string) {
 	}
 }
 
+// cleanAfterUpdate runs at the app's start: it removes the installers of earlier updates and the
+// executables a good update kept in installDir (*.old).
+func cleanAfterUpdate(cfg *config.Config, installDir string) {
+	cleanUpdates(cfg.UpdatesDir())
+	update.CleanOld(installDir)
+}
+
+// exitInstall installs a waiting update when the app exits (onExit), except when the installer or
+// update-apply asked the app to quit: they are already replacing it.
+func exitInstall(quitRequested bool, onExit func() bool) bool {
+	if quitRequested {
+		return false
+	}
+	return onExit()
+}
+
 // newUpdateManager builds the consented update flow of the Windows app: it checks, downloads and
-// verifies in the background, and installs only when the user confirms (then quit is called so the
-// installer can replace the files) or when the app exits. The returned func closes update.log.
+// verifies in the background, and installs only when the user confirms (then quit is called so
+// update-apply can replace the files) or when the app exits. The returned func closes update.log.
 func newUpdateManager(cfg *config.Config, quit func()) (*update.Manager, func()) {
 	c, closeLog := newUpdateClient(cfg)
 	m := &update.Manager{
@@ -102,7 +122,7 @@ func newUpdateManager(cfg *config.Config, quit func()) (*update.Manager, func())
 		AutoUpdate:    cfg.AutoUpdateEnabled,
 		SetAutoUpdate: cfg.SaveAutoUpdate,
 		Start: func(path string, reopen bool) error {
-			if err := startInstaller(path, reopen); err != nil {
+			if err := startApplyFn(cfg, path, reopen); err != nil {
 				return err
 			}
 			if reopen {
