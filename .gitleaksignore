@@ -1,4 +1,4 @@
-# Falsos positivos verificados (auditoría de seguridad, ver SECURITY_AUDIT.md §9).
+# Falsos positivos verificados en la auditoría de seguridad.
 # Son claves FALSAS de los tests de redacción en el commit inicial; ninguna es una credencial real.
 # Desde la auditoría, los tests arman esas cadenas en tiempo de ejecución.
 2e31766a983af6f0e4755b2d90e8ddf5643e1fdb:internal/ingest/ingest_test.go:aws-access-token:16

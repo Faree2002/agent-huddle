@@ -1,7 +1,5 @@
 # Agent Huddle — Arquitectura
 
-> Este documento describe la etapa 1 (solo Claude Code). La arquitectura multi-IA vigente está en [AI_AGNOSTIC_ARCHITECTURE.md](AI_AGNOSTIC_ARCHITECTURE.md): `internal/ingest` se dividió en `internal/core`, `internal/pipeline`, `internal/providers/claudecode` e `internal/sanitize`.
-
 Centro de operaciones local para supervisar agentes de Claude Code **sin consumir tokens adicionales**.
 
 ## 1. Principios (no negociables)
@@ -45,18 +43,27 @@ Fuera de casa, la intervención se hace con **Remote Control** (app de Claude). 
 ## 4. Componentes (carpetas)
 
 ```
-cmd/huddle/          CLI: serve | hook | install-hooks | uninstall-hooks | status | version
-internal/config/     rutas (%LOCALAPPDATA%\AgentHuddle), puerto, token
-internal/hookcli/    forwarder del hook: stdin → POST → (fallo) spool
-internal/install/    alta/baja idempotente de hooks en settings.json con backup
-internal/ingest/     normalización de payloads, recorte y redacción de secretos
-internal/store/      esquema SQLite, máquina de estados, consultas
-internal/projects/   agrupación por raíz Git (worktrees juntos) o directorio
-internal/proc/       ¿sigue vivo el proceso de Claude? (detección de sesiones perdidas)
-internal/server/     HTTP, auth, SSE, ingesta del spool
-web/                 UI embebida (HTML/CSS/JS) + i18n
-testdata/fixtures/   payloads REALES capturados de Claude Code (anonimizados)
+cmd/huddle/                   CLI (hook, serve, app, setup, uninstall, install-hooks, status) + app WebView2/bandeja + actualizaciones
+internal/core/                eventos canónicos, procedencia, capacidades, interfaz Adapter (no conoce a ningún proveedor)
+internal/pipeline/            sobres v1/v2, identificación del proveedor, validación, rechazos
+internal/providers/           registro de adaptadores
+internal/providers/claudecode/ adaptador de Claude Code
+internal/providers/conformance/ kit que todo adaptador debe pasar
+internal/sanitize/            recorte y redacción de secretos (común a todos los proveedores)
+internal/config/              rutas (%LOCALAPPDATA%\AgentHuddle), puerto, token
+internal/hookcli/             forwarder del hook: stdin → POST → (fallo) spool
+internal/install/             alta/baja idempotente de hooks en settings.json con backup
+internal/store/               esquema SQLite, migraciones, máquina de estados, consultas
+internal/projects/            agrupación por raíz Git (worktrees juntos) o directorio
+internal/proc/                procesos perdidos e «Ir a la sesión»
+internal/server/              HTTP, auth, SSE, modo LAN, ingesta del spool
+internal/setup/, update/      instalación desde el zip y actualizaciones
+web/                          UI embebida (HTML/CSS/JS) + i18n
+installer/                    instalador NSIS (Setup.exe)
+testdata/fixtures/            payloads REALES capturados de Claude Code (anonimizados)
 ```
+
+Para agregar otro proveedor: un paquete en `internal/providers/<id>/` que implemente `core.Adapter`, pase `conformance.Run` y sume una línea al registro. El núcleo no se modifica.
 
 ## 5. Modelo de datos (etapa 1)
 
@@ -105,7 +112,6 @@ Los eventos llegan de procesos asíncronos y pueden desordenarse: cada evento ll
 
 | Riesgo | Mitigación / prueba |
 |---|---|
-| Ejecución en Windows real (exec form, rutas, `%LOCALAPPDATA%`) no probada en este entorno Linux | Binario `.exe` compilado; **prueba manual en tu PC** es criterio de aceptación de la etapa 1. |
 | `ask` desde `PreToolUse` en modo `bypassPermissions` | Prueba obligatoria antes de la etapa 3. |
 | Formato de transcripts no estable | Solo para recuperación histórica, marcada `recovered`. |
 | Sesiones de WSL vs Huddle en Windows | Fuera de alcance v1. |
