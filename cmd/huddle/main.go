@@ -21,6 +21,7 @@ import (
 	"github.com/Faree2002/agent-huddle/internal/config"
 	"github.com/Faree2002/agent-huddle/internal/hookcli"
 	"github.com/Faree2002/agent-huddle/internal/install"
+	"github.com/Faree2002/agent-huddle/internal/logfile"
 	"github.com/Faree2002/agent-huddle/internal/projects"
 	"github.com/Faree2002/agent-huddle/internal/providers"
 	"github.com/Faree2002/agent-huddle/internal/providers/claudecode"
@@ -187,16 +188,29 @@ func startServer(port int, lan bool) (*running, error) {
 		}
 		return nil, fmt.Errorf("no se pudo escuchar en %s (¿Agent Huddle ya está abierto?): %w", bind, err)
 	}
-	st, err := store.Open(cfg.DBPath(), projects.NewResolver(), store.WithLegacyEventTypes(providers.LegacyEventTypes()))
+	lg := newLogger(cfg)
+	st, err := store.Open(cfg.DBPath(), projects.NewResolver(),
+		store.WithLegacyEventTypes(providers.LegacyEventTypes()))
 	if err != nil {
+		lg.Printf("base de datos: %v", err)
 		ln.Close()
 		return nil, err
 	}
-	lg := log.New(os.Stderr, "", log.LstdFlags)
 	srv := server.New(cfg, st, token, static, version, lg)
 	srv.LAN = lanAuth
 	lg.Printf("Agent Huddle %s escuchando en http://%s (datos: %s)", version, addr, cfg.DataDir)
 	return &running{srv: srv, ln: ln, st: st, url: "http://" + addr, lan: lanAuth, cfg: cfg}, nil
+}
+
+// newLogger writes to stderr and to logs\huddle.log: huddlew.exe has no console, so the file is
+// the only trace the Windows app leaves. If the file cannot be opened, stderr alone is used.
+func newLogger(cfg *config.Config) *log.Logger {
+	var out io.Writer = os.Stderr
+	if lw, err := logfile.Open(cfg.LogDir(), logfile.DefaultMaxSize, logfile.DefaultKeep); err == nil {
+		// File first: in huddlew.exe stderr is not valid and MultiWriter stops at the first error.
+		out = io.MultiWriter(lw, os.Stderr)
+	}
+	return log.New(out, "", log.LstdFlags)
 }
 
 // healthy reports whether an Agent Huddle server answers on 127.0.0.1:port.

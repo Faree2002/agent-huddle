@@ -108,6 +108,8 @@ func Load() (*Config, error) {
 
 func (c *Config) DBPath() string    { return filepath.Join(c.DataDir, "huddle.db") }
 func (c *Config) SpoolDir() string  { return filepath.Join(c.DataDir, "spool") }
+func (c *Config) LogDir() string    { return filepath.Join(c.DataDir, "logs") }
+func (c *Config) BackupDir() string { return filepath.Join(c.DataDir, "backups") }
 func (c *Config) TokenPath() string { return filepath.Join(c.DataDir, "token") }
 func (c *Config) IngestURL() string {
 	return fmt.Sprintf("http://127.0.0.1:%d/api/ingest", c.Port)
