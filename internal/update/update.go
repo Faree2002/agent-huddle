@@ -9,9 +9,10 @@
 // Running the installer is up to the caller. Every step is written to the update log (only
 // versions, URLs and reasons; never anything about the user's sessions).
 //
-// Channel: a stable version only moves to newer stable versions; a prerelease (0.5.0-rc2) also
-// takes newer prereleases, and moves to the final version when it is published. Development
-// builds (version with "dev") never update.
+// Channel (Client.Channel, "update_channel" in config.json): stable only takes final versions
+// (no suffix and not flagged prerelease on GitHub); beta also takes prereleases. Without a channel
+// it is deduced from the running version: a prerelease (0.5.0-rc2) stays in beta and moves to the
+// final version when it is published. Development builds (version with "dev") never update.
 package update
 
 import (
@@ -189,6 +190,9 @@ func (c *Client) Latest(ctx context.Context, current string) (*Release, error) {
 	cur, ok := Parse(current)
 	if !ok || strings.Contains(current, "dev") {
 		return nil, ErrDevBuild
+	}
+	if c.Channel != "" && ParseChannel(string(c.Channel)) == "" {
+		c.logf("update_channel %q desconocido (se usa stable o beta): se deduce de la versión instalada", c.Channel)
 	}
 	ch := c.Channel.resolve(current)
 	c.logf("búsqueda: versión instalada %s, canal %s", current, ch)

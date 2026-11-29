@@ -250,6 +250,56 @@ func TestDownloadRejectsUnsignedSums(t *testing.T) {
 	}
 }
 
+// S4: the channel. A release flagged prerelease on GitHub never reaches the stable channel, even
+// with a tag without a suffix; beta takes prereleases; no channel is deduced as before.
+func TestLatestRespectsChannel(t *testing.T) {
+	payload := []byte("MZ")
+	f := &fake{installer: payload, sum: hexSum(payload), releases: []map[string]any{
+		{"tag_name": "v0.9.0", "prerelease": true}, // flagged on GitHub, no suffix
+		{"tag_name": "v0.8.0-rc1", "prerelease": true},
+		{"tag_name": "v0.7.0", "prerelease": false},
+		{"tag_name": "v0.6.0-rc1", "prerelease": true},
+	}}
+	srv := f.start(t)
+	cases := []struct {
+		name    string
+		channel Channel
+		current string
+		want    string
+	}{
+		{"stable skips a GitHub prerelease without suffix", Stable, "0.5.0", "0.7.0"},
+		{"no channel on a final version is stable", "", "0.5.0", "0.7.0"},
+		{"no channel on a prerelease stays in beta", "", "0.6.0-rc1", "0.9.0"},
+		{"beta takes prereleases", Beta, "0.5.0", "0.9.0"},
+		{"stable chosen on a prerelease moves to the final", Stable, "0.6.0-rc1", "0.7.0"},
+		{"unknown channel is deduced", "nightly", "0.5.0", "0.7.0"},
+		{"stable, up to date", Stable, "0.7.0", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r, err := (&Client{API: srv.URL, Channel: c.channel}).Latest(context.Background(), c.current)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := ""
+			if r != nil {
+				got = r.Version
+			}
+			if got != c.want {
+				t.Fatalf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestParseChannel(t *testing.T) {
+	for in, want := range map[string]Channel{"stable": Stable, "BETA": Beta, " beta ": Beta, "": "", "nightly": ""} {
+		if got := ParseChannel(in); got != want {
+			t.Errorf("ParseChannel(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 // The legacy minisign format ("Ed", no prehash) is still accepted.
 func TestDownloadAcceptsLegacySignature(t *testing.T) {
 	k := newTestKey(t)

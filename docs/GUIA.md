@@ -146,6 +146,7 @@ Opcional, en `config.json` dentro de la carpeta de datos (ver [`config.example.j
 | `listen` | `"127.0.0.1"` | Solo se admite `127.0.0.1`. Para la red local se usa `serve --lan`. |
 | `retention_days` | `30` | Días que se guardan los eventos y las sesiones cerradas. |
 | `auto_update` | `true` | Windows: la app instala sola las versiones nuevas. `false` lo apaga (seguís pudiendo usar `huddle.exe update`). |
+| `update_channel` | — | `"stable"`: solo versiones finales. `"beta"`: también prereleases (`-rc`). Una release marcada *prerelease* en GitHub nunca llega a `stable`, aunque su tag no tenga sufijo. Sin la clave (o con otro valor), se deduce como antes: desde una versión final, `stable`; desde una prerelease, `beta`. |
 | `ui` | — | Preferencias de paneles de la interfaz anterior; la interfaz actual no las usa. |
 
 Variables de entorno: `AGENT_HUDDLE_HOME` (otra carpeta de datos), `AGENT_HUDDLE_PORT` (otro puerto) y `CLAUDE_CONFIG_DIR` (la de Claude Code).

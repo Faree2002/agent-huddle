@@ -65,7 +65,7 @@ const updateLogName = "update.log"
 // newUpdateClient returns a GitHub client that writes every step to logs\update.log. If the log
 // cannot be opened the updater still works, without a log.
 func newUpdateClient(cfg *config.Config) (*update.Client, func()) {
-	c := &update.Client{Log: log.New(io.Discard, "", 0)}
+	c := &update.Client{Log: log.New(io.Discard, "", 0), Channel: update.Channel(cfg.UpdateChannel)}
 	w, err := logfile.OpenNamed(cfg.LogDir(), updateLogName, logfile.DefaultMaxSize, logfile.DefaultKeep)
 	if err != nil {
 		return c, func() {}

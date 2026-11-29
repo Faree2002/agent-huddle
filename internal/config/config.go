@@ -30,6 +30,9 @@ type Config struct {
 	UI *UIPrefs `json:"ui,omitempty"`
 	// AutoUpdate: the Windows app installs new releases by itself. nil = on; false turns it off.
 	AutoUpdate *bool `json:"auto_update,omitempty"`
+	// UpdateChannel: "stable" (final versions only) or "beta" (also prereleases). Empty = deduced
+	// from the installed version, as before: a prerelease install stays in beta.
+	UpdateChannel string `json:"update_channel,omitempty"`
 }
 
 // AutoUpdateEnabled reports whether the app should update itself (default: yes).
