@@ -1,0 +1,46 @@
+# Agent Huddle: contexto para Claude Code
+
+Consola local (Go, un solo ejecutable, Windows primero) que supervisa agentes de IA de programación en tiempo real **sin gastar tokens extra**: escucha los hooks de Claude Code, aplica reglas locales y muestra el estado en una app de escritorio (WebView2 + bandeja) y en el celular por la red local. Autor: Fabricio Pereira. Licencia MIT.
+
+Hablá en español rioplatense (vos), con frases cortas y sin jerga innecesaria.
+
+## Principios que no se negocian
+
+- Cero tokens adicionales: nada de hooks `prompt`/`agent`, nada de llamar a modelos.
+- No alterar a Claude: hooks asíncronos, sin salida, siempre `exit 0`.
+- Distinguir dato **confirmado / informado / inferido** en todo lo que se muestra.
+- No simular capacidades. Las funciones de control (aprobar, denegar, pausar, interrumpir, mensajes) siguen **desactivadas** (`ControlEnabled=false`) hasta una auditoría propia.
+- Solo metadatos; el contenido de archivos y las salidas se descartan en el hook. Retención 30 días.
+- La ingesta solo acepta loopback con token. El modo `--lan` pide código.
+
+## Reglas de trabajo
+
+- No cambiar la visibilidad del repo, no reescribir historial, no borrar ramas ni datos sin autorización expresa.
+- No inventar resultados de pruebas: si algo no se pudo probar, decirlo.
+- Pedir confirmación antes de tocar `~/.claude/settings.json` real o credenciales.
+- No publicar datos personales en servicios externos.
+- Antes de subir: `gofmt`, `go vet ./...`, `GOOS=windows go vet ./...`, `go test -race ./...`.
+
+## Mapa del código
+
+- `cmd/huddle`: CLI (`hook`, `serve`, `app`, `setup`, `uninstall`, `install-hooks`, `update`, `status`). `app_windows.go` = app WebView2 + bandeja; `update*.go` = actualizaciones.
+- `internal/core`: eventos canónicos, procedencia, identidad, capacidades, interfaz `Adapter`.
+- `internal/pipeline`: sobres v1/v2, identificación de proveedor, validación, rechazos.
+- `internal/providers`: registro; `claudecode` (adaptador); `conformance` (kit que todo adaptador debe pasar).
+- `internal/sanitize` (redacción), `internal/store` (SQLite, esquema v2), `internal/server` (HTTP, SSE, LAN, estáticos con gzip/ETag), `internal/setup`, `internal/update`, `internal/proc` (procesos perdidos, «Ir a la sesión»).
+- `web/`: interfaz sin build (HTML/CSS/JS embebidos), textos en `web/i18n/es.json`.
+- `installer/agent-huddle.nsi`: Setup.exe (NSIS). `scripts/build-release.sh` arma zip + Setup + SHA256SUMS.
+- Docs: `README.md`, `README.en.md`, `CHANGELOG.md`, `docs/GUIA.md`, `docs/ARQUITECTURA.md`, `docs/ADR.md`, `docs/ETAPAS.md`, `docs/AI_*.md`, `SECURITY.md`.
+
+## Releases
+
+- Workflow `release.yml`: al subir un tag `vX.Y.Z` (o «Run workflow» indicando el tag) compila, corre los tests y publica zip + `AgentHuddle-Setup-X.Y.Z.exe` + `SHA256SUMS.txt`. Las versiones con sufijo (`-rc1`) salen como prerelease.
+- Publicadas: `v0.5.0-rc1`, `v0.5.0-rc2` (prereleases). La `v0.5.0` final todavía no.
+
+## Pendiente
+
+1. Probar en Windows real la 0.5.0-rc2: Setup.exe, app y bandeja, que los hooks no abran ventanas, «Ir a la sesión», actualización automática, celular por Wi-Fi.
+2. Publicar `v0.5.0` final cuando la prueba en Windows esté bien.
+3. Revisar los PRs de Dependabot (actions checkout 7, setup-go 7, upload-artifact 7).
+4. Para LinkedIn: descripción y topics del repo, borrar la rama `descargas`, pasar el repo a público (lo decide el autor) y publicar el post.
+5. `govulncheck ./...` (correrlo en la PC o en CI).
