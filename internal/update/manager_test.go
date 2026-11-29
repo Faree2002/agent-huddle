@@ -179,6 +179,33 @@ func TestManagerPostpone(t *testing.T) {
 	}
 }
 
+// "Posponer" survives a restart of the app: the version downloaded again after reopening stays
+// postponed and is not installed on exit.
+func TestManagerPostponeSurvivesRestart(t *testing.T) {
+	e := newManagerEnv(t, true)
+	if err := e.m.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.m.Postpone()
+	os.Remove(e.m.pendingPath()) // the app deletes old installers when it starts
+
+	again := &Manager{Client: e.m.Client, Current: e.m.Current, Dir: e.m.Dir, AutoUpdate: e.m.AutoUpdate,
+		SetAutoUpdate: e.m.SetAutoUpdate, Start: e.m.Start, Now: e.m.Now}
+	if err := again.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if st := again.Status(); st.State != StatePostponed {
+		t.Fatalf("after restart: %+v", st)
+	}
+	if again.OnExit() || len(e.startsCopy()) != 0 {
+		t.Fatal("a postponed update was installed on exit after a restart")
+	}
+	e.advance(DefaultPostpone + time.Minute)
+	if st := again.Status(); st.State != StateAvailable {
+		t.Fatalf("after the delay: %+v", st)
+	}
+}
+
 // S3: "No buscar actualizaciones" saves auto_update:false, drops the downloaded installer and
 // stops the automatic checks; turning it back on resumes them.
 func TestManagerDisable(t *testing.T) {

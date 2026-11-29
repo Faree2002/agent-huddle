@@ -2,6 +2,7 @@ package update
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -149,9 +150,11 @@ func (m *Manager) Check(ctx context.Context) (Status, error) {
 	if err != nil {
 		return m.Status(), err
 	}
+	// A "Posponer" given before a restart still holds for this same version.
+	until := m.savedPostpone(rel.Version)
 	m.mu.Lock()
 	old := m.path
-	m.version, m.path, m.postponedUntil = rel.Version, path, time.Time{}
+	m.version, m.path, m.postponedUntil = rel.Version, path, until
 	m.mu.Unlock()
 	if old != "" && old != path {
 		_ = os.Remove(old)
@@ -209,10 +212,43 @@ func (m *Manager) Postpone() {
 		return
 	}
 	m.postponedUntil = m.now().Add(d)
-	ver := m.version
+	ver, until := m.version, m.postponedUntil
 	m.mu.Unlock()
+	m.savePostpone(ver, until)
 	m.logf("aviso: versión %s pospuesta %s", ver, d)
 	m.changed()
+}
+
+// postponeFile keeps "Posponer" across restarts (the installer itself is deleted on start).
+const postponeFile = "postponed.json"
+
+type postponed struct {
+	Version string    `json:"version"`
+	Until   time.Time `json:"until"`
+}
+
+func (m *Manager) savePostpone(ver string, until time.Time) {
+	b, _ := json.Marshal(postponed{ver, until})
+	if err := os.MkdirAll(m.Dir, 0o700); err == nil {
+		_ = os.WriteFile(filepath.Join(m.Dir, postponeFile), b, 0o600)
+	}
+}
+
+func (m *Manager) clearPostpone() { _ = os.Remove(filepath.Join(m.Dir, postponeFile)) }
+
+// savedPostpone returns when a saved "Posponer" for ver ends (zero when there is none). A saved
+// postponement of another version no longer applies and is dropped.
+func (m *Manager) savedPostpone(ver string) time.Time {
+	b, err := os.ReadFile(filepath.Join(m.Dir, postponeFile))
+	if err != nil {
+		return time.Time{}
+	}
+	var p postponed
+	if json.Unmarshal(b, &p) != nil || p.Version != ver {
+		m.clearPostpone()
+		return time.Time{}
+	}
+	return p.Until
 }
 
 // SetAuto turns automatic checks on or off and saves it (auto_update). Turning it off ("No
@@ -236,6 +272,7 @@ func (m *Manager) SetAuto(on bool) error {
 		if path != "" && m.pendingPath() == "" {
 			_ = os.Remove(path)
 		}
+		m.clearPostpone()
 		m.logf("actualizaciones automáticas: desactivadas por el usuario")
 	}
 	m.changed()
