@@ -9,6 +9,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 - **Copia de la base antes de migrar**: antes de actualizar el esquema, `huddle.db` se copia a `backups\` (se guardan las 3 últimas). Si la copia falla, no se migra.
 - **Base dañada**: al abrir se corre `PRAGMA quick_check`. Si SQLite la reporta dañada, se aparta como `huddle.corrupt-<fecha>.db` (no se borra), se crea una nueva y la app avisa.
 - **Manifiesto de Windows** (`cmd/huddle/winres/huddle.manifest`): escalado DPI `PerMonitorV2` y controles comunes v6, para que la app no se vea borrosa con escalado de 125 % o más. La ventana ahora calcula su tamaño según el DPI del sistema. **Pendiente**: regenerar `rsrc_windows_amd64.syso` con `scripts/gen-winres.sh` (necesita `windres`); hasta entonces los ejecutables no incluyen el manifiesto.
+- **Interfaz en inglés** (`web/i18n/en.json`): la interfaz, la página de acceso del celular y el menú de la bandeja eligen inglés cuando el idioma del navegador o de Windows empieza con `en`, y español en los demás casos. Ya no quedan textos fijos en español en `index.html`, la página de acceso ni la bandeja; un test compara las claves de los dos idiomas y busca textos fijos.
+- **Aviso de hooks**: la interfaz avisa si los hooks de Claude Code no están instalados, están incompletos o desactivados con `disableAllHooks` (nuevo `GET /api/hooks`, que solo devuelve nombres de eventos y cantidades, nunca rutas).
+- **Accesibilidad del detalle**: el panel de detalle es un diálogo modal (`role="dialog"`, `aria-modal`), mantiene el foco adentro con Tab y lo devuelve a la tarjeta o al botón que lo abrió al cerrarse.
 - **Redacción de secretos**: se agregan claves de Stripe (`sk_live_`), tokens de GitLab (`glpat-`), npm (`npm_`), Hugging Face (`hf_`) y Google OAuth (`ya29.`), `Authorization: Basic`, `curl -u`/`--user`, `mysql -p<clave>` y `AccountKey=` (cadenas de conexión de Azure).
 
 ### Cambiado

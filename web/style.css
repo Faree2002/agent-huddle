@@ -79,6 +79,8 @@ a { color: var(--accent); }
 .block-title { font-size: 19px; font-weight: 750; letter-spacing: -.01em; display: flex; align-items: center; gap: 8px; }
 .block-title.warn { color: var(--warn); }
 .block-hint { margin: -6px 0 0; color: var(--muted); font-size: 13.5px; }
+.banner { padding: 10px 14px; border-radius: var(--radius-s); border: 1px solid var(--line); background: var(--panel); font-size: 14px; }
+.banner.warn { border-color: var(--warn); background: var(--warn-bg); }
 .count:not(:empty) { font-size: 13px; font-weight: 700; color: var(--muted); background: var(--panel2); border: 1px solid var(--line); border-radius: 999px; padding: 0 9px; }
 .block-title.warn .count:not(:empty) { background: var(--warn); color: #1d1300; border-color: var(--warn); }
 .check { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13.5px; cursor: pointer; white-space: nowrap; }

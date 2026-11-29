@@ -215,25 +215,29 @@ func (s *Server) lanGate(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
+	lang := requestLang(r)
+	d := s.dict(lang)
+	tr := func(k string) string { return html.EscapeString(d[k]) }
 	msg := ""
 	switch r.URL.Query().Get("e") {
 	case "1":
-		msg = "Código incorrecto."
+		msg = tr("login.err_code")
 	case "2":
-		msg = "Demasiados intentos. Esperá 5 minutos."
+		msg = tr("login.err_locked")
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write([]byte(`<!doctype html><html lang="es" data-theme="dark"><head><meta charset="utf-8">
+	w.Header().Set("Vary", "Accept-Language")
+	_, _ = w.Write([]byte(`<!doctype html><html lang="` + lang + `" data-theme="dark"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Agent Huddle</title>
 <link rel="stylesheet" href="style.css"><link rel="icon" type="image/svg+xml" href="icon.svg"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="robots" content="noindex, nofollow"></head><body><main class="login">
 <img class="login-logo" src="icon.svg" alt="" width="56" height="56">
 <h1>Agent Huddle</h1>
-<p>Ingresá el código de acceso que muestra Agent Huddle en la PC.</p>
+<p>` + tr("login.intro") + `</p>
 <form method="post" action="api/login">
-<input type="text" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" required autofocus aria-label="Código de acceso">
-<button class="btn primary" type="submit">Entrar</button>
-</form><p class="login-err" role="alert">` + html.EscapeString(msg) + `</p></main></body></html>`))
+<input type="text" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" required autofocus aria-label="` + tr("login.code_label") + `">
+<button class="btn primary" type="submit">` + tr("login.submit") + `</button>
+</form><p class="login-err" role="alert">` + msg + `</p></main></body></html>`))
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {

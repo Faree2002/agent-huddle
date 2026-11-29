@@ -5,12 +5,10 @@ package main
 import (
 	"errors"
 	"flag"
-	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync"
 	"time"
 
@@ -126,14 +124,14 @@ func trayReady(r *running, win *appWindow) {
 	systray.SetTitle(appTitle)
 	systray.SetTooltip(appTitle + " " + version)
 	systray.SetOnTapped(win.Show)
-	open := systray.AddMenuItem("Abrir Agent Huddle", "Mostrar la ventana")
+	open := systray.AddMenuItem(trayT("tray.open"), trayT("tray.open_tip"))
 	var phone *systray.MenuItem
 	if r.lan != nil {
-		phone = systray.AddMenuItem("Acceso desde el celular…", "Dirección y código de acceso")
+		phone = systray.AddMenuItem(trayT("tray.phone"), trayT("tray.phone_tip"))
 	}
-	upd := systray.AddMenuItem("Buscar actualizaciones", "Versión instalada: "+version)
+	upd := systray.AddMenuItem(trayT("tray.update"), trayT("tray.update_tip", "version", version))
 	systray.AddSeparator()
-	quit := systray.AddMenuItem("Salir", "Cerrar Agent Huddle (los eventos se siguen guardando y se cargan al volver a abrirlo)")
+	quit := systray.AddMenuItem(trayT("tray.quit"), trayT("tray.quit_tip"))
 	var phoneCh chan struct{}
 	if phone != nil {
 		phoneCh = phone.ClickedCh
@@ -144,7 +142,7 @@ func trayReady(r *running, win *appWindow) {
 			case <-open.ClickedCh:
 				win.Show()
 			case <-phoneCh:
-				guiInfo("Acceso desde el celular", phoneText(r))
+				guiInfo(trayT("phone.title"), phoneText(r))
 			case <-upd.ClickedCh:
 				go func() {
 					upd.Disable()
@@ -169,21 +167,7 @@ func trayReady(r *running, win *appWindow) {
 	}()
 }
 
-func phoneText(r *running) string {
-	var b strings.Builder
-	b.WriteString("Con el celular en la misma red Wi-Fi, abrí en el navegador:\n\n")
-	urls := r.LANURLs()
-	if len(urls) == 0 {
-		b.WriteString("   (no se encontró una IP de red local: ¿la PC está conectada al Wi-Fi?)\n")
-	}
-	for _, u := range urls {
-		b.WriteString("   " + u + "\n")
-	}
-	fmt.Fprintf(&b, "\nCódigo de acceso: %s\n\n", r.lan.Code)
-	b.WriteString("Si Windows pregunta por el firewall, permití el acceso solo en redes privadas. ")
-	b.WriteString("La conexión no está cifrada: usalo solo en una red Wi-Fi de confianza.")
-	return b.String()
-}
+func phoneText(r *running) string { return phoneMessage(trayDict(), r.LANURLs(), r.lan.Code) }
 
 // appWindow owns the WebView2 window. Windows are created and run on one locked OS thread; other
 // goroutines ask for it with Show and Close.

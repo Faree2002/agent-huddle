@@ -95,7 +95,9 @@ Si movés el programa, repetí `setup` o `install-hooks`: los hooks guardan la r
 
 Windows: abrí el acceso directo **Agent Huddle** (ventana propia + ícono en la bandeja), o `huddlew.exe app`. Linux y macOS: `huddle serve --open` (en el navegador).
 
-Usá Claude Code como siempre: las sesiones aparecen solas. Diagnóstico: `huddle.exe status`.
+Usá Claude Code como siempre: las sesiones aparecen solas. Diagnóstico: `huddle.exe status`. Si los hooks de Claude Code faltan, están incompletos o desactivados (`disableAllHooks`), la interfaz lo avisa arriba con el comando para arreglarlo.
+
+**Idioma:** la interfaz, la página de acceso del celular y el menú de la bandeja están en español e inglés. Se usa inglés cuando el idioma del navegador (o de Windows, para la bandeja) empieza con `en`; en cualquier otro caso, español. Para forzar uno en la interfaz, guardá `huddle.lang` = `es` o `en` en el `localStorage` del navegador.
 
 ### Verlo desde el celular (opcional, misma red Wi-Fi)
 
