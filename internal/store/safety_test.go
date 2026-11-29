@@ -185,6 +185,34 @@ func TestCorruptDatabaseIsQuarantined(t *testing.T) {
 	}
 }
 
+// S3: the -wal and -shm of a corrupt database travel with it; the check must not delete them.
+func TestCorruptDatabaseKeepsItsWAL(t *testing.T) {
+	p := newStoreWithData(t)
+	b, _ := os.ReadFile(p)
+	copy(b, "this is not sqlite")
+	if err := os.WriteFile(p, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, suf := range []string{"-wal", "-shm"} {
+		if err := os.WriteFile(p+suf, []byte("pending"+suf), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := Open(p, nil, WithRecovery(filepath.Join(t.TempDir(), "b"), func(string, ...any) {}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	// The -wal holds the last transactions and must keep its bytes; the -shm is an index
+	// SQLite rebuilds, so it only has to travel along.
+	if got, err := os.ReadFile(s.Recovered + "-wal"); err != nil || string(got) != "pending-wal" {
+		t.Errorf("-wal must be moved intact next to the quarantined file: %.20q, %v", got, err)
+	}
+	if _, err := os.Stat(s.Recovered + "-shm"); err != nil {
+		t.Errorf("-shm must be moved next to the quarantined file: %v", err)
+	}
+}
+
 // S3: without WithRecovery (e.g. status) a corrupt database is reported, not moved.
 func TestCorruptDatabaseUntouchedWithoutRecovery(t *testing.T) {
 	p := newStoreWithData(t)
