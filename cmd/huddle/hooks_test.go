@@ -146,3 +146,26 @@ func TestExitCode(t *testing.T) {
 		t.Fatal("exit codes")
 	}
 }
+
+// Regression (staticcheck SA4006): when refreshing the registered hooks fails, --only-existing
+// returns the error instead of losing it and crashing on a nil result.
+func TestInstallHooksOnlyExistingReportsWriteError(t *testing.T) {
+	settings := filepath.Join(t.TempDir(), "settings.json")
+	if _, err := install.Install(settings, `C:\old\huddlew.exe`, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(settings, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(settings, 0o644) })
+	if f, err := os.OpenFile(settings, os.O_WRONLY, 0); err == nil {
+		f.Close()
+		t.Skip("settings.json is still writable after chmod (running as root?)")
+	}
+	_, err := captureStdout(t, func() error {
+		return installHooks([]string{"--only-existing", "--settings", settings, "--exe", `C:\new\huddlew.exe`}, false)
+	})
+	if err == nil {
+		t.Fatal("installHooks returned nil, want the write error")
+	}
+}
