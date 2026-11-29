@@ -283,6 +283,15 @@ func (s *Store) SetAgentLabel(sessionID, agentID, alias, role string) error {
 func (s *Store) Stats() (map[string]int64, error) {
 	out := map[string]int64{}
 	for _, t := range []string{"projects", "sessions", "agents", "events", "requests", "rejects"} {
+		// An older schema opened read-only (status) may lack newer tables: they count 0.
+		var exists int
+		if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?`, t).Scan(&exists); err != nil {
+			return nil, err
+		}
+		if exists == 0 {
+			out[t] = 0
+			continue
+		}
 		var n int64
 		if err := s.db.QueryRow(`SELECT count(*) FROM ` + t).Scan(&n); err != nil {
 			return nil, err
