@@ -49,6 +49,9 @@ Uso:
                                           disableAllHooks, WebView2, token, base (quick_check),
                                           spool y puerto. --fix vuelve a registrar los hooks (pide
                                           confirmación salvo --yes) y aparta el spool dañado
+  huddle diagnostics --export [--out ARCHIVO.zip]
+                                          Arma un zip para pedir ayuda: versión, sistema, doctor, logs
+                                          y config.json, sin token, eventos ni prompts. No lo envía
   huddle update [--check]                 Busca una versión nueva y la instala (Windows); la app lo
                                           hace sola cada 6 h salvo "auto_update": false en config.json
   huddle version
@@ -103,6 +106,8 @@ func main() {
 		exitIf(status())
 	case "doctor":
 		exitIf(runDoctor(args))
+	case "diagnostics":
+		exitIf(runDiagnostics(args))
 	case "update":
 		exitIf(runUpdate(args))
 	case "version", "--version", "-v":

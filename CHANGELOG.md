@@ -9,6 +9,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 - **Copia de la base antes de migrar**: antes de actualizar el esquema, `huddle.db` se copia a `backups\` (se guardan las 3 últimas). Si la copia falla, no se migra.
 - **Base dañada**: al abrir se corre `PRAGMA quick_check`. Si SQLite la reporta dañada, se aparta como `huddle.corrupt-<fecha>.db` (no se borra), se crea una nueva y la app avisa.
 - **`huddle doctor [--fix] [--yes]`**: muestra lo mismo que `huddle status` y además revisa el programa de los hooks (que exista y sea el instalado), sus `args` y `async`, `disableAllHooks`, WebView2, el token, `quick_check` de la base (en solo lectura), el spool (tamaño y archivos dañados) y si otro programa ocupa el puerto. `--fix` vuelve a registrar los hooks con confirmación y aparta el spool dañado en `spool/bad/`; lo que no puede arreglar solo (`disableAllHooks`, WebView2) lo explica.
+- **`huddle diagnostics --export [--out ARCHIVO.zip]`**: arma un zip con la versión, el sistema, el resultado de `doctor`, los logs y `config.json`. No incluye el token, eventos ni prompts, y reemplaza las rutas fuera de la carpeta de datos. No se envía nada: lo comparte el usuario.
 
 ### Cambiado
 - `huddle status` abre la base en solo lectura: ya no la migra ni la modifica.

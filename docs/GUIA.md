@@ -113,6 +113,8 @@ Todos estos comandos se ejecutan con `huddle.exe` desde una consola (en Linux y 
 
 Termina con código 1 si encuentra problemas. Con `--fix` vuelve a registrar los hooks (muestra los cambios y pide confirmación; `--yes` no pregunta; antes guarda una copia de `settings.json`) y aparta los archivos dañados del spool en `spoolad` (no los borra). Lo que no puede arreglar solo lo explica: `disableAllHooks` apaga también los hooks de otros programas, así que se cambia a mano; WebView2 se instala desde Windows Update o desde Microsoft.
 
+**`huddle diagnostics --export [--out ARCHIVO.zip]`** arma un zip para pedir ayuda, por defecto en la carpeta `diagnostics` de los datos. Contiene la versión, el sistema, el resultado de `huddle doctor`, los logs y `config.json`. **No** incluye el token, los códigos del modo `--lan`, la base, el spool ni las copias de seguridad, así que no lleva eventos ni prompts. Las rutas fuera de la carpeta de datos se reemplazan por `<ruta>` (las de Claude Code y del programa, por `<claude>` y `<programa>`). Agent Huddle no lo envía a ningún lado: lo revisás y lo compartís vos.
+
 ### Verlo desde el celular (opcional, misma red Wi-Fi)
 
 En Windows, elegí «Permitir verlo desde el celular» en el instalador: la dirección y el código aparecen en el menú del ícono de la bandeja («Acceso desde el celular…»). Desde una consola, o en Linux y macOS:
