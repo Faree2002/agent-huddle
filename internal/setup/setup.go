@@ -128,10 +128,10 @@ func same(a, b string) bool {
 	return filepath.Clean(a) == filepath.Clean(b)
 }
 
-// ServeArgs are the arguments the shortcut passes to huddle.exe.
-func ServeArgs(lan bool) string {
+// AppArgs are the arguments the shortcut passes to huddlew.exe: the app window with tray icon.
+func AppArgs(lan bool) string {
 	if lan {
-		return "serve --lan --open"
+		return "app --lan"
 	}
-	return "serve --open"
+	return "app"
 }
