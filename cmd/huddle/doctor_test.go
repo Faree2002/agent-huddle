@@ -143,7 +143,8 @@ func TestDoctorHookEntryEdited(t *testing.T) {
 	}
 }
 
-// Acceptance: disableAllHooks:true is detected and --fix says how to turn the hooks back on.
+// Acceptance: disableAllHooks:true is detected and --fix turns the hooks back on after the user
+// confirms (it also re-enables other programs' hooks, which the question says); "no" changes nothing.
 func TestDoctorDisableAllHooks(t *testing.T) {
 	sb := healthySandbox(t)
 	var root map[string]any
@@ -160,15 +161,35 @@ func TestDoctorDisableAllHooks(t *testing.T) {
 	if n == 0 || !strings.Contains(out, "disableAllHooks") {
 		t.Fatalf("disableAllHooks must be reported\n%s", out)
 	}
-	n, out = runDoctorTest(t, sb.env(nil, "s"), true)
-	if !strings.Contains(out, `"disableAllHooks": false`) {
-		t.Errorf("--fix must explain how to turn the hooks back on\n%s", out)
-	}
+	// "No": settings.json is left byte for byte and the problem remains.
+	n, out = runDoctorTest(t, sb.env(nil, "n"), true)
 	if after, _ := os.ReadFile(sb.settings); !bytes.Equal(b, after) {
-		t.Error("doctor must not rewrite disableAllHooks on its own")
+		t.Errorf("declining must not change settings.json\n%s", out)
 	}
 	if n == 0 {
-		t.Error("the problem remains until the user changes it")
+		t.Error("the problem remains after declining")
+	}
+	// "Sí": the switch is removed, other keys stay, a backup exists and doctor is clean.
+	n, out = runDoctorTest(t, sb.env(nil, "s"), true)
+	if !strings.Contains(out, "otros programas") {
+		t.Errorf("the question must say it also re-enables other programs' hooks\n%s", out)
+	}
+	after, _ := os.ReadFile(sb.settings)
+	var got map[string]any
+	if err := json.Unmarshal(after, &got); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got["disableAllHooks"]; ok {
+		t.Errorf("disableAllHooks still set:\n%s", after)
+	}
+	if _, ok := got["hooks"]; !ok {
+		t.Error("the hooks section was lost")
+	}
+	if baks, _ := filepath.Glob(sb.settings + ".bak-huddle-*"); len(baks) == 0 {
+		t.Error("no backup of settings.json")
+	}
+	if n != 0 {
+		t.Errorf("problems remain after the fix: %d\n%s", n, out)
 	}
 }
 

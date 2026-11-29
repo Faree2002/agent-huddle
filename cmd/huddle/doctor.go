@@ -297,7 +297,7 @@ func checkHooks(env doctorEnv) []finding {
 }
 
 func disabledHint(sp string) string {
-	return fmt.Sprintf(`abrí %s y cambiá "disableAllHooks": true por "disableAllHooks": false (o borrá esa línea); esa opción apaga también los hooks de otros programas, por eso doctor no la cambia solo`, sp)
+	return fmt.Sprintf(`abrí %s y cambiá "disableAllHooks": true por "disableAllHooks": false (o borrá esa línea), o corré huddle doctor --fix; esa opción apaga también los hooks de otros programas`, sp)
 }
 
 func appendOnce(list []string, s string) []string {
@@ -460,10 +460,33 @@ func applyRepair(w io.Writer, cfg *config.Config, env doctorEnv, r repair) {
 		}
 		fmt.Fprintf(w, "  Spool: %d archivo(s) dañado(s) apartados en %s\n", moved, filepath.Join(cfg.SpoolDir(), "bad"))
 	case repairDisabled:
-		sp, _ := claudeSettingsPath()
-		fmt.Fprintln(w, "  Hooks: no se cambia solo;", disabledHint(sp))
+		repairDisableAll(w, env)
 	case repairWebView2:
 		fmt.Fprintln(w, "  WebView2: Agent Huddle no lo instala. Descargalo de Microsoft:", webview2Link)
+	}
+}
+
+// repairDisableAll removes "disableAllHooks": true after the user confirms. The switch silences
+// every program's hooks, so the question says that turning it off re-enables them all.
+func repairDisableAll(w io.Writer, env doctorEnv) {
+	sp, err := claudeSettingsPath()
+	if err != nil {
+		fmt.Fprintln(w, "  Hooks:", err)
+		return
+	}
+	fmt.Fprintln(w, "  Archivo:", sp)
+	if !env.confirm(`  ¿Quitar "disableAllHooks": true? Vuelven a correr los hooks de Agent Huddle y también los de otros programas (antes se guarda una copia de settings.json)`) {
+		fmt.Fprintln(w, "  Hooks: no se modificó nada;", disabledHint(sp))
+		return
+	}
+	res, err := install.EnableHooks(sp, false)
+	if err != nil {
+		fmt.Fprintln(w, "  Hooks:", err)
+		return
+	}
+	fmt.Fprintln(w, "  Hooks: se quitó disableAllHooks; Claude Code vuelve a ejecutar los hooks.")
+	if res.BackupPath != "" {
+		fmt.Fprintln(w, "  Backup:", res.BackupPath)
 	}
 }
 
