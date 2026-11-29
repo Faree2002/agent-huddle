@@ -6,12 +6,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 
 ### Agregado
 - **Instalador `AgentHuddle-Setup-<versión>.exe`** (NSIS): asistente en español, sin permisos de administrador, opciones de acceso directo y acceso desde el celular, confirmación de los hooks en un cuadro de diálogo, registro en *Configuración → Aplicaciones* y desinstalador (quita hooks, accesos directos, programa e historial). Modo desatendido `/S [/LAN] [/NODESKTOP]`.
-- **App de escritorio en Windows** (`huddlew.exe app`): ventana propia con WebView2 y el ícono de Huddle, sin navegador ni consola; sigue en la bandeja del sistema al cerrar la ventana (abrir, abrir en el navegador, código para el celular, salir); una sola instancia, que trae la ventana al frente. Sin WebView2 abre el navegador.
+- **App de escritorio en Windows** (`huddlew.exe app`): ventana propia con WebView2 y el ícono de Huddle, sin navegador ni consola; sigue en la bandeja del sistema al cerrar la ventana (abrir, código para el celular, salir); una sola instancia, que trae la ventana al frente. Sin WebView2 Runtime avisa cómo instalarlo.
 - `install-hooks --gui`: muestra los cambios y pide confirmación en un cuadro de diálogo (lo usa el instalador).
 
 ### Cambiado
 - Los accesos directos abren la app (`huddlew.exe app [--lan]`) en vez de `huddle.exe serve --open` con consola.
-- `serve --open` con Huddle ya abierto abre el navegador en la instancia existente.
+- En Windows ya no hay modo navegador en la PC: `serve --open` se rechaza y remite a la app (`serve` sin `--open` sigue disponible). El celular sigue usando su navegador con `--lan`.
 
 ## [0.4.0] — 2026-11-29
 

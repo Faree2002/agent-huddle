@@ -38,7 +38,8 @@ var (
 )
 
 // runApp is what the "Agent Huddle" shortcut starts (as huddlew.exe, so no console): the server
-// plus a native window (WebView2) and a tray icon. Closing the window keeps Huddle running in the
+// plus a native window (WebView2) and a tray icon. On Windows this is the only interface on the
+// PC: there is no browser mode (phones on the LAN still use their browser with --lan). Closing the window keeps Huddle running in the
 // tray so events and alerts keep flowing; "Salir" in the tray menu stops it.
 func runApp(args []string) error {
 	fsg := flag.NewFlagSet("app", flag.ContinueOnError)
@@ -116,7 +117,6 @@ func trayReady(r *running, win *appWindow) {
 	systray.SetTooltip(appTitle + " " + version)
 	systray.SetOnTapped(win.Show)
 	open := systray.AddMenuItem("Abrir Agent Huddle", "Mostrar la ventana")
-	browser := systray.AddMenuItem("Abrir en el navegador", r.url)
 	var phone *systray.MenuItem
 	if r.lan != nil {
 		phone = systray.AddMenuItem("Acceso desde el celular…", "Dirección y código de acceso")
@@ -132,8 +132,6 @@ func trayReady(r *running, win *appWindow) {
 			select {
 			case <-open.ClickedCh:
 				win.Show()
-			case <-browser.ClickedCh:
-				openBrowser(r.url)
 			case <-phoneCh:
 				guiInfo("Acceso desde el celular", phoneText(r))
 			case <-quit.ClickedCh:
@@ -201,9 +199,10 @@ func (a *appWindow) loop() {
 	// WebView2 needs a single-threaded COM apartment on the thread that owns the window.
 	_ = windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED)
 	if _, err := webviewloader.GetInstalledVersion(); err != nil {
-		// No WebView2 Runtime (very rare on Windows 10/11): fall back to the default browser.
+		// No WebView2 Runtime (very rare on Windows 10/11). Huddle is an app only, so say how to
+		// get it instead of opening a browser.
 		for range a.reqs {
-			openBrowser(a.url)
+			guiInfo(appTitle, webview2Missing)
 		}
 		return
 	}
@@ -220,7 +219,7 @@ func (a *appWindow) loop() {
 			},
 		})
 		if w == nil {
-			openBrowser(a.url)
+			guiInfo(appTitle, webview2Missing)
 			continue
 		}
 		a.mu.Lock()
@@ -239,6 +238,11 @@ func (a *appWindow) loop() {
 		a.mu.Unlock()
 	}
 }
+
+const webview2Missing = "No se pudo abrir la ventana de Agent Huddle porque falta el componente " +
+	"Microsoft Edge WebView2 Runtime (viene con Windows 10 y 11 actualizados).\n\n" +
+	"Instalalo desde Windows Update o desde la página de Microsoft «WebView2 Runtime» y volvé a abrir " +
+	"Agent Huddle. Mientras tanto sigue funcionando en la bandeja y guardando los eventos."
 
 // scaled keeps the window inside small screens: at most 90% of the screen dimension.
 func scaled(want uint, metric uintptr) uint {

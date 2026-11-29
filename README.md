@@ -73,7 +73,7 @@ Descargá **`AgentHuddle-Setup-<versión>.exe`** desde [Releases](https://github
 
 Como el instalador no está firmado, Windows SmartScreen puede avisar: «Más información → Ejecutar de todas formas». Instalación desatendida: `AgentHuddle-Setup-<versión>.exe /S [/LAN] [/NODESKTOP]` (registra los hooks sin preguntar).
 
-**La app:** el acceso directo abre Agent Huddle en **su propia ventana** (WebView2, incluido en Windows 10/11), sin navegador ni consola. Al cerrar la ventana sigue funcionando en la **bandeja del sistema** (junto al reloj) para no perder alertas; desde su menú podés volver a abrirla, abrirla en el navegador, ver la dirección y el código para el celular, o **Salir**. Si abrís el acceso directo con Huddle ya abierto, trae la ventana al frente.
+**La app:** el acceso directo abre Agent Huddle en **su propia ventana** (WebView2, incluido en Windows 10/11), sin navegador ni consola. Al cerrar la ventana sigue funcionando en la **bandeja del sistema** (junto al reloj) para no perder alertas; desde su menú podés volver a abrirla, ver la dirección y el código para el celular, o **Salir**. Si abrís el acceso directo con Huddle ya abierto, trae la ventana al frente. En la PC no hay modo navegador: la interfaz es la app (el navegador solo lo usa el celular, con `--lan`).
 
 **Desinstalar:** *Configuración → Aplicaciones → Agent Huddle → Desinstalar*. Quita los hooks de Huddle (los de otros programas no se tocan), los accesos directos, el programa **y el historial** (`%LOCALAPPDATA%\AgentHuddle`).
 
@@ -135,7 +135,7 @@ Si movés el programa, repetí `setup` o `install-hooks`: los hooks guardan la r
 
 ### Iniciar
 
-Abrí el acceso directo **Agent Huddle** (ventana propia + ícono en la bandeja), o desde una consola: `huddle.exe serve --open` (en el navegador).
+Windows: abrí el acceso directo **Agent Huddle** (ventana propia + ícono en la bandeja), o `huddlew.exe app`. Linux y macOS: `huddle serve --open` (en el navegador).
 
 Usá Claude Code como siempre: las sesiones aparecen solas. Diagnóstico: `huddle.exe status`.
 
