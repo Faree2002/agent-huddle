@@ -183,7 +183,7 @@ Carpeta de datos: `%LOCALAPPDATA%\AgentHuddle` en Windows, o `~/.local/share/age
 | `lan-code`, `lan-secret` | Código de acceso y clave de sesión del modo `--lan`. |
 | `spool/` | Eventos pendientes mientras Huddle estaba cerrado (como máximo 50.000). Los que no se pueden cargar tras 3 intentos pasan a `spool/bad/`. |
 | `logs/` | Registro de la app (`huddle.log`, hasta 5 archivos de 1 MB) y del actualizador (`update.log`: búsqueda, descarga, verificación, rechazos con su motivo e instalación; misma rotación). Solo mensajes del sistema: nunca prompts, comandos ni contenido. Es lo primero que conviene mirar si algo falla. |
-| `backups/` | Copia de `huddle.db` hecha antes de cada actualización del esquema de la base (se guardan las 3 últimas). |
+| `backups/` | Copia de `huddle.db` hecha antes de cada actualización del esquema de la base (`huddle-schema<N>-<fecha>.db`, las 3 últimas) y antes de cada actualización del programa (`huddle-<versión>.db`, las 3 últimas). Si una actualización vuelve atrás, la base que usó la versión fallida queda junto a `huddle.db` como `huddle.failed-<fecha>.db` (no se borra). |
 | `huddle.corrupt-<fecha>.db` | Solo si la base estaba dañada: Huddle la aparta (no la borra), empieza una nueva y te avisa. |
 | `updates/` | Instalador descargado y verificado, esperando a que confirmes o salgas (se borra después de usarlo). |
 | `webview2/` | Perfil de la ventana de la app (WebView2). |

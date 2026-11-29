@@ -46,12 +46,17 @@ func runHealthcheck() error {
 	if err != nil {
 		return err
 	}
+	// The real token: ingestion stays closed to anyone without it, even on this temporary port.
+	token, err := cfg.Token(true)
+	if err != nil {
+		return err
+	}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return err
 	}
 	cfg.Port = ln.Addr().(*net.TCPAddr).Port // in memory only: the Host check expects this port
-	srv := server.New(cfg, st, "", static, version, log.New(io.Discard, "", 0))
+	srv := server.New(cfg, st, token, static, version, log.New(io.Discard, "", 0))
 	hs := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = hs.Serve(ln) }()
 	defer hs.Close()
