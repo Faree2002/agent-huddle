@@ -151,12 +151,12 @@ func trayReady(r *running, win *appWindow) {
 					switch {
 					case err == nil:
 						// The installer closes this app and reopens the new version in a few seconds.
-						systray.SetTooltip(appTitle + ": instalando " + ver + "…")
+						systray.SetTooltip(appTitle + ": " + trayT("tray.installing", "version", ver))
 						systray.Quit()
 					case errors.Is(err, errUpToDate):
-						guiInfo(appTitle, "Ya tenés la última versión ("+version+").")
+						guiInfo(appTitle, trayT("tray.up_to_date", "version", version))
 					default:
-						guiInfo(appTitle, "No se pudo buscar actualizaciones:\n\n"+err.Error())
+						guiInfo(appTitle, trayT("tray.update_failed", "error", err.Error()))
 					}
 				}()
 			case <-quit.ClickedCh:
