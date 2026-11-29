@@ -8,6 +8,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 - **Registro en archivo**: `logs\huddle.log` en la carpeta de datos, con rotación (5 × 1 MB). La app de Windows no tiene consola y antes no dejaba ningún rastro. Solo mensajes del sistema, nunca prompts ni contenido.
 - **Copia de la base antes de migrar**: antes de actualizar el esquema, `huddle.db` se copia a `backups\` (se guardan las 3 últimas). Si la copia falla, no se migra.
 - **Base dañada**: al abrir se corre `PRAGMA quick_check`. Si SQLite la reporta dañada, se aparta como `huddle.corrupt-<fecha>.db` (no se borra), se crea una nueva y la app avisa.
+- **Redacción de secretos**: se agregan claves de Stripe (`sk_live_`), tokens de GitLab (`glpat-`), npm (`npm_`), Hugging Face (`hf_`) y Google OAuth (`ya29.`), `Authorization: Basic`, `curl -u`/`--user`, `mysql -p<clave>` y `AccountKey=` (cadenas de conexión de Azure).
 
 ### Cambiado
 - `huddle status` abre la base en solo lectura: ya no la migra ni la modifica.
