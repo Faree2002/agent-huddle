@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Faree2002/agent-huddle/internal/config"
@@ -53,6 +54,34 @@ func TestUIHiddenProviders(t *testing.T) {
 	}
 	if got := getUI(t, e)["hidden_providers"]; len(got) != 0 {
 		t.Fatalf("not cleared: %v", got)
+	}
+}
+
+// A saved id that is no longer registered (a typo, or a provider removed in a later version) must
+// not lock the preference: GET drops it, and posting back what GET returned is accepted.
+func TestUIDropsUnregisteredSavedProvider(t *testing.T) {
+	e := start(t)
+	e.srv.uiMu.Lock()
+	e.cfg.UI = &config.UIPrefs{HiddenProviders: []string{claudecode.ID, "gone-provider"}}
+	e.srv.uiMu.Unlock()
+	got := getUI(t, e)
+	if !reflect.DeepEqual(got["hidden_providers"], []string{claudecode.ID}) {
+		t.Fatalf("GET kept unregistered id: %v", got["hidden_providers"])
+	}
+	body, _ := json.Marshal(got)
+	if r := postUI(t, e, e.base, string(body)); r.StatusCode != http.StatusOK {
+		t.Fatalf("posting back GET's value: %d", r.StatusCode)
+	}
+	// The absent-field path must not write the stale id back either.
+	e.srv.uiMu.Lock()
+	e.cfg.UI = &config.UIPrefs{HiddenProviders: []string{claudecode.ID, "gone-provider"}}
+	e.srv.uiMu.Unlock()
+	if r := postUI(t, e, e.base, `{"order":[],"hidden":[]}`); r.StatusCode != http.StatusOK {
+		t.Fatalf("old body: %d", r.StatusCode)
+	}
+	b, _ := os.ReadFile(filepath.Join(e.cfg.DataDir, "config.json"))
+	if strings.Contains(string(b), "gone-provider") {
+		t.Fatalf("stale id written back: %s", b)
 	}
 }
 
