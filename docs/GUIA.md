@@ -33,7 +33,7 @@ Como el instalador no está firmado, Windows SmartScreen puede avisar: «Más in
 
 **Actualizaciones automáticas:** la app busca versiones nuevas en Releases al abrirse y cada 6 horas. Si hay una, descarga el Setup.exe, verifica su SHA-256 con `SHA256SUMS.txt` y lo instala en silencio encima de la versión actual: conserva hooks, historial y opciones, y vuelve a abrir la app en unos segundos. No hace falta desinstalar nunca. Desde una versión final solo pasa a versiones finales; desde una prerelease (`-rc`) también toma prereleases nuevas. También podés forzarlo desde la bandeja («Buscar actualizaciones») o con `huddle.exe update`. Para apagarlo: `"auto_update": false` en `config.json`. Requiere que el repositorio sea público.
 
-**Desinstalar:** *Configuración → Aplicaciones → Agent Huddle → Desinstalar*. Quita los hooks de Huddle (los de otros programas no se tocan), los accesos directos, el programa **y el historial** (`%LOCALAPPDATA%\AgentHuddle`).
+**Desinstalar:** *Configuración → Aplicaciones → Agent Huddle → Desinstalar*. Quita los hooks de Huddle (los de otros programas no se tocan), los accesos directos y el programa. Una página pregunta qué hacer con tus datos: la casilla **«Conservar mi historial y configuración»** viene marcada y deja `%LOCALAPPDATA%\AgentHuddle` como está (si reinstalás, se vuelve a usar); desmarcada, lo borra. La desinstalación silenciosa (`uninstall.exe /S`) siempre conserva los datos. `huddle.exe uninstall` (consola) tampoco borra datos.
 
 ### Windows: zip con instalador de consola
 

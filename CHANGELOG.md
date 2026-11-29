@@ -15,6 +15,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 
 ### Cambiado
 - `huddle status` abre la base en solo lectura: ya no la migra ni la modifica.
+- **El desinstalador de Windows ya no borra el historial sin preguntar**: una página con la casilla «Conservar mi historial y configuración», marcada por defecto, decide si se borra `%LOCALAPPDATA%\AgentHuddle`. Con `/S` se conserva siempre. La ayuda de `huddle uninstall` lo aclara.
 - El servidor atiende la interfaz y los hooks enseguida; el spool pendiente se carga en segundo plano.
 - Sin argumentos y sin una consola interactiva (por ejemplo, un hook que perdió sus argumentos), `huddle` termina en silencio con código 0 en vez de abrir el instalador o mostrar la ayuda.
 

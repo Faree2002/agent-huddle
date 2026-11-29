@@ -37,7 +37,9 @@ const usage = `Agent Huddle %s — centro de operaciones para agentes de Claude 
 Uso:
   huddle setup [--yes] [--lan]            Instala todo: copia el programa, registra los hooks (pide
                                           confirmación) y crea el acceso directo "Agent Huddle"
-  huddle uninstall [--yes]                Quita los hooks y los accesos directos (no borra datos)
+  huddle uninstall [--yes]                Quita los hooks y los accesos directos; conserva el historial
+                                          y la configuración (el desinstalador de Windows pregunta si
+                                          borrarlos; con /S los conserva)
   huddle app [--lan]                      Abre Agent Huddle en su propia ventana, con ícono en la bandeja
                                           (Windows; en otros sistemas equivale a serve --open)
   huddle serve [--port N] [--open] [--lan]  Inicia solo el servidor (--open abre el navegador; no en Windows)

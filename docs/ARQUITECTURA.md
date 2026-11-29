@@ -43,7 +43,7 @@ Fuera de casa, la intervención se hace con **Remote Control** (app de Claude). 
 ## 4. Componentes (carpetas)
 
 ```
-cmd/huddle/                   CLI (hook, serve, app, setup, uninstall, install-hooks, status) + app WebView2/bandeja + actualizaciones
+cmd/huddle/                   CLI (hook, serve, app, setup, uninstall, install-hooks, status, doctor, diagnostics, backup, restore) + app WebView2/bandeja + actualizaciones
 internal/core/                eventos canónicos, procedencia, capacidades, interfaz Adapter (no conoce a ningún proveedor)
 internal/pipeline/            sobres v1/v2, identificación del proveedor, validación, rechazos
 internal/providers/           registro de adaptadores

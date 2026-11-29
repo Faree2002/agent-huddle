@@ -8,7 +8,9 @@
 ; %LOCALAPPDATA%\Programs\AgentHuddle (la misma carpeta que "huddle setup", así que actualiza
 ; también una instalación hecha con el zip). Los hooks de Claude Code se muestran en un cuadro de
 ; diálogo y solo se registran si el usuario dice que sí (huddlew.exe install-hooks --gui).
-; El desinstalador quita los hooks, los accesos directos, el programa y el historial.
+; El desinstalador quita los hooks, los accesos directos y el programa. El historial y la
+; configuración se conservan salvo que el usuario desmarque «Conservar mi historial y
+; configuración»; en modo silencioso (/S) se conservan siempre.
 
 Unicode true
 ManifestDPIAware true
@@ -73,6 +75,7 @@ Page custom OptionsPage OptionsLeave
 !insertmacro MUI_PAGE_FINISH
 
 !insertmacro MUI_UNPAGE_CONFIRM
+UninstPage custom un.KeepDataPage un.KeepDataLeave
 !insertmacro MUI_UNPAGE_INSTFILES
 
 !insertmacro MUI_LANGUAGE "Spanish"
@@ -84,6 +87,8 @@ Var WantDesktop
 Var WantLan
 Var AppArgs
 Var IsUpdate
+Var KeepDataCheck
+Var KeepData
 
 Function .onInit
   StrCpy $WantDesktop ${BST_CHECKED}
@@ -142,6 +147,31 @@ FunctionEnd
 Function OptionsLeave
   ${NSD_GetState} $DesktopCheck $WantDesktop
   ${NSD_GetState} $LanCheck $WantLan
+FunctionEnd
+
+; Uninstaller: keep the data unless the user unticks the box. With /S the page is skipped, so
+; the default (keep) always applies.
+Function un.onInit
+  StrCpy $KeepData ${BST_CHECKED}
+FunctionEnd
+
+Function un.KeepDataPage
+  !insertmacro MUI_HEADER_TEXT "Tus datos" "Elegí si querés conservar el historial de Agent Huddle."
+  nsDialogs::Create 1018
+  Pop $Dialog
+  ${If} $Dialog == error
+    Abort
+  ${EndIf}
+  ${NSD_CreateCheckbox} 0 0 100% 12u "Conservar mi historial y configuración"
+  Pop $KeepDataCheck
+  ${NSD_SetState} $KeepDataCheck $KeepData
+  ${NSD_CreateLabel} 12u 16u 95% 48u "Quedan en $LOCALAPPDATA\AgentHuddle: el historial, la configuración, las copias de seguridad y los logs. Si volvés a instalar Agent Huddle, los usa de nuevo.$\r$\n$\r$\nDesmarcala para borrarlos también (no se puede deshacer)."
+  Pop $0
+  nsDialogs::Show
+FunctionEnd
+
+Function un.KeepDataLeave
+  ${NSD_GetState} $KeepDataCheck $KeepData
 FunctionEnd
 
 ; Closes Agent Huddle (the app and any "huddle serve" console) so its files can be replaced.
@@ -247,9 +277,14 @@ Section "Uninstall"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
 
-  ; History, configuration, access codes and the WebView2 profile.
-  DetailPrint "Borrando el historial y la configuración de Agent Huddle..."
-  RMDir /r "$LOCALAPPDATA\AgentHuddle"
+  ; History, configuration, access codes, backups, logs and the WebView2 profile: only when the
+  ; user unticked "Conservar mi historial y configuración" (never with /S).
+  ${If} $KeepData == ${BST_UNCHECKED}
+    DetailPrint "Borrando el historial y la configuración de Agent Huddle..."
+    RMDir /r "$LOCALAPPDATA\AgentHuddle"
+  ${Else}
+    DetailPrint "Se conservan el historial y la configuración en $LOCALAPPDATA\AgentHuddle."
+  ${EndIf}
 
   DeleteRegKey HKCU "${UNINSTKEY}"
 SectionEnd
