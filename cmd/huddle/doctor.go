@@ -195,34 +195,30 @@ func readHookEntries(path string) ([]hookEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	var root struct {
-		Hooks map[string][]struct {
-			Hooks []json.RawMessage `json:"hooks"`
-		} `json:"hooks"`
-	}
+	// Loose decoding, like install.Status: entries of other shapes are not ours and are skipped.
+	var root map[string]any
 	if err := json.Unmarshal(b, &root); err != nil {
 		return nil, fmt.Errorf("%s no es JSON válido: %w", path, err)
 	}
+	hooks, _ := root["hooks"].(map[string]any)
 	var out []hookEntry
 	for _, ev := range install.ObservedEvents {
-		for _, g := range root.Hooks[ev] {
-			for _, raw := range g.Hooks {
-				var h struct {
-					Command string `json:"command"`
-					Args    []any  `json:"args"`
-					Async   any    `json:"async"`
-				}
-				if json.Unmarshal(raw, &h) != nil {
-					continue
-				}
-				e := hookEntry{Event: ev, Command: h.Command}
+		groups, _ := hooks[ev].([]any)
+		for _, g := range groups {
+			gm, _ := g.(map[string]any)
+			hs, _ := gm["hooks"].([]any)
+			for _, h := range hs {
+				hm, _ := h.(map[string]any)
+				e := hookEntry{Event: ev}
+				e.Command, _ = hm["command"].(string)
+				e.Async, _ = hm["async"].(bool)
+				args, _ := hm["args"].([]any)
 				ours := false
-				for _, a := range h.Args {
+				for _, a := range args {
 					s, _ := a.(string)
 					e.Args = append(e.Args, s)
 					ours = ours || s == install.Marker
 				}
-				e.Async, _ = h.Async.(bool)
 				if ours {
 					out = append(out, e)
 				}
