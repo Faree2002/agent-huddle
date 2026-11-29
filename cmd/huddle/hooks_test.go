@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Faree2002/agent-huddle/internal/install"
+	"github.com/Faree2002/agent-huddle/internal/providers/claudecode"
 )
 
 func installedExe(t *testing.T, settings string) string {
@@ -54,6 +55,31 @@ func TestInstallHooksOnlyExistingDoesNotAdd(t *testing.T) {
 	}
 	if ents, _ := os.ReadDir(dir); len(ents) != 1 {
 		t.Errorf("backup or temp files written: %v", ents)
+	}
+}
+
+// S5: with only some hooks registered (a user removed the rest, or a newer version observes more
+// events), --only-existing refreshes those and adds none.
+func TestInstallHooksOnlyExistingKeepsPartialSet(t *testing.T) {
+	settings := filepath.Join(t.TempDir(), "settings.json")
+	first := install.ObservedEvents[0]
+	if _, err := install.InstallFor(settings, `C:\old\huddlew.exe`, claudecode.ID, []string{first}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := captureStdout(t, func() error {
+		return installHooks([]string{"--only-existing", "--settings", settings, "--exe", `C:\new\huddlew.exe`}, false)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	inst, _, _, err := install.Status(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inst) != 1 || inst[0] != first {
+		t.Fatalf("installed events = %v, want only %s", inst, first)
+	}
+	if got := installedExe(t, settings); !strings.Contains(got, `C:\\new\\huddlew.exe`) {
+		t.Fatalf("the remaining hook was not refreshed:\n%s", got)
 	}
 }
 
