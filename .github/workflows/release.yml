@@ -51,6 +51,8 @@ jobs:
           if gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" dist/*.zip dist/*.exe dist/SHA256SUMS.txt --clobber -R "$GITHUB_REPOSITORY"
           else
+            # A version with a suffix (0.5.0-rc1) is published as a prerelease.
+            pre=(); [[ "${{ steps.v.outputs.version }}" == *-* ]] && pre=(--prerelease)
             gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.exe dist/SHA256SUMS.txt -R "$GITHUB_REPOSITORY" \
-              --title "Agent Huddle ${{ steps.v.outputs.version }}" --generate-notes
+              --title "Agent Huddle ${{ steps.v.outputs.version }}" --generate-notes "${pre[@]}"
           fi
