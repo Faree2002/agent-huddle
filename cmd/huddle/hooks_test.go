@@ -154,13 +154,26 @@ func TestInstallHooksOnlyExistingReportsWriteError(t *testing.T) {
 	if _, err := install.Install(settings, `C:\old\huddlew.exe`, false); err != nil {
 		t.Fatal(err)
 	}
+	// A read-only file blocks the write on Windows; a read-only folder blocks the temporary file
+	// and the rename on Unix.
+	dir := filepath.Dir(settings)
 	if err := os.Chmod(settings, 0o444); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(settings, 0o644) })
-	if f, err := os.OpenFile(settings, os.O_WRONLY, 0); err == nil {
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = os.Chmod(dir, 0o755)
+		_ = os.Chmod(settings, 0o644)
+	})
+	if f, err := os.CreateTemp(dir, "probe"); err == nil {
 		f.Close()
-		t.Skip("settings.json is still writable after chmod (running as root?)")
+		_ = os.Remove(f.Name())
+		if g, err := os.OpenFile(settings, os.O_WRONLY, 0); err == nil {
+			g.Close()
+			t.Skip("settings.json and its folder are still writable (running as root?)")
+		}
 	}
 	_, err := captureStdout(t, func() error {
 		return installHooks([]string{"--only-existing", "--settings", settings, "--exe", `C:\new\huddlew.exe`}, false)
