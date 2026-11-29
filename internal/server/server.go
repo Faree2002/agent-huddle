@@ -51,7 +51,17 @@ type Server struct {
 	LAN *LAN
 	// LostGrace: a session is only marked lost if its process is gone AND it was quiet this long.
 	LostGrace time.Duration
+
+	// ingestFn stores one spooled envelope (s.ingest; replaced in tests).
+	ingestFn func(core.Envelope, string) error
+	// drainMu keeps spool drains from overlapping; spoolFails counts failures per file (under drainMu).
+	drainMu    sync.Mutex
+	spoolFails map[string]int
 }
+
+// maxSpoolAttempts: a spooled file that fails this many times for its own reasons (not a
+// storage outage) is moved to spool/bad so it cannot hold up the files behind it.
+const maxSpoolAttempts = 3
 
 func init() {
 	// Go's mime table does not know the web app manifest extension.
@@ -62,8 +72,11 @@ func New(cfg *config.Config, st *store.Store, token string, static fs.FS, versio
 	if lg == nil {
 		lg = log.New(os.Stderr, "huddle ", log.LstdFlags)
 	}
-	return &Server{Cfg: cfg, Store: st, Token: token, Static: static, Version: version, Log: lg,
-		hub: newHub(), stop: make(chan struct{}), LostGrace: 20 * time.Second, rejectSeen: map[string]int{}}
+	s := &Server{Cfg: cfg, Store: st, Token: token, Static: static, Version: version, Log: lg,
+		hub: newHub(), stop: make(chan struct{}), LostGrace: 20 * time.Second, rejectSeen: map[string]int{},
+		spoolFails: map[string]int{}}
+	s.ingestFn = s.ingest
+	return s
 }
 
 // Handler builds the HTTP routes.
@@ -430,8 +443,11 @@ func (s *Server) Run(ln net.Listener) error {
 	go s.loop(time.Second, s.drainSpool)
 	go s.loop(15*time.Second, s.checkLiveness)
 	go s.loop(6*time.Hour, s.prune)
-	s.drainSpool()
-	s.prune()
+	// In the background: a large spool or a long prune must not delay the UI and the hooks.
+	go func() {
+		s.drainSpool()
+		s.prune()
+	}()
 	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	err := srv.Serve(ln)
 	s.Stop()
@@ -455,6 +471,10 @@ func (s *Server) loop(every time.Duration, f func()) {
 
 // drainSpool ingests events the hook could not deliver (Huddle was closed or busy).
 func (s *Server) drainSpool() {
+	if !s.drainMu.TryLock() {
+		return // a drain is already running; the next tick picks up what is left
+	}
+	defer s.drainMu.Unlock()
 	dir := s.Cfg.SpoolDir()
 	ents, err := os.ReadDir(dir)
 	if err != nil {
@@ -478,11 +498,25 @@ func (s *Server) drainSpool() {
 			s.quarantine(p, n)
 			continue
 		}
-		if err := s.ingest(env, core.OriginDeferred); err != nil {
-			// Storage failure (e.g. disk full): keep the file and retry on the next cycle.
-			s.Log.Printf("spool %s: %v (se reintentará)", n, err)
-			return
+		if err := s.ingestFn(env, core.OriginDeferred); err != nil {
+			if store.IsTransient(err) {
+				// Storage outage (disk full, locked…): keep everything and retry on the next cycle.
+				s.Log.Printf("spool %s: %v (se reintentará)", n, err)
+				return
+			}
+			// A problem with this file: skip it so it does not block the rest; after a few
+			// attempts, set it aside.
+			s.spoolFails[n]++
+			if s.spoolFails[n] >= maxSpoolAttempts {
+				delete(s.spoolFails, n)
+				s.quarantine(p, n)
+				s.Log.Printf("spool %s: %v; falló %d veces, se apartó en spool/bad", n, err, maxSpoolAttempts)
+			} else {
+				s.Log.Printf("spool %s: %v (intento %d de %d)", n, err, s.spoolFails[n], maxSpoolAttempts)
+			}
+			continue
 		}
+		delete(s.spoolFails, n)
 		_ = os.Remove(p)
 	}
 }

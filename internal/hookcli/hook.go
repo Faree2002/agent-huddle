@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Faree2002/agent-huddle/internal/config"
@@ -27,10 +28,12 @@ import (
 )
 
 const (
-	maxStdin      = 16 << 20 // hard cap on what we read from the AI tool
-	maxSpoolFiles = 50000
-	postTimeout   = 1500 * time.Millisecond
+	maxStdin    = 16 << 20 // hard cap on what we read from the AI tool
+	postTimeout = 1500 * time.Millisecond
 )
+
+// maxSpoolFiles caps the spool so a server that never starts cannot fill the disk (a var for tests).
+var maxSpoolFiles = 50000
 
 // Envelope is kept as an alias for callers that predate the core package.
 type Envelope = core.Envelope
@@ -119,11 +122,8 @@ func spool(cfg *config.Config, body []byte, ts int64) {
 		return
 	}
 	dir := cfg.SpoolDir()
-	// Cheap, occasional guard so a never-started server cannot fill the disk.
-	if rand.Intn(50) == 0 {
-		if ents, err := os.ReadDir(dir); err == nil && len(ents) > maxSpoolFiles {
-			return
-		}
+	if spoolFull(dir) {
+		return
 	}
 	name := fmt.Sprintf("%020d-%d-%04d.json", ts, os.Getpid(), rand.Intn(10000))
 	tmp := filepath.Join(dir, name+".tmp")
@@ -131,4 +131,28 @@ func spool(cfg *config.Config, body []byte, ts int64) {
 		return
 	}
 	_ = os.Rename(tmp, filepath.Join(dir, name))
+}
+
+// spoolFull reports whether the spool already holds maxSpoolFiles events. It stops reading the
+// directory at the limit, so the check stays cheap when the spool is empty (the normal case).
+func spoolFull(dir string) bool {
+	f, err := os.Open(dir)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	n := 0
+	for {
+		names, err := f.Readdirnames(1024)
+		for _, name := range names {
+			if strings.HasSuffix(name, ".json") {
+				if n++; n >= maxSpoolFiles {
+					return true
+				}
+			}
+		}
+		if err != nil || len(names) == 0 {
+			return false
+		}
+	}
 }
