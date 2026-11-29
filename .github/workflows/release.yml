@@ -1,11 +1,18 @@
 name: release
 
 # Al subir un tag vX.Y.Z se compila el paquete de Windows y se publica en GitHub Releases.
-# "Run workflow" (manual) solo compila y deja el zip como artefacto, sin publicar.
+# "Run workflow" (manual) solo compila y deja los archivos como artefacto, salvo que se indique un
+# tag: entonces crea ese tag sobre el commit compilado y publica la release.
+# Las versiones con sufijo (v0.5.0-rc1) se publican como prerelease.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Publicar con este tag (ej. v0.5.0-rc1). Vacío: solo compilar."
+        required: false
+        default: ""
 
 # Read-only by default; only the job that publishes the release can write.
 permissions:
@@ -27,9 +34,19 @@ jobs:
         run: go test -race ./...
       - name: Versión
         id: v
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT";
-          else echo "version=0.0.0-dev.${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"; fi
+          if [[ -n "$INPUT_TAG" ]]; then
+            [[ "$INPUT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "tag inválido: $INPUT_TAG" >&2; exit 1; }
+            TAG="$INPUT_TAG"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then TAG="$GITHUB_REF_NAME"
+          else TAG=""; fi
+          if [[ -n "$TAG" ]]; then
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"; echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=0.0.0-dev.${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
       - name: Instalar NSIS (Setup.exe)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis
       - name: Compilar paquete de Windows
@@ -42,17 +59,20 @@ jobs:
             dist/*.exe
             dist/SHA256SUMS.txt
       - name: Publicar release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.v.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.tag }}
+          VERSION: ${{ steps.v.outputs.version }}
         # Works both for a pushed tag and for a release created on the GitHub website
         # (which creates the tag first): in that case the files are attached to it.
         run: |
-          if gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/*.zip dist/*.exe dist/SHA256SUMS.txt --clobber -R "$GITHUB_REPOSITORY"
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.zip dist/*.exe dist/SHA256SUMS.txt --clobber -R "$GITHUB_REPOSITORY"
           else
             # A version with a suffix (0.5.0-rc1) is published as a prerelease.
-            pre=(); [[ "${{ steps.v.outputs.version }}" == *-* ]] && pre=(--prerelease)
-            gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.exe dist/SHA256SUMS.txt -R "$GITHUB_REPOSITORY" \
-              --title "Agent Huddle ${{ steps.v.outputs.version }}" --generate-notes "${pre[@]}"
+            pre=(); [[ "$VERSION" == *-* ]] && pre=(--prerelease)
+            # --target creates the tag on the commit just built when it does not exist yet.
+            gh release create "$TAG" dist/*.zip dist/*.exe dist/SHA256SUMS.txt -R "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "Agent Huddle $VERSION" --generate-notes "${pre[@]}"
           fi
