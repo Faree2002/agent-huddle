@@ -98,6 +98,10 @@ func runApp(args []string) error {
 	}()
 	win.Show()
 
+	// Automatic updates: when one starts, close so the installer can replace the files; it
+	// reopens the new version.
+	go autoUpdate(r.cfg, func(string) { systray.Quit() })
+
 	systray.Run(func() { trayReady(r, win) }, func() {
 		win.Close()
 		if !external {
@@ -121,6 +125,7 @@ func trayReady(r *running, win *appWindow) {
 	if r.lan != nil {
 		phone = systray.AddMenuItem("Acceso desde el celular…", "Dirección y código de acceso")
 	}
+	upd := systray.AddMenuItem("Buscar actualizaciones", "Versión instalada: "+version)
 	systray.AddSeparator()
 	quit := systray.AddMenuItem("Salir", "Cerrar Agent Huddle (los eventos se siguen guardando y se cargan al volver a abrirlo)")
 	var phoneCh chan struct{}
@@ -134,6 +139,22 @@ func trayReady(r *running, win *appWindow) {
 				win.Show()
 			case <-phoneCh:
 				guiInfo("Acceso desde el celular", phoneText(r))
+			case <-upd.ClickedCh:
+				go func() {
+					upd.Disable()
+					defer upd.Enable()
+					ver, err := checkAndInstall(r.cfg)
+					switch {
+					case err == nil:
+						// The installer closes this app and reopens the new version in a few seconds.
+						systray.SetTooltip(appTitle + ": instalando " + ver + "…")
+						systray.Quit()
+					case errors.Is(err, errUpToDate):
+						guiInfo(appTitle, "Ya tenés la última versión ("+version+").")
+					default:
+						guiInfo(appTitle, "No se pudo buscar actualizaciones:\n\n"+err.Error())
+					}
+				}()
 			case <-quit.ClickedCh:
 				systray.Quit()
 				return

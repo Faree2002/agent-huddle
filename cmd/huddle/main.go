@@ -45,6 +45,8 @@ Uso:
   huddle install-hooks [--dry-run] [--gui]  Registra los hooks de observación (--provider claude-code)
   huddle uninstall-hooks [--dry-run]      Quita únicamente los hooks de Agent Huddle
   huddle status                           Diagnóstico: servidor, hooks, base de datos, spool
+  huddle update [--check]                 Busca una versión nueva y la instala (Windows); la app lo
+                                          hace sola cada 6 h salvo "auto_update": false en config.json
   huddle version
 
 Opciones de install/uninstall:
@@ -92,6 +94,8 @@ func main() {
 		exitIf(installHooks(args, true))
 	case "status":
 		exitIf(status())
+	case "update":
+		exitIf(runUpdate(args))
 	case "version", "--version", "-v":
 		fmt.Println("agent-huddle", version)
 	case "help", "--help", "-h":

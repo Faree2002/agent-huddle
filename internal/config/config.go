@@ -28,7 +28,15 @@ type Config struct {
 	RetentionDays int `json:"retention_days"`
 	// UI holds the interface layout chosen in the web UI (Ajustes). nil = defaults.
 	UI *UIPrefs `json:"ui,omitempty"`
+	// AutoUpdate: the Windows app installs new releases by itself. nil = on; false turns it off.
+	AutoUpdate *bool `json:"auto_update,omitempty"`
 }
+
+// AutoUpdateEnabled reports whether the app should update itself (default: yes).
+func (c *Config) AutoUpdateEnabled() bool { return c.AutoUpdate == nil || *c.AutoUpdate }
+
+// UpdatesDir is where downloaded installers are kept until they run.
+func (c *Config) UpdatesDir() string { return filepath.Join(c.DataDir, "updates") }
 
 // DataDir returns the per-user data directory.
 // Windows: %LOCALAPPDATA%\AgentHuddle. Others: $XDG_DATA_HOME/agent-huddle or ~/.local/share/agent-huddle.
