@@ -128,9 +128,13 @@ Opcional, en `config.json` dentro de la carpeta de datos (ver [`config.example.j
 | `listen` | `"127.0.0.1"` | Solo se admite `127.0.0.1`. Para la red local se usa `serve --lan`. |
 | `retention_days` | `30` | Días que se guardan los eventos y las sesiones cerradas. |
 | `auto_update` | `true` | Windows: la app instala sola las versiones nuevas. `false` lo apaga (seguís pudiendo usar `huddle.exe update`). |
-| `ui` | — | Preferencias de paneles de la interfaz anterior; la interfaz actual no las usa. |
+| `ui` | — | Preferencias de la interfaz. `ui.hidden_providers` es la lista de proveedores ocultos (ver «Proveedores» abajo); `order` y `hidden` son de la interfaz anterior y la actual no los usa. |
 
 Variables de entorno: `AGENT_HUDDLE_HOME` (otra carpeta de datos), `AGENT_HUDDLE_PORT` (otro puerto) y `CLAUDE_CONFIG_DIR` (la de Claude Code).
+
+### Proveedores
+
+El botón **Proveedores** de la cabecera (o **Proveedores…** en el menú de la bandeja) muestra los proveedores de agentes que esta versión sabe leer. Solo aparecen los que tienen un adaptador incluido; hoy es Claude Code. Para cada uno se ve el estado del adaptador, las versiones probadas, si los hooks están instalados, el último evento recibido y qué puede ver Agent Huddle, con la nota de cada limitación y dónde se verificó. Las funciones de control (aprobar, denegar, pausar, interrumpir, enviar mensajes) figuran como desactivadas. Si desmarcás **Mostrar en el panel**, las sesiones de ese proveedor dejan de aparecer en el panel, en «Te necesitan» y en la actividad, pero sus eventos se siguen recibiendo y guardando; al volver a marcarlo reaparecen. **Ver cómo instalar los hooks** solo muestra el comando `huddle install-hooks`: la interfaz nunca modifica `settings.json`. Un proveedor nuevo se agrega con un adaptador en el código (ver [`ARQUITECTURA.md`](ARQUITECTURA.md)).
 
 ## Datos y privacidad
 

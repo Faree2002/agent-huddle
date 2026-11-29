@@ -191,18 +191,25 @@ func TestJSHasNoHardcodedSpanish(t *testing.T) {
 }
 
 // Accessibility of the session drawer: it is a modal dialog with a name.
+// The providers panel follows the same pattern and shares the focus code.
 func TestDrawerIsAccessibleModal(t *testing.T) {
 	b, _ := fs.ReadFile(Files, "index.html")
-	m := regexp.MustCompile(`<aside[^>]*id="drawer"[^>]*>`).FindString(string(b))
-	for _, want := range []string{`role="dialog"`, `aria-modal="true"`, `aria-labelledby="drawer-title"`} {
-		if !strings.Contains(m, want) {
-			t.Errorf("drawer tag %q lacks %s", m, want)
+	for _, id := range []string{"drawer", "providers"} {
+		m := regexp.MustCompile(`<aside[^>]*id="` + id + `"[^>]*>`).FindString(string(b))
+		if m == "" {
+			t.Errorf("no <aside id=%q>", id)
+			continue
+		}
+		for _, want := range []string{`role="dialog"`, `aria-modal="true"`, `aria-labelledby="` + id + `-title"`} {
+			if !strings.Contains(m, want) {
+				t.Errorf("%s tag %q lacks %s", id, m, want)
+			}
 		}
 	}
 	js, _ := fs.ReadFile(Files, "app.js")
-	for _, want := range []string{"trapFocus", "drawerOpener"} {
+	for _, want := range []string{"trapFocus", "restoreFocus", "openModal('drawer'", "openModal('providers'"} {
 		if !strings.Contains(string(js), want) {
-			t.Errorf("app.js lacks %s (focus trap / focus return for the drawer)", want)
+			t.Errorf("app.js lacks %s (focus trap / focus return for the modal panels)", want)
 		}
 	}
 }

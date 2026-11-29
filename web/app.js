@@ -11,6 +11,8 @@ const S = {
   showEnded: false, feed: 'all', conn: 'connecting',
   drawer: null,      // {sid, aid}
   canFocus: false,   // "Ir a la sesión" works here (Windows, on this PC)
+  controlEnabled: false,
+  ui: null, hiddenProv: new Set(), // providers hidden from the panel (display only: still stored)
 };
 const ERROR_TYPES = new Set(['tool.failed', 'turn.failed', 'permission.denied']);
 const RUN = new Set(['working', 'tool']);
@@ -183,6 +185,19 @@ async function loadProviders() {
   const d = await r.json();
   S.providers = new Map(d.providers.map((p) => [p.id, p]));
   S.capKeys = d.capability_keys;
+  S.controlEnabled = !!d.control_enabled;
+}
+// Interface preferences saved in config.json (GET/POST api/ui). Only hidden_providers is used
+// here; the rest is sent back unchanged.
+async function loadUI() {
+  try {
+    const r = await fetch('api/ui', { cache: 'no-store' });
+    if (r.ok) setUI(await r.json());
+  } catch { /* offline: every provider shown */ }
+}
+function setUI(u) {
+  S.ui = u;
+  S.hiddenProv = new Set(u.hidden_providers || []);
 }
 async function loadHealth() {
   try {
@@ -292,7 +307,11 @@ function render() {
   if (S.drawer) renderDrawerLive();
 }
 
-const liveSessions = () => [...S.sessions.values()].filter((s) => !CLOSED.has(s.state));
+// Sessions and events of a provider hidden in the providers panel are left out of every view;
+// they are still received and kept in S.
+const shownSession = (s) => !!s && !S.hiddenProv.has(s.provider);
+const shownEvent = (e) => !S.hiddenProv.has(e.provider || S.sessions.get(e.session_id)?.provider);
+const liveSessions = () => [...S.sessions.values()].filter((s) => shownSession(s) && !CLOSED.has(s.state));
 
 function renderStatus() {
   const box = $('status');
@@ -336,14 +355,14 @@ function attentionItems() {
   const items = [];
   for (const q of S.requests.values()) {
     const s = S.sessions.get(q.session_id);
-    if (s && !CLOSED.has(s.state)) items.push({ kind: 'request', sev: 'warn', ts: q.created_at, q, sid: q.session_id, aid: q.agent_id });
+    if (shownSession(s) && !CLOSED.has(s.state)) items.push({ kind: 'request', sev: 'warn', ts: q.created_at, q, sid: q.session_id, aid: q.agent_id });
   }
   for (const s of S.sessions.values()) {
-    if (s.state === 'lost') items.push({ kind: 'lost', sev: 'bad', ts: s.ended_at || s.last_event_at, sid: s.session_id, aid: 'main' });
+    if (s.state === 'lost' && shownSession(s)) items.push({ kind: 'lost', sev: 'bad', ts: s.ended_at || s.last_event_at, sid: s.session_id, aid: 'main' });
   }
   for (const a of S.agents.values()) {
     const s = S.sessions.get(a.session_id);
-    if (!s || CLOSED.has(s.state)) continue;
+    if (!shownSession(s) || CLOSED.has(s.state)) continue;
     if (a.state === 'error') items.push({ kind: 'api', sev: 'bad', ts: a.state_since, a, sid: a.session_id, aid: a.agent_id });
     else if (a.consecutive_failures >= 3 && a.state !== 'finished') items.push({ kind: 'loop', sev: 'bad', ts: a.last_event_at, a, sid: a.session_id, aid: a.agent_id });
   }
@@ -406,15 +425,17 @@ function renderAttention() {
 
 const KIND_ORDER = { attention: 0, bad: 1, busy: 2, idle: 3, closed: 4 };
 function renderSessions() {
-  const all = [...S.sessions.values()];
+  const all = [...S.sessions.values()].filter(shownSession);
+  const hiddenN = S.sessions.size - all.length;
   const closedN = all.filter((s) => CLOSED.has(s.state) && s.state !== 'lost').length;
   $('show-ended-label').textContent = t('sessions.show_ended', { n: closedN });
   $('show-ended').parentElement.hidden = closedN === 0;
   const shown = all.filter((s) => S.showEnded || !CLOSED.has(s.state) || s.state === 'lost');
   $('session-count').textContent = shown.filter((s) => !CLOSED.has(s.state)).length || '';
   const box = $('sessions');
-  if (!all.length) { box.replaceChildren(welcome()); return; }
-  if (!shown.length) { box.replaceChildren(el('div', { class: 'empty', text: t('sessions.none_open') })); return; }
+  const hiddenNote = hiddenN ? el('p', { class: 'hint', text: t(hiddenN === 1 ? 'sessions.hidden_one' : 'sessions.hidden', { n: hiddenN }) }) : null;
+  if (!S.sessions.size) { box.replaceChildren(welcome()); return; }
+  if (!shown.length) { box.replaceChildren(...[hiddenNote, all.length ? el('div', { class: 'empty', text: t('sessions.none_open') }) : null].filter(Boolean)); return; }
   const byProject = new Map();
   for (const s of shown) {
     if (!byProject.has(s.project_id)) byProject.set(s.project_id, []);
@@ -424,7 +445,7 @@ function renderSessions() {
     list.sort((x, y) => KIND_ORDER[x.st.kind] - KIND_ORDER[y.st.kind] || y.s.last_event_at - x.s.last_event_at);
     return { pid, list, best: KIND_ORDER[list[0].st.kind], last: Math.max(...list.map((x) => x.s.last_event_at)) };
   }).sort((a, b) => a.best - b.best || b.last - a.last);
-  box.replaceChildren(...groups.map(({ pid, list }) => {
+  box.replaceChildren(...[hiddenNote].filter(Boolean), ...groups.map(({ pid, list }) => {
     const p = S.projects.get(pid);
     return el('section', { class: 'project' },
       el('div', { class: 'project-head' },
@@ -521,7 +542,7 @@ function renderTimeline() {
   if ($('activity').hidden) return;
   const box = $('timeline');
   if (S.feed === 'errors') {
-    const items = S.errors.filter((e) => ERROR_TYPES.has(e.event_type || legacyType(e))).map((e) => timelineItem(e));
+    const items = S.errors.filter((e) => shownEvent(e) && ERROR_TYPES.has(e.event_type || legacyType(e))).map((e) => timelineItem(e));
     for (const r of S.rejects) {
       items.push(el('li', { class: 'tl fail' }, el('span', { class: 'tl-icon', text: '!' }),
         el('span', { class: 'tl-txt', text: t('alerts.rejects', { n: r.count, provider: providerInfo(r.provider).name, reason: t('reject.' + r.reason), detail: r.detail }) })));
@@ -529,7 +550,7 @@ function renderTimeline() {
     box.replaceChildren(...(items.length ? items : [el('li', { class: 'empty', text: t('activity.no_errors') })]));
     return;
   }
-  const list = S.recent.slice(0, 200);
+  const list = S.recent.filter(shownEvent).slice(0, 200);
   box.replaceChildren(...(list.length ? list.map((e) => timelineItem(e)) : [el('li', { class: 'empty', text: t('activity.empty') })]));
 }
 function setActivity(open) {
@@ -540,40 +561,51 @@ function setActivity(open) {
   if (open) renderTimeline();
 }
 
-// ---------- session detail ----------
-// The drawer is a modal dialog: Tab stays inside it while open, and closing it returns the focus
-// to what opened it (the card or button may have been redrawn meanwhile: then it is found again
-// by session id).
-let drawerOpener = null; // {el, sid}
-function drawerFocusables() {
-  return [...$('drawer').querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+// ---------- modal panels ----------
+// The session drawer and the providers panel are modal dialogs, one at a time: Tab stays inside
+// the open one, and closing it returns the focus to what opened it (the card or button may have
+// been redrawn meanwhile: then it is found again by session id).
+let modal = null; // {id, backdrop, opener: {el, sid}}
+function modalFocusables(box) {
+  return [...box.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
     .filter((n) => n.getClientRects().length > 0);
 }
 function trapFocus(e) {
-  if (e.key !== 'Tab' || !S.drawer) return;
-  const f = drawerFocusables(); // computed now: the drawer re-renders with live data
+  if (e.key !== 'Tab' || !modal) return;
+  const box = $(modal.id);
+  const f = modalFocusables(box); // computed now: the panels re-render with live data
   if (!f.length) { e.preventDefault(); return; }
   const first = f[0], last = f[f.length - 1], cur = document.activeElement;
-  if (!$('drawer').contains(cur)) { e.preventDefault(); first.focus(); }
+  if (!box.contains(cur)) { e.preventDefault(); first.focus(); }
   else if (e.shiftKey && cur === first) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && cur === last) { e.preventDefault(); first.focus(); }
 }
-function restoreDrawerFocus() {
-  const o = drawerOpener;
-  drawerOpener = null;
+function restoreFocus(o) {
   let target = o?.el?.isConnected ? o.el : null;
   if (!target && o?.sid) target = document.querySelector(`[data-sid="${CSS.escape(o.sid)}"]`);
   if (!target) { target = $('main'); target.tabIndex = -1; }
   target.focus();
 }
+function openModal(id, backdrop, sid) {
+  if (!modal) modal = { id, backdrop, opener: { el: document.activeElement, sid } };
+  $(id).hidden = false;
+  $(backdrop).hidden = false;
+}
+function closeModal() {
+  const m = modal;
+  modal = null;
+  $(m.id).hidden = true;
+  $(m.backdrop).hidden = true;
+  restoreFocus(m.opener);
+}
 
+// ---------- session detail ----------
 function openDrawer(sid, aid = 'main') {
   if (!S.sessions.has(sid)) return;
   if (!S.agents.has(`${sid}|${aid}`)) aid = mainAgent(sid) ? 'main' : (sessionAgents(sid)[0]?.agent_id || 'main');
-  if (!S.drawer) drawerOpener = { el: document.activeElement, sid };
+  closeProviders();
   S.drawer = { sid, aid };
-  $('drawer').hidden = false;
-  $('drawer-backdrop').hidden = false;
+  openModal('drawer', 'drawer-backdrop', sid);
   renderDrawer();
   refreshDrawerEvents();
   $('drawer-close').focus();
@@ -581,9 +613,7 @@ function openDrawer(sid, aid = 'main') {
 function closeDrawer() {
   if (!S.drawer) return;
   S.drawer = null;
-  $('drawer').hidden = true;
-  $('drawer-backdrop').hidden = true;
-  restoreDrawerFocus();
+  closeModal();
 }
 // Parts of the drawer that change with live data (the rest, like the label form, is not redrawn
 // so typing is not interrupted).
@@ -650,21 +680,27 @@ function renderDrawer() {
   $('drawer-body').replaceChildren(...sections.filter(Boolean));
   renderDrawerLive();
 }
-function providerSection(s) {
-  if (!s) return null;
-  const p = providerInfo(s.provider);
+// Capabilities a provider declares, as the adapter states them: state, note and where it was
+// verified. Control functions are shown as disabled while this build keeps them off.
+function capabilityList(p) {
   const caps = p.capabilities || {};
   const keys = S.capKeys || Object.keys(caps);
   const row = (k) => {
     const c = caps[k] || { state: 'unavailable', note: '' };
+    const off = k.startsWith('control.') && !S.controlEnabled;
     return el('li', { class: 'cap' },
-      el('span', { class: 'cap-state c-' + c.state, text: t('cap.state.' + c.state) }),
+      el('span', { class: 'cap-state c-' + (off ? 'unavailable' : c.state), text: off ? t('cap.disabled') : t('cap.state.' + c.state) }),
       el('span', { text: t('cap.' + k) }),
       c.note ? el('div', { class: 'sub cap-note', text: c.note, title: c.note }) : null);
   };
+  return el('ul', { class: 'caps' }, keys.map(row));
+}
+function providerSection(s) {
+  if (!s) return null;
+  const p = providerInfo(s.provider);
   return el('section', {}, el('h3', {}, providerBadge(s.provider), t('detail.provider', { name: p.name })),
     s.identity === 'legacy' ? el('div', { class: 'note', text: t('identity.legacy.hint') }) : null,
-    el('ul', { class: 'caps' }, keys.map(row)));
+    capabilityList(p));
 }
 async function refreshDrawerEvents() {
   if (!S.drawer) return;
@@ -734,6 +770,89 @@ function renderHooks() {
   }
   b.textContent = msg;
   b.hidden = false;
+}
+
+// Providers panel: only the providers registered in this build (api/providers), their
+// connection state, the capabilities each adapter declares and "Mostrar en el panel". Hiding a
+// provider is a display preference saved in config.json: its events are still received and stored.
+// api/hooks reads Claude Code's settings.json, so the hooks state applies to that provider only.
+const HOOKS_PROVIDER = 'claude-code';
+function lastEventOf(id) {
+  let m = 0;
+  for (const s of S.sessions.values()) if (s.provider === id && s.last_event_at > m) m = s.last_event_at;
+  return m;
+}
+function hooksLine(h) {
+  if (!h) return t('providers.hooks.unknown');
+  if (h.disabled) return t('providers.hooks.disabled');
+  if (h.state === 'partial') return t('providers.hooks.partial', { list: (h.missing || []).join(', ') });
+  return t('providers.hooks.' + (['ok', 'missing'].includes(h.state) ? h.state : 'unknown'));
+}
+async function setProviderShown(id, show, box) {
+  if (!S.ui) await loadUI();
+  const next = new Set(S.hiddenProv);
+  if (show) next.delete(id); else next.add(id);
+  const body = { order: S.ui?.order || [], hidden: S.ui?.hidden || [], hidden_providers: [...next] };
+  try {
+    const r = await fetch('api/ui', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error('api/ui ' + r.status);
+    setUI(await r.json());
+    toast(t('common.saved'));
+  } catch {
+    box.checked = !show;
+    toast(t('providers.save_error'), true);
+  }
+  render();
+}
+function providerCard(p) {
+  const last = lastEventOf(p.id);
+  const kv = (k, v) => [el('dt', { text: t(k) }), el('dd', { text: v })];
+  const show = el('input', { type: 'checkbox', checked: !S.hiddenProv.has(p.id), onchange: (e) => setProviderShown(p.id, e.target.checked, e.target) });
+  const sources = [...new Set(Object.values(p.capabilities || {}).map((c) => c.source).filter(Boolean))];
+  let install = null;
+  if (p.id === HOOKS_PROVIDER) {
+    const how = el('div', { class: 'install-how', hidden: true },
+      el('p', { class: 'hint', text: t('providers.install_hint') }),
+      el('pre', { text: 'huddle install-hooks' }));
+    const btn = el('button', { type: 'button', class: 'btn small', 'aria-expanded': 'false', text: t('providers.install_button'), onclick: () => {
+      how.hidden = !how.hidden;
+      btn.setAttribute('aria-expanded', String(!how.hidden));
+    } });
+    install = el('div', {}, btn, how);
+  }
+  return el('section', { class: 'provider' },
+    el('h3', {}, providerBadge(p.id), p.name),
+    el('dl', { class: 'kv' },
+      kv('providers.status', t('providers.status.' + p.status)),
+      p.tested_versions?.length ? kv('providers.tested', p.tested_versions.join(', ')) : null,
+      p.id === HOOKS_PROVIDER ? kv('providers.hooks', hooksLine(S.hooks)) : null,
+      kv('providers.last_event', last ? ago(last) : t('providers.no_events'))),
+    el('label', { class: 'check' }, show, ' ', t('providers.show')),
+    el('p', { class: 'hint', text: t('providers.show_hint') }),
+    install,
+    el('details', { class: 'more' }, el('summary', { text: t('providers.capabilities') }),
+      capabilityList(p),
+      sources.length ? el('p', { class: 'hint', text: t('providers.verified', { source: sources.join(' · ') }) }) : null,
+      S.controlEnabled ? null : el('p', { class: 'hint', text: t('providers.control_off') })));
+}
+function renderProviders() {
+  const list = [...S.providers.values()];
+  $('providers-list').replaceChildren(...(list.length ? list.map(providerCard) : [el('p', { class: 'empty', text: t('providers.none') })]));
+}
+async function openProviders() {
+  if (modal?.id === 'providers') return;
+  closeDrawer();
+  await Promise.all([loadHooks(), loadUI()]);
+  if (modal) return; // something else opened meanwhile
+  renderProviders();
+  openModal('providers', 'providers-backdrop');
+  $('providers-close').focus();
+}
+function closeProviders() {
+  if (modal?.id !== 'providers') return;
+  closeModal();
+  // The tray opens this panel with #providers: clear it so the next click works again.
+  if (location.hash === '#providers') history.replaceState(null, '', location.pathname + location.search);
 }
 
 // Phone access (only on this PC, when Huddle runs with --lan): the access code, linked devices
@@ -820,14 +939,19 @@ async function init() {
   }));
   $('drawer-close').addEventListener('click', closeDrawer);
   $('drawer-backdrop').addEventListener('click', closeDrawer);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
+  $('providers-btn').addEventListener('click', openProviders);
+  $('providers-close').addEventListener('click', closeProviders);
+  $('providers-backdrop').addEventListener('click', closeProviders);
+  window.addEventListener('hashchange', () => { if (location.hash === '#providers') openProviders(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrawer(); closeProviders(); } });
   let act = window.innerWidth > 1100 ? '1' : '0';
   try { act = localStorage.getItem('huddle.activity') ?? act; } catch { /* default */ }
   setActivity(act === '1');
 
-  await Promise.all([loadProviders().catch(console.error), loadHealth(), loadDiagnostics(), loadHooks(), loadLAN()]);
+  await Promise.all([loadProviders().catch(console.error), loadHealth(), loadDiagnostics(), loadHooks(), loadLAN(), loadUI()]);
   try { await loadSnapshot(); } catch (e) { console.error(e); }
   connect();
+  if (location.hash === '#providers') openProviders();
   setInterval(() => { if (!document.hidden) scheduleRender(); }, 1000);
   setInterval(async () => { if (!document.hidden) { await loadDiagnostics(); scheduleRender(); } }, 30000);
   setInterval(() => { if (!document.hidden) loadHooks(); }, 60000);

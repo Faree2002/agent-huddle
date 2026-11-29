@@ -22,6 +22,7 @@
   </div>
   <div class="tools">
     <span class="conn" id="conn"><span class="dot"></span><span class="label"></span></span>
+    <button class="btn ghost" id="providers-btn" type="button" aria-controls="providers" data-i18n="providers.button">Proveedores</button>
     <button class="btn ghost" id="activity-btn" type="button" aria-controls="activity" aria-expanded="false" data-i18n="activity.toggle">Actividad</button>
     <button class="btn ghost icon" id="theme-btn" type="button"></button>
     <button class="btn ghost icon" id="help-btn" type="button" aria-label="Ayuda" title="Ayuda" data-i18n-aria-label="help.button" data-i18n-title="help.button">?</button>
@@ -67,6 +68,19 @@
     <button class="btn ghost" id="drawer-close" type="button" data-i18n="common.close">Cerrar</button>
   </div>
   <div id="drawer-body" class="drawer-body"></div>
+</aside>
+
+<div class="drawer-backdrop" id="providers-backdrop" hidden></div>
+<aside class="drawer" id="providers" role="dialog" aria-modal="true" aria-labelledby="providers-title" hidden>
+  <div class="drawer-head">
+    <h2 id="providers-title" data-i18n="providers.title">Proveedores de agentes</h2>
+    <button class="btn ghost" id="providers-close" type="button" data-i18n="common.close">Cerrar</button>
+  </div>
+  <div class="drawer-body">
+    <p class="hint" data-i18n="providers.intro">Los agentes que Agent Huddle sabe leer en esta versión.</p>
+    <div id="providers-list" class="providers-list"></div>
+    <p class="hint"><span data-i18n="providers.add_hint">Cada proveedor nuevo se agrega con un adaptador en el código.</span> <a href="https://github.com/Faree2002/agent-huddle/blob/main/docs/ARQUITECTURA.md" target="_blank" rel="noopener" data-i18n="providers.add_link">Cómo se escribe un adaptador</a></p>
+  </div>
 </aside>
 
 <dialog id="help" class="help" aria-labelledby="help-title">

@@ -227,6 +227,11 @@ input[type="text"] { font: inherit; color: var(--text); background: var(--panel)
 .c-partial { color: var(--warn); }
 .c-unavailable, .c-unsupported { color: var(--faint); }
 .c-requires_config { color: var(--info); }
+.providers-list { display: flex; flex-direction: column; gap: 18px; }
+.provider { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); }
+.provider .hint { margin: 0; }
+.install-how { margin-top: 8px; }
+.install-how pre { margin-top: 6px; padding: 9px 12px; background: var(--code); border: 1px solid var(--line); border-radius: var(--radius-s); font: 13px/1.45 var(--mono); user-select: all; }
 
 /* help dialog */
 .help { border: 1px solid var(--line2); border-radius: var(--radius); background: var(--bg2); color: var(--text); padding: 0; width: min(560px, calc(100vw - 32px)); box-shadow: 0 20px 60px rgba(0,0,0,.45); }

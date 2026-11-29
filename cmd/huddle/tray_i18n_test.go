@@ -16,7 +16,7 @@ func TestTrayLangFromTag(t *testing.T) {
 // Every text the tray and the phone dialog show comes from web/i18n, in both languages.
 func TestTrayTextsTranslated(t *testing.T) {
 	keys := []string{"tray.open", "tray.open_tip", "tray.phone", "tray.phone_tip", "tray.update", "tray.update_tip",
-		"tray.quit", "tray.quit_tip", "phone.title", "phone.intro", "phone.no_ip", "phone.code", "phone.notes"}
+		"tray.quit", "tray.quit_tip", "tray.providers", "tray.providers_tip", "phone.title", "phone.intro", "phone.no_ip", "phone.code", "phone.notes"}
 	es, en := loadTrayDict("es"), loadTrayDict("en")
 	for _, k := range keys {
 		if es[k] == "" || en[k] == "" {
