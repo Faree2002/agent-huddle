@@ -38,9 +38,11 @@ Uso:
   huddle setup [--yes] [--lan]            Instala todo: copia el programa, registra los hooks (pide
                                           confirmación) y crea el acceso directo "Agent Huddle"
   huddle uninstall [--yes]                Quita los hooks y los accesos directos (no borra datos)
+  huddle app [--lan]                      Abre Agent Huddle en su propia ventana, con ícono en la bandeja
+                                          (Windows; en otros sistemas equivale a serve --open)
   huddle serve [--port N] [--open] [--lan]  Inicia el servidor y la interfaz (http://127.0.0.1:7357)
                                           --lan: permite verlo desde el celular en la misma red (con código)
-  huddle install-hooks [--dry-run]        Registra los hooks de observación (--provider claude-code)
+  huddle install-hooks [--dry-run] [--gui]  Registra los hooks de observación (--provider claude-code)
   huddle uninstall-hooks [--dry-run]      Quita únicamente los hooks de Agent Huddle
   huddle status                           Diagnóstico: servidor, hooks, base de datos, spool
   huddle version
@@ -78,6 +80,8 @@ func main() {
 		os.Exit(0) // always: the hook must never disturb the AI tool
 	case "serve":
 		exitIf(serve(args))
+	case "app":
+		exitIf(runApp(args))
 	case "setup":
 		exitIf(runSetup(args))
 	case "uninstall":
@@ -106,6 +110,102 @@ func exitIf(err error) {
 	}
 }
 
+// running is a started Agent Huddle server.
+type running struct {
+	srv *server.Server
+	ln  net.Listener
+	st  *store.Store
+	url string
+	lan *server.LAN
+	cfg *config.Config
+}
+
+// Run serves until the listener is closed, then releases the database.
+func (r *running) Run() error {
+	defer r.st.Close()
+	return r.srv.Run(r.ln)
+}
+
+// LANURLs are the addresses a phone on the same network can open (empty without --lan).
+func (r *running) LANURLs() []string {
+	if r.lan == nil {
+		return nil
+	}
+	var out []string
+	for _, ip := range server.LANAddrs() {
+		out = append(out, fmt.Sprintf("http://%s:%d", ip, r.cfg.Port))
+	}
+	return out
+}
+
+// errAlreadyRunning means the port is taken; url is where the existing instance answers.
+var errAlreadyRunning = errors.New("ya hay un Agent Huddle escuchando")
+
+// startServer opens the database and the listener. It does not serve yet: call Run.
+func startServer(port int, lan bool) (*running, error) {
+	cfg, err := config.Load()
+	if err != nil {
+		return nil, err
+	}
+	if port > 0 {
+		cfg.Port = port
+	}
+	if cfg.Listen != "127.0.0.1" && cfg.Listen != "localhost" {
+		return nil, errors.New(`"listen" en config.json debe ser 127.0.0.1; para acceso por red local usá: huddle serve --lan`)
+	}
+	if err := cfg.EnsureDirs(); err != nil {
+		return nil, err
+	}
+	token, err := cfg.Token(true)
+	if err != nil {
+		return nil, err
+	}
+	if err := providers.Validate(); err != nil {
+		return nil, fmt.Errorf("registro de proveedores inválido: %w", err)
+	}
+	static, err := fs.Sub(web.Files, ".")
+	if err != nil {
+		return nil, err
+	}
+	addr := fmt.Sprintf("127.0.0.1:%d", cfg.Port)
+	bind := addr
+	var lanAuth *server.LAN
+	if lan {
+		if lanAuth, err = server.LoadLAN(cfg.DataDir); err != nil {
+			return nil, err
+		}
+		bind = fmt.Sprintf("0.0.0.0:%d", cfg.Port)
+	}
+	ln, err := net.Listen("tcp4", bind)
+	if err != nil {
+		if healthy(cfg.Port) {
+			return &running{url: "http://" + addr, cfg: cfg}, errAlreadyRunning
+		}
+		return nil, fmt.Errorf("no se pudo escuchar en %s (¿Agent Huddle ya está abierto?): %w", bind, err)
+	}
+	st, err := store.Open(cfg.DBPath(), projects.NewResolver(), store.WithLegacyEventTypes(providers.LegacyEventTypes()))
+	if err != nil {
+		ln.Close()
+		return nil, err
+	}
+	lg := log.New(os.Stderr, "", log.LstdFlags)
+	srv := server.New(cfg, st, token, static, version, lg)
+	srv.LAN = lanAuth
+	lg.Printf("Agent Huddle %s escuchando en http://%s (datos: %s)", version, addr, cfg.DataDir)
+	return &running{srv: srv, ln: ln, st: st, url: "http://" + addr, lan: lanAuth, cfg: cfg}, nil
+}
+
+// healthy reports whether an Agent Huddle server answers on 127.0.0.1:port.
+func healthy(port int) bool {
+	client := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{Proxy: nil}}
+	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/api/health", port))
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
+}
+
 func serve(args []string) error {
 	fsg := flag.NewFlagSet("serve", flag.ContinueOnError)
 	port := fsg.Int("port", 0, "puerto (por defecto 7357 o config.json)")
@@ -114,72 +214,35 @@ func serve(args []string) error {
 	if err := fsg.Parse(args); err != nil {
 		return err
 	}
-	cfg, err := config.Load()
-	if err != nil {
-		return err
-	}
-	if *port > 0 {
-		cfg.Port = *port
-	}
-	if cfg.Listen != "127.0.0.1" && cfg.Listen != "localhost" {
-		return errors.New(`"listen" en config.json debe ser 127.0.0.1; para acceso por red local usá: huddle serve --lan`)
-	}
-	if err := cfg.EnsureDirs(); err != nil {
-		return err
-	}
-	token, err := cfg.Token(true)
-	if err != nil {
-		return err
-	}
-	if err := providers.Validate(); err != nil {
-		return fmt.Errorf("registro de proveedores inválido: %w", err)
-	}
-	st, err := store.Open(cfg.DBPath(), projects.NewResolver(), store.WithLegacyEventTypes(providers.LegacyEventTypes()))
-	if err != nil {
-		return err
-	}
-	defer st.Close()
-	static, err := fs.Sub(web.Files, ".")
-	if err != nil {
-		return err
-	}
-	addr := fmt.Sprintf("127.0.0.1:%d", cfg.Port)
-	bind := addr
-	var lanAuth *server.LAN
-	if *lan {
-		if lanAuth, err = server.LoadLAN(cfg.DataDir); err != nil {
-			return err
+	r, err := startServer(*port, *lan)
+	if errors.Is(err, errAlreadyRunning) {
+		if *open {
+			openBrowser(r.url)
 		}
-		bind = fmt.Sprintf("0.0.0.0:%d", cfg.Port)
+		return fmt.Errorf("Agent Huddle ya está abierto en %s", r.url)
 	}
-	ln, err := net.Listen("tcp4", bind)
 	if err != nil {
-		return fmt.Errorf("no se pudo escuchar en %s (¿Agent Huddle ya está abierto?): %w", bind, err)
+		return err
 	}
-	lg := log.New(os.Stderr, "", log.LstdFlags)
-	srv := server.New(cfg, st, token, static, version, lg)
-	srv.LAN = lanAuth
-	url := "http://" + addr
-	if lanAuth != nil {
+	if r.lan != nil {
 		fmt.Println()
 		fmt.Println("  ACCESO DESDE EL CELULAR (misma red Wi-Fi)")
-		ips := server.LANAddrs()
-		if len(ips) == 0 {
+		urls := r.LANURLs()
+		if len(urls) == 0 {
 			fmt.Println("  No se encontró una IP de red local. ¿La PC está conectada al Wi-Fi?")
 		}
-		for _, ip := range ips {
-			fmt.Printf("  Abrí en el navegador del celular:  http://%s:%d\n", ip, cfg.Port)
+		for _, u := range urls {
+			fmt.Printf("  Abrí en el navegador del celular:  %s\n", u)
 		}
-		fmt.Printf("  Código de acceso:                  %s\n", lanAuth.Code)
+		fmt.Printf("  Código de acceso:                  %s\n", r.lan.Code)
 		fmt.Println("  Si Windows pregunta por el firewall, permití el acceso en redes PRIVADAS.")
 		fmt.Println("  La conexión no está cifrada: usalo solo en una red Wi-Fi de confianza.")
 		fmt.Println()
 	}
-	lg.Printf("Agent Huddle %s escuchando en %s (datos: %s)", version, url, cfg.DataDir)
 	if *open {
-		go func() { time.Sleep(300 * time.Millisecond); openBrowser(url) }()
+		go func() { time.Sleep(300 * time.Millisecond); openBrowser(r.url) }()
 	}
-	return srv.Run(ln)
+	return r.Run()
 }
 
 func installHooks(args []string, remove bool) error {
@@ -192,8 +255,12 @@ func installHooks(args []string, remove bool) error {
 	settings := fsg.String("settings", "", "ruta del settings.json")
 	exe := fsg.String("exe", "", "ruta del ejecutable de huddle")
 	provider := fsg.String("provider", claudecode.ID, "proveedor de IA cuyos hooks se configuran")
+	gui := fsg.Bool("gui", false, "Windows: mostrar los cambios en un cuadro de diálogo y pedir confirmación (lo usa el instalador)")
 	if err := fsg.Parse(args); err != nil {
 		return err
+	}
+	if *gui && runtime.GOOS != "windows" {
+		return errors.New("--gui solo está disponible en Windows")
 	}
 	if *provider != claudecode.ID {
 		if _, ok := providers.Get(*provider); !ok {
@@ -222,6 +289,9 @@ func installHooks(args []string, remove bool) error {
 			}
 			e = setup.HookExe(filepath.Dir(self)) // huddlew.exe next to us → no console window
 		}
+		if *gui && !*dry {
+			return installHooksGUI(path, e)
+		}
 		res, err = install.Install(path, e, *dry)
 	}
 	if err != nil {
@@ -240,6 +310,47 @@ func installHooks(args []string, remove bool) error {
 	if !remove && !res.Unchanged {
 		fmt.Println("\nLas sesiones nuevas de Claude Code ya enviarán eventos. Las sesiones abiertas suelen tomar el cambio solas;")
 		fmt.Println("si alguna no aparece, reiniciala. Los eventos se guardan aunque Agent Huddle esté cerrado.")
+	}
+	return nil
+}
+
+// installHooksGUI shows the planned changes in a dialog and applies them only on "Sí". The
+// Setup.exe installer runs it as huddlew.exe, so there is no console. Errors are shown too.
+func installHooksGUI(path, exe string) error {
+	const title = "Agent Huddle: hooks de Claude Code"
+	fail := func(err error) error {
+		guiInfo(title, "No se pudieron registrar los hooks:\n\n"+err.Error()+"\n\nPodés intentarlo después con: huddle install-hooks")
+		return err
+	}
+	preview, err := install.Install(path, exe, true)
+	if err != nil {
+		return fail(err)
+	}
+	if preview.Unchanged {
+		return nil
+	}
+	var b strings.Builder
+	b.WriteString("Agent Huddle necesita registrar hooks de observación en la configuración de Claude Code.\n")
+	b.WriteString("Solo leen metadatos de cada evento: no gastan tokens ni cambian lo que hace Claude.\n\n")
+	fmt.Fprintf(&b, "Archivo:\n   %s\n\nPrograma que ejecutará Claude:\n   %s\n\n", path, exe)
+	b.WriteString(preview.DescribeChanges() + "\n")
+	if others, err := install.ForeignHooks(path); err == nil && len(others) > 0 {
+		fmt.Fprintf(&b, "\nSe conservan sin cambios %d hook(s) de otros programas:\n", len(others))
+		for i, o := range others {
+			if i == 8 {
+				fmt.Fprintf(&b, "   … y %d más\n", len(others)-i)
+				break
+			}
+			b.WriteString("   - " + o + "\n")
+		}
+	}
+	b.WriteString("\nAntes de escribir se guarda una copia de seguridad del archivo.\n\n¿Registrar los hooks?")
+	if !guiConfirm(title, b.String()) {
+		guiInfo(title, "No se modificó la configuración de Claude Code.\n\nSin los hooks, Agent Huddle no recibe eventos. Podés registrarlos después reinstalando o con: huddle install-hooks")
+		return nil
+	}
+	if _, err := install.Install(path, exe, false); err != nil {
+		return fail(err)
 	}
 	return nil
 }

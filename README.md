@@ -58,16 +58,31 @@ No usa modelos de IA para supervisar: escucha los [hooks](https://code.claude.co
 
 Estado de validación en Windows: el ejecutable se compila para Windows, pero las pruebas de integración se hicieron en Linux. La validación manual en Windows está pendiente (ver [docs/ETAPAS.md](docs/ETAPAS.md)).
 
-Dependencias (todas en Go puro): [`modernc.org/sqlite`](https://gitlab.com/cznic/sqlite) (base de datos) y [`golang.org/x/sys`](https://pkg.go.dev/golang.org/x/sys) (chequeo de procesos en Windows). La interfaz es HTML/CSS/JS sin dependencias externas ni CDN.
+Dependencias (todas en Go puro): [`modernc.org/sqlite`](https://gitlab.com/cznic/sqlite) (base de datos), [`golang.org/x/sys`](https://pkg.go.dev/golang.org/x/sys) (procesos y diálogos en Windows), [`go-webview2`](https://github.com/jchv/go-webview2) (ventana propia en Windows) y [`fyne.io/systray`](https://github.com/fyne-io/systray) (ícono en la bandeja). La interfaz es HTML/CSS/JS sin dependencias externas ni CDN.
 
 ## Instalación
 
-### Windows (recomendado): instalador guiado
+### Windows (recomendado): `AgentHuddle-Setup-<versión>.exe`
+
+Descargá **`AgentHuddle-Setup-<versión>.exe`** desde [Releases](https://github.com/Faree2002/agent-huddle/releases) y ejecutalo. Es un asistente clásico (Siguiente → Instalar → Finalizar) que **no pide permisos de administrador**:
+
+1. Instala en `%LOCALAPPDATA%\Programs\AgentHuddle\` (solo tu usuario, fuera de OneDrive). Si Huddle está abierto, lo cierra para actualizarlo.
+2. Te deja elegir el acceso directo del Escritorio y el acceso desde el celular.
+3. Muestra en un cuadro de diálogo los cambios en `%USERPROFILE%\.claude\settings.json` y los hooks de otros programas que se conservan; recién con tu «Sí» los aplica, con copia de seguridad.
+4. Crea **Agent Huddle** en el menú Inicio (y en el Escritorio) y lo registra en *Configuración → Aplicaciones*, con desinstalador.
+
+Como el instalador no está firmado, Windows SmartScreen puede avisar: «Más información → Ejecutar de todas formas». Instalación desatendida: `AgentHuddle-Setup-<versión>.exe /S [/LAN] [/NODESKTOP]` (registra los hooks sin preguntar).
+
+**La app:** el acceso directo abre Agent Huddle en **su propia ventana** (WebView2, incluido en Windows 10/11), sin navegador ni consola. Al cerrar la ventana sigue funcionando en la **bandeja del sistema** (junto al reloj) para no perder alertas; desde su menú podés volver a abrirla, abrirla en el navegador, ver la dirección y el código para el celular, o **Salir**. Si abrís el acceso directo con Huddle ya abierto, trae la ventana al frente.
+
+**Desinstalar:** *Configuración → Aplicaciones → Agent Huddle → Desinstalar*. Quita los hooks de Huddle (los de otros programas no se tocan), los accesos directos, el programa **y el historial** (`%LOCALAPPDATA%\AgentHuddle`).
+
+### Windows: zip con instalador de consola
 
 1. Descargá `AgentHuddle-<versión>-windows-amd64.zip` desde [Releases](https://github.com/Faree2002/agent-huddle/releases) y descomprimilo.
 2. Hacé doble clic en **`huddle.exe`** (o corré `huddle.exe setup` en PowerShell).
 
-El instalador hace tres cosas y **pregunta antes de tocar tu configuración**:
+El instalador de consola hace tres cosas y **pregunta antes de tocar tu configuración**:
 
 1. Copia `huddle.exe` y `huddlew.exe` a `%LOCALAPPDATA%\Programs\AgentHuddle\` (carpeta solo de tu usuario, fuera de OneDrive).
 2. Muestra los cambios en `%USERPROFILE%\.claude\settings.json` (equivale a `install-hooks --dry-run`), lista los hooks de otros programas que se conservan sin cambios, y recién con tu «sí» los aplica, con copia de seguridad.
@@ -83,9 +98,9 @@ irm https://raw.githubusercontent.com/Faree2002/agent-huddle/main/install.ps1 | 
 
 Con un zip ya descargado: `.\install.ps1 -Zip .\AgentHuddle-<versión>-windows-amd64.zip`.
 
-**Sin ventanas que parpadeen:** `huddlew.exe` es el mismo programa compilado sin consola. Los hooks usan ese archivo, así que Windows no abre ninguna ventana con cada evento. `huddle.exe` (con consola) es el que usás vos y el que abre el acceso directo.
+**Sin ventanas que parpadeen:** `huddlew.exe` es el mismo programa compilado sin consola. Los hooks usan ese archivo, así que Windows no abre ninguna ventana con cada evento; el acceso directo también lo usa (`huddlew.exe app`). `huddle.exe` (con consola) es para los comandos (`status`, `serve`, …).
 
-**Desinstalar:** `huddle.exe uninstall` quita solo los hooks de Huddle y los accesos directos. Tus datos y el programa quedan; el comando te dice qué carpetas borrar si querés eliminarlos.
+**Desinstalar (instalación con el zip):** `huddle.exe uninstall` quita solo los hooks de Huddle y los accesos directos. Tus datos y el programa quedan; el comando te dice qué carpetas borrar si querés eliminarlos.
 
 ### Compilar desde el código
 
@@ -94,11 +109,11 @@ Requiere [Go](https://go.dev/dl/) 1.26+.
 ```powershell
 git clone https://github.com/Faree2002/agent-huddle.git
 cd agent-huddle
-.\scripts\build-windows.ps1 0.4.0   # tests + huddle.exe + huddlew.exe
+.\scripts\build-windows.ps1 0.5.0   # tests + huddle.exe + huddlew.exe
 .\huddle.exe setup
 ```
 
-En Linux o macOS: `go build -trimpath -ldflags "-s -w" -o huddle ./cmd/huddle` y después `./huddle setup` (instala en `~/.local/share/agent-huddle/bin`, sin accesos directos). El paquete de Windows se arma desde cualquier sistema con `scripts/build-release.sh <versión>`; al subir un tag `vX.Y.Z`, GitHub Actions lo publica en Releases.
+En Linux o macOS: `go build -trimpath -ldflags "-s -w" -o huddle ./cmd/huddle` y después `./huddle setup` (instala en `~/.local/share/agent-huddle/bin`, sin accesos directos). El paquete de Windows (zip y `AgentHuddle-Setup-<versión>.exe`, este último con [NSIS](https://nsis.sourceforge.io/): `apt install nsis`) se arma desde cualquier sistema con `scripts/build-release.sh <versión>`; al subir un tag `vX.Y.Z`, GitHub Actions lo publica en Releases.
 
 ### Instalación manual de los hooks
 
@@ -120,7 +135,7 @@ Si movés el programa, repetí `setup` o `install-hooks`: los hooks guardan la r
 
 ### Iniciar
 
-Abrí el acceso directo **Agent Huddle**, o: `huddle.exe serve --open`.
+Abrí el acceso directo **Agent Huddle** (ventana propia + ícono en la bandeja), o desde una consola: `huddle.exe serve --open` (en el navegador).
 
 Usá Claude Code como siempre: las sesiones aparecen solas. Diagnóstico: `huddle.exe status`.
 

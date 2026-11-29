@@ -30,6 +30,8 @@ jobs:
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT";
           else echo "version=0.0.0-dev.${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"; fi
+      - name: Instalar NSIS (Setup.exe)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis
       - name: Compilar paquete de Windows
         run: scripts/build-release.sh "${{ steps.v.outputs.version }}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -37,6 +39,7 @@ jobs:
           name: AgentHuddle-${{ steps.v.outputs.version }}-windows-amd64
           path: |
             dist/*.zip
+            dist/*.exe
             dist/SHA256SUMS.txt
       - name: Publicar release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -46,8 +49,8 @@ jobs:
         # (which creates the tag first): in that case the files are attached to it.
         run: |
           if gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS.txt --clobber -R "$GITHUB_REPOSITORY"
+            gh release upload "$GITHUB_REF_NAME" dist/*.zip dist/*.exe dist/SHA256SUMS.txt --clobber -R "$GITHUB_REPOSITORY"
           else
-            gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS.txt -R "$GITHUB_REPOSITORY" \
+            gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.exe dist/SHA256SUMS.txt -R "$GITHUB_REPOSITORY" \
               --title "Agent Huddle ${{ steps.v.outputs.version }}" --generate-notes
           fi

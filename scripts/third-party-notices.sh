@@ -15,3 +15,13 @@ go version -m "$BIN" | awk '$1 == "dep" { print $2 "@" $3 }' | while read -r mod
   if [ -n "$lic" ]; then cat "$dir/$lic"; else echo "(licencia no encontrada en el módulo; ver su repositorio)"; fi
   echo
 done
+# go-webview2 embeds Microsoft's WebView2Loader.dll, which has its own license.
+WV="$(go version -m "$BIN" | awk '$1 == "dep" && $2 == "github.com/jchv/go-webview2" { print $2 "@" $3 }')"
+if [ -n "$WV" ]; then
+  dir="$(go mod download -json "$WV" | sed -n 's/^[[:space:]]*"Dir": "\(.*\)",$/\1/p')"
+  echo "================================================================================"
+  echo "Microsoft WebView2Loader.dll (incluido por $WV)"
+  echo "================================================================================"
+  cat "$dir/webviewloader/sdk/LICENSE.txt"
+  echo
+fi

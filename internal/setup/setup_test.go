@@ -40,8 +40,8 @@ func TestInstallCopiesAndIsIdempotent(t *testing.T) {
 	}
 }
 
-func TestServeArgs(t *testing.T) {
-	if ServeArgs(false) != "serve --open" || ServeArgs(true) != "serve --lan --open" {
-		t.Fatal(ServeArgs(true))
+func TestAppArgs(t *testing.T) {
+	if AppArgs(false) != "app" || AppArgs(true) != "app --lan" {
+		t.Fatal(AppArgs(true))
 	}
 }

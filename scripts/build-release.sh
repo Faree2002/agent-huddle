@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the Windows release package: huddle.exe (console) + huddlew.exe (no console, for hooks).
-# Usage: scripts/build-release.sh 0.4.0   → dist/AgentHuddle-0.4.0-windows-amd64.zip + SHA256SUMS.txt
+# Usage: scripts/build-release.sh 0.5.0   → dist/AgentHuddle-0.5.0-windows-amd64.zip,
+#   dist/AgentHuddle-Setup-0.5.0.exe (if makensis is installed: apt install nsis) and SHA256SUMS.txt
 set -euo pipefail
 VERSION="${1:?uso: $0 VERSION (ej. 0.4.0)}"
 cd "$(dirname "$0")/.."
@@ -24,6 +25,19 @@ huddlew.exe es el mismo programa sin ventana de consola: lo usan los hooks para 
 aparezca ninguna ventana con cada evento. No hace falta abrirlo.
 TXT
 (cd dist && zip -qr "$(basename "$OUT").zip" "$(basename "$OUT")")
-(cd dist && sha256sum "$(basename "$OUT").zip" > SHA256SUMS.txt)
-echo "Listo: $OUT.zip"
+ASSETS=("$(basename "$OUT").zip")
+
+SETUP="AgentHuddle-Setup-${VERSION}.exe"
+rm -f "dist/$SETUP"
+if command -v makensis >/dev/null; then
+  # Windows wants four numeric parts: 0.5.0-dev.abc → 0.5.0.0
+  QUAD="$(echo "$VERSION" | sed -E 's/^([0-9]+)\.([0-9]+)\.([0-9]+).*/\1.\2.\3.0/')"
+  makensis -V2 -DVERSION="$VERSION" -DVERSION_QUAD="$QUAD" -DSRCDIR="$PWD/$OUT" -DICON="$PWD/assets/branding/agent-huddle.ico" \
+    -DOUTFILE="$PWD/dist/$SETUP" installer/agent-huddle.nsi
+  ASSETS+=("$SETUP")
+else
+  echo "makensis no está instalado: no se genera $SETUP (apt install nsis)" >&2
+fi
+(cd dist && sha256sum "${ASSETS[@]}" > SHA256SUMS.txt)
+echo "Listo: ${ASSETS[*]/#/dist/}"
 cat dist/SHA256SUMS.txt

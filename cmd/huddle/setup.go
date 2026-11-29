@@ -49,8 +49,9 @@ func claudeSettingsPath() (string, error) {
 	return filepath.Join(dir, "settings.json"), nil
 }
 
-// runSetup is the guided installer. Every change to the user's configuration is shown first and
-// needs a "sí" (or --yes).
+// runSetup is the console installer (huddle.exe from the zip). The Setup.exe installer (NSIS,
+// installer/agent-huddle.nsi) does the same with dialogs. Every change to the user's
+// configuration is shown first and needs a "sí" (or --yes).
 func runSetup(args []string) error {
 	fsg := flag.NewFlagSet("setup", flag.ContinueOnError)
 	yes := fsg.Bool("yes", false, "no preguntar: aceptar todo")
@@ -154,7 +155,7 @@ func runSetup(args []string) error {
 			lan = ask("   ¿Querés ver Huddle también desde el celular (misma red Wi-Fi, con código)?", false)
 		}
 		if confirm(fmt.Sprintf("   ¿Crear el acceso directo %q en el Escritorio y en el menú Inicio?", setup.ShortcutName), true) {
-			paths, err := setup.CreateShortcuts(exe, setup.ServeArgs(lan), dir)
+			paths, err := setup.CreateShortcuts(hookExe, setup.AppArgs(lan), dir)
 			if err != nil {
 				fmt.Println("   No se pudo crear el acceso directo:", err)
 			}
@@ -166,7 +167,7 @@ func runSetup(args []string) error {
 
 	fmt.Println("\nInstalación terminada.")
 	if setup.ShortcutsSupported {
-		fmt.Printf("Abrí Huddle con el acceso directo %q (o: %s serve --open).\n", setup.ShortcutName, exe)
+		fmt.Printf("Abrí Huddle con el acceso directo %q (o: %s app).\n", setup.ShortcutName, hookExe)
 	} else {
 		fmt.Printf("Abrí Huddle con: %s serve --open\n", exe)
 	}
