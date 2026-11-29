@@ -15,6 +15,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 - **Redacción de secretos**: se agregan claves de Stripe (`sk_live_`), tokens de GitLab (`glpat-`), npm (`npm_`), Hugging Face (`hf_`) y Google OAuth (`ya29.`), `Authorization: Basic`, `curl -u`/`--user`, `mysql -p<clave>` y `AccountKey=` (cadenas de conexión de Azure).
 
 ### Cambiado
+- **Modo `--lan`: una sesión por dispositivo.** Cada celular que ingresa el código recibe su propia cookie (en `lan-devices.json` se guarda solo su hash). Desde la app de la PC (botón **Celular**) se ve el código, los dispositivos vinculados, se puede desconectar uno sin afectar a los demás (su conexión en vivo se corta enseguida) y cambiar el código sin desconectar a los ya vinculados. Estas acciones solo se aceptan desde la PC. **Compatibilidad:** un celular vinculado con una versión anterior tiene que volver a ingresar el código una vez.
+- **Modo `--lan`: el bloqueo por intentos fallidos es solo por IP.** Se quitó el tope global de 30 fallos, que permitía que cualquiera en la red dejara afuera al celular real.
 - `huddle status` abre la base en solo lectura: ya no la migra ni la modifica.
 - El servidor atiende la interfaz y los hooks enseguida; el spool pendiente se carga en segundo plano.
 - Sin argumentos y sin una consola interactiva (por ejemplo, un hook que perdió sus argumentos), `huddle` termina en silencio con código 0 en vez de abrir el instalador o mostrar la ayuda.

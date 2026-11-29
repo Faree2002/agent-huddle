@@ -96,6 +96,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/hooks", s.handleHooks)
 	mux.HandleFunc("GET /login", s.handleLoginPage)
 	mux.HandleFunc("POST /api/login", s.handleLogin)
+	mux.HandleFunc("GET /api/lan", s.handleLANState)
+	mux.HandleFunc("POST /api/lan/rotate", s.handleLANRotate)
+	mux.HandleFunc("POST /api/lan/revoke", s.handleLANRevoke)
 	if s.Static != nil {
 		static, err := newStaticFS(s.Static)
 		if err != nil {
@@ -411,6 +414,14 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-cache")
 	h.Set("Connection", "keep-alive")
+	// A LAN device whose access is revoked loses its live stream at once.
+	var revoked <-chan struct{}
+	if s.LAN != nil && !isLoopback(r) {
+		revoked = s.LAN.revoked()
+		if !s.LAN.authed(r) {
+			return
+		}
+	}
 	ch := s.hub.subscribe()
 	defer s.hub.unsubscribe(ch)
 	fmt.Fprintf(w, "retry: 2000\nevent: hello\ndata: {\"version\":%q}\n\n", s.Version)
@@ -423,6 +434,11 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-s.stop:
 			return
+		case <-revoked:
+			if !s.LAN.authed(r) {
+				return
+			}
+			revoked = s.LAN.revoked()
 		case <-ping.C:
 			fmt.Fprint(w, ": ping\n\n")
 			fl.Flush()

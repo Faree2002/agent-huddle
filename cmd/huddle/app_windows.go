@@ -167,7 +167,9 @@ func trayReady(r *running, win *appWindow) {
 	}()
 }
 
-func phoneText(r *running) string { return phoneMessage(trayDict(), r.LANURLs(), r.lan.Code) }
+func phoneText(r *running) string {
+	return phoneMessage(trayDict(), r.LANURLs(), r.lan.CurrentCode())
+}
 
 // appWindow owns the WebView2 window. Windows are created and run on one locked OS thread; other
 // goroutines ask for it with Show and Close.

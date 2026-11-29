@@ -736,6 +736,68 @@ function renderHooks() {
   b.hidden = false;
 }
 
+// Phone access (only on this PC, when Huddle runs with --lan): the access code, linked devices
+// and a way to disconnect one or change the code. The server refuses these calls from the LAN.
+async function lanCall(method, path, body) {
+  const r = await fetch(path, method === 'GET' ? { cache: 'no-store' }
+    : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  if (!r.ok) throw new Error(path + ' ' + r.status);
+  return r.json();
+}
+async function loadLAN() {
+  try { S.lan = await lanCall('GET', 'api/lan'); } catch { S.lan = null; }
+  if (!S.lan?.enabled) return;
+  if (!$('lan-btn')) {
+    const b = el('button', { class: 'btn ghost', id: 'lan-btn', type: 'button', text: t('lan.button'), onclick: openLAN });
+    $('help-btn').before(b);
+  }
+}
+function renderLAN() {
+  const d = $('lan-dialog');
+  if (!d || !S.lan) return;
+  const devs = S.lan.devices || [];
+  const rows = devs.length ? devs.map((v) => el('li', { class: 'lan-dev' },
+    el('span', { text: t('lan.device', { agent: v.agent || t('lan.unknown_device'), ip: v.ip, d: ago(v.created * 1e9) }) }),
+    el('button', { type: 'button', class: 'btn ghost small', text: t('lan.revoke'), onclick: () => revokeLAN(v.id) })))
+    : [el('li', { class: 'empty', text: t('lan.none') })];
+  d.querySelector('.lan-body').replaceChildren(
+    el('p', {}, t('lan.code_label'), ' ', el('strong', { class: 'lan-code', text: S.lan.code })),
+    el('p', { class: 'hint', text: t('lan.rotate_hint') }),
+    el('div', {}, el('button', { type: 'button', class: 'btn', text: t('lan.rotate'), onclick: rotateLAN })),
+    el('h3', { text: t('lan.devices', { n: devs.length }) }),
+    el('ul', { class: 'lan-devs' }, rows));
+}
+async function openLAN() {
+  let d = $('lan-dialog');
+  if (!d) {
+    d = el('dialog', { id: 'lan-dialog', class: 'help', 'aria-labelledby': 'lan-title' },
+      el('form', { method: 'dialog' },
+        el('h2', { id: 'lan-title', text: t('lan.title') }),
+        el('div', { class: 'lan-body' }),
+        el('div', { class: 'dialog-actions' }, el('button', { class: 'btn primary', value: 'ok', text: t('common.close') }))));
+    document.body.append(d);
+  }
+  await loadLAN();
+  renderLAN();
+  d.showModal();
+}
+async function rotateLAN() {
+  try {
+    const r = await lanCall('POST', 'api/lan/rotate');
+    S.lan.code = r.code;
+    renderLAN();
+    toast(t('lan.rotated', { code: r.code }));
+  } catch { toast(t('lan.error'), true); }
+}
+async function revokeLAN(id) {
+  try {
+    await lanCall('POST', 'api/lan/revoke', { id });
+    await loadLAN();
+    renderLAN();
+    toast(t('lan.revoked'));
+  } catch { toast(t('lan.error'), true); }
+}
+
 async function init() {
   const lang = pickLang();
   try { dict = await (await fetch(`i18n/${lang}.json`)).json(); } catch { dict = await (await fetch('i18n/es.json')).json(); }
@@ -763,7 +825,7 @@ async function init() {
   try { act = localStorage.getItem('huddle.activity') ?? act; } catch { /* default */ }
   setActivity(act === '1');
 
-  await Promise.all([loadProviders().catch(console.error), loadHealth(), loadDiagnostics(), loadHooks()]);
+  await Promise.all([loadProviders().catch(console.error), loadHealth(), loadDiagnostics(), loadHooks(), loadLAN()]);
   try { await loadSnapshot(); } catch (e) { console.error(e); }
   connect();
   setInterval(() => { if (!document.hidden) scheduleRender(); }, 1000);
