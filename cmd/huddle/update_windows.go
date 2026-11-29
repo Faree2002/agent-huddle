@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -24,9 +25,9 @@ func startInstaller(path string) error {
 // checkAndInstall looks for a newer release and, when there is one, downloads it, verifies it
 // and starts the installer. It returns the version being installed.
 func checkAndInstall(cfg *config.Config) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
-	c := &update.Client{}
+	ctx := context.Background()
+	c, closeLog := newUpdateClient(cfg)
+	defer closeLog()
 	rel, err := c.Latest(ctx, version)
 	if err != nil {
 		return "", err
@@ -38,6 +39,7 @@ func checkAndInstall(cfg *config.Config) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	c.Log.Printf("instalación: se inicia %s", filepath.Base(path))
 	return rel.Version, startInstaller(path)
 }
 

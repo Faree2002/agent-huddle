@@ -30,6 +30,7 @@ Agent Huddle corre **en tu PC, con tu usuario**.
 | Modo `--lan` (opcional) | Solo IPs privadas. Código de acceso de 8 caracteres (~40 bits). Bloqueo por dispositivo y global. Cookie `HttpOnly` y `SameSite=Strict`. |
 | Hook que ejecuta Claude Code | Forma exec (sin shell). Descarta el contenido de archivos y las salidas antes de enviar. Redacta secretos. Siempre termina en silencio con `exit 0`. |
 | Datos guardados | Solo metadatos redactados, con borrado a los `retention_days`. |
+| Actualizaciones | `SHA256SUMS.txt` firmado con minisign (Ed25519). La clave pública va embebida en el programa (`internal/update/minisign.pub`); la secreta solo existe como secreto del workflow de releases. Sin firma válida no se descarga ni se instala nada, y cada rechazo queda en `logs\update.log`. |
 
 ### Fuera de alcance / limitaciones conocidas
 

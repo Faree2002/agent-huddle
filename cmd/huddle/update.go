@@ -5,13 +5,15 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"time"
 
 	"github.com/Faree2002/agent-huddle/internal/config"
+	"github.com/Faree2002/agent-huddle/internal/logfile"
 	"github.com/Faree2002/agent-huddle/internal/update"
 )
 
@@ -27,9 +29,10 @@ func runUpdate(args []string) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	c := &update.Client{}
+	// Each request has its own limit (update.Client); no overall cap on a slow download.
+	ctx := context.Background()
+	c, closeLog := newUpdateClient(cfg)
+	defer closeLog()
 	rel, err := c.Latest(ctx, version)
 	if err != nil {
 		return err
@@ -52,7 +55,23 @@ func runUpdate(args []string) error {
 		return err
 	}
 	fmt.Println("Instalando. Agent Huddle se cierra y se vuelve a abrir solo.")
+	c.Log.Printf("instalación: se inicia %s (pedida con huddle update)", filepath.Base(path))
 	return startInstaller(path)
+}
+
+// updateLogName is the updater's own log in logs\, rotated like huddle.log.
+const updateLogName = "update.log"
+
+// newUpdateClient returns a GitHub client that writes every step to logs\update.log. If the log
+// cannot be opened the updater still works, without a log.
+func newUpdateClient(cfg *config.Config) (*update.Client, func()) {
+	c := &update.Client{Log: log.New(io.Discard, "", 0)}
+	w, err := logfile.OpenNamed(cfg.LogDir(), updateLogName, logfile.DefaultMaxSize, logfile.DefaultKeep)
+	if err != nil {
+		return c, func() {}
+	}
+	c.Log = log.New(w, "", log.LstdFlags)
+	return c, func() { w.Close() }
 }
 
 // cleanUpdates deletes installers left from earlier updates (keeps nothing: once a version runs,

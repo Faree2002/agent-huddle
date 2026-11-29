@@ -8,11 +8,14 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 - **Registro en archivo**: `logs\huddle.log` en la carpeta de datos, con rotación (5 × 1 MB). La app de Windows no tiene consola y antes no dejaba ningún rastro. Solo mensajes del sistema, nunca prompts ni contenido.
 - **Copia de la base antes de migrar**: antes de actualizar el esquema, `huddle.db` se copia a `backups\` (se guardan las 3 últimas). Si la copia falla, no se migra.
 - **Base dañada**: al abrir se corre `PRAGMA quick_check`. Si SQLite la reporta dañada, se aparta como `huddle.corrupt-<fecha>.db` (no se borra), se crea una nueva y la app avisa.
+- **Actualizaciones firmadas**: el actualizador verifica `SHA256SUMS.txt.minisig` (minisign, Ed25519) con la clave pública embebida en el programa **antes** de leer el hash o descargar el instalador. Sin firma, con firma inválida o firmada con otra clave, no instala. Si la compilación no trae clave pública, no instala ninguna actualización. También rechaza una release cuyo instalador no lleva la versión del tag.
+- **`logs\update.log`**: búsqueda, descarga, verificación, rechazo (con el motivo) e instalación, con la misma rotación que `huddle.log`.
 
 ### Cambiado
 - `huddle status` abre la base en solo lectura: ya no la migra ni la modifica.
 - El servidor atiende la interfaz y los hooks enseguida; el spool pendiente se carga en segundo plano.
 - Sin argumentos y sin una consola interactiva (por ejemplo, un hook que perdió sus argumentos), `huddle` termina en silencio con código 0 en vez de abrir el instalador o mostrar la ayuda.
+- El actualizador ya no corta todo a los 2 minutos: cada consulta a GitHub tiene 30 s y la descarga del instalador, 15 min.
 
 ### Corregido
 - El tope del spool (50.000 eventos) ahora se respeta siempre; antes se revisaba al azar 1 de cada 50 veces.
