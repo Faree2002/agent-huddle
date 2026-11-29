@@ -111,14 +111,17 @@ func quickCheck(db *sql.DB) (string, error) {
 	return strings.Join(lines, "; "), nil
 }
 
-func quarantine(path string) (string, error) {
+func quarantine(path string) (string, error) { return setAside(path, "corrupt") }
+
+// setAside renames the database (and its -wal/-shm) to <name>.<tag>-<time>.db, all or nothing.
+func setAside(path, tag string) (string, error) {
 	base := strings.TrimSuffix(path, filepath.Ext(path))
-	dst := fmt.Sprintf("%s.corrupt-%s.db", base, time.Now().Format("20060102-150405"))
+	dst := fmt.Sprintf("%s.%s-%s.db", base, tag, time.Now().Format("20060102-150405"))
 	for i := 1; ; i++ {
 		if _, err := os.Stat(dst); errors.Is(err, os.ErrNotExist) {
 			break
 		}
-		dst = fmt.Sprintf("%s.corrupt-%s-%d.db", base, time.Now().Format("20060102-150405"), i)
+		dst = fmt.Sprintf("%s.%s-%s-%d.db", base, tag, time.Now().Format("20060102-150405"), i)
 	}
 	// All or nothing: a -wal left behind would be replayed into the new database.
 	moved := []string{}
