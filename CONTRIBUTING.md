@@ -48,7 +48,7 @@ go install golang.org/x/vuln/cmd/govulncheck@latest && govulncheck ./...
 
 ## Agregar un proveedor de IA
 
-Seguí [docs/AI_ADAPTER_DEVELOPMENT.md](docs/AI_ADAPTER_DEVELOPMENT.md): un paquete en `internal/providers/<id>/`, el kit de conformidad y una línea en el registro. El núcleo no se modifica.
+Creá un paquete en `internal/providers/<id>/` que implemente `core.Adapter` (`internal/core/adapter.go`), hacé que pase `conformance.Run` (`internal/providers/conformance`) y agregá una línea al registro (`internal/providers/registry.go`). El núcleo no se modifica. Usá `internal/providers/claudecode` como ejemplo.
 
 ## Reglas para los cambios
 

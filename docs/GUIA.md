@@ -12,7 +12,7 @@ Detalle de instalación, configuración y datos. Lo esencial está en el [README
 | Para instalar | Nada más: el zip de Releases trae el programa compilado. |
 | Para compilar | [Go](https://go.dev/dl/) **1.26** o superior. Sin CGO ni compilador de C. |
 
-Estado de validación en Windows: el ejecutable se compila para Windows, pero las pruebas de integración se hicieron en Linux. La validación manual en Windows está pendiente (ver [docs/ETAPAS.md](ETAPAS.md)).
+Probado en Windows 11: instalador, actualización sobre una versión anterior, app, bandeja e «Ir a la sesión».
 
 Dependencias (todas en Go puro): [`modernc.org/sqlite`](https://gitlab.com/cznic/sqlite) (base de datos), [`golang.org/x/sys`](https://pkg.go.dev/golang.org/x/sys) (procesos y diálogos en Windows), [`go-webview2`](https://github.com/jchv/go-webview2) (ventana propia en Windows) y [`fyne.io/systray`](https://github.com/fyne-io/systray) (ícono en la bandeja). La interfaz es HTML/CSS/JS sin dependencias externas ni CDN.
 

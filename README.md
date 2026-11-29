@@ -23,7 +23,7 @@ Cuando tenés varias sesiones de Claude Code abiertas (con subagentes, worktrees
 
 No usa modelos de IA para supervisar: escucha los [hooks](https://code.claude.com/docs/en/hooks) que Claude Code ya ejecuta, aplica reglas locales y muestra el estado en su propia ventana de escritorio (y en el celular, si querés). Es un solo ejecutable en Go, sin servicios en la nube y sin dependencias de C.
 
-> **Estado: observación (v0.5).** Huddle muestra lo que hacen tus agentes, pero no aprueba permisos ni pausa ni cancela: esas funciones están desactivadas hasta pasar una auditoría propia. Hoja de ruta: [docs/ETAPAS.md](docs/ETAPAS.md).
+> **Estado: observación (v0.5).** Huddle muestra lo que hacen tus agentes, pero no aprueba permisos ni pausa ni cancela: esas funciones están desactivadas hasta pasar una auditoría propia. Cambios por versión: [CHANGELOG.md](CHANGELOG.md).
 
 ## Qué hace
 
@@ -34,7 +34,7 @@ No usa modelos de IA para supervisar: escucha los [hooks](https://code.claude.co
 - **Detalle de cada sesión**: quiénes trabajan en ella, el historial de cada agente, alias y roles propios de Huddle (no tocan a Claude) y los datos técnicos. El panel **Qué pasó recién** muestra la actividad en vivo y los errores.
 - **Celular en la red local** con código de acceso (`--lan`).
 - **No pierde eventos**: si Huddle está cerrado, el hook los guarda y se cargan al abrirlo, marcados como *diferidos*.
-- **Preparado para varios proveedores**: el núcleo trabaja con eventos canónicos y cada IA entra por un adaptador con su kit de pruebas de conformidad. Claude Code es el primero; el estado de Codex, Gemini CLI, Cursor y Copilot está en [docs/AI_PROVIDER_COMPATIBILITY.md](docs/AI_PROVIDER_COMPATIBILITY.md).
+- **Preparado para varios proveedores**: el núcleo trabaja con eventos canónicos y cada IA entra por un adaptador con su kit de pruebas de conformidad. Hoy el único proveedor es Claude Code.
 
 <table>
 <tr>

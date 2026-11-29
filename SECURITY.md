@@ -21,7 +21,7 @@ Solo la última versión de la rama `main` recibe correcciones de seguridad.
 
 ## Modelo de amenazas
 
-Agent Huddle corre **en tu PC, con tu usuario**. Ver los detalles en [docs/historial/SECURITY_AUDIT.md](docs/historial/SECURITY_AUDIT.md).
+Agent Huddle corre **en tu PC, con tu usuario**.
 
 | Superficie | Protección |
 |---|---|
