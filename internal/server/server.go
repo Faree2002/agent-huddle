@@ -383,7 +383,17 @@ func (s *Server) handleUISet(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	for _, id := range in.HiddenProviders {
+		if _, ok := providers.Get(id); !ok {
+			http.Error(w, "proveedor desconocido", http.StatusBadRequest)
+			return
+		}
+	}
 	s.uiMu.Lock()
+	if in.HiddenProviders == nil {
+		// A client that predates hidden_providers did not send it: keep what was saved.
+		in.HiddenProviders = s.Cfg.UIPrefs().HiddenProviders
+	}
 	err := s.Cfg.SaveUI(in)
 	u := s.Cfg.UIPrefs()
 	s.uiMu.Unlock()

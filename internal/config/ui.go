@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 )
 
 // Panels the UI knows about. "attention", "agents" and "alerts" live in the central column and can
@@ -21,11 +22,21 @@ type UIPrefs struct {
 	Order []string `json:"order"`
 	// Hidden lists panels (central or side) the user chose not to see.
 	Hidden []string `json:"hidden"`
+	// HiddenProviders lists provider ids whose sessions the panel does not show. It is a display
+	// preference only: events of those providers are still received and stored. A config.json
+	// without this field shows every provider. The server checks the ids against the registry.
+	HiddenProviders []string `json:"hidden_providers"`
 }
+
+// maxHiddenProviders bounds the list a client may send.
+const maxHiddenProviders = 64
+
+// providerID is the shape of a provider id (the same rule as internal/core).
+var providerID = regexp.MustCompile(`^[a-z][a-z0-9-]{1,31}$`)
 
 // DefaultUI returns the layout used when config.json has no "ui" section.
 func DefaultUI() UIPrefs {
-	return UIPrefs{Order: append([]string(nil), CentralPanels...), Hidden: []string{}}
+	return UIPrefs{Order: append([]string(nil), CentralPanels...), Hidden: []string{}, HiddenProviders: []string{}}
 }
 
 // Normalize fixes an arbitrary (possibly hand-edited) value into a valid one.
@@ -34,7 +45,7 @@ func (u UIPrefs) Normalize() UIPrefs {
 	for _, p := range CentralPanels {
 		known[p] = true
 	}
-	out := UIPrefs{Order: []string{}, Hidden: []string{}}
+	out := UIPrefs{Order: []string{}, Hidden: []string{}, HiddenProviders: []string{}}
 	seen := map[string]bool{}
 	for _, p := range u.Order {
 		if known[p] && !seen[p] {
@@ -57,6 +68,13 @@ func (u UIPrefs) Normalize() UIPrefs {
 			out.Hidden = append(out.Hidden, p)
 		}
 	}
+	seen = map[string]bool{}
+	for _, id := range u.HiddenProviders {
+		if providerID.MatchString(id) && !seen[id] && len(out.HiddenProviders) < maxHiddenProviders {
+			seen[id] = true
+			out.HiddenProviders = append(out.HiddenProviders, id)
+		}
+	}
 	return out
 }
 
@@ -65,9 +83,15 @@ func (u UIPrefs) Validate() error {
 	if len(u.Order) > len(CentralPanels) || len(u.Hidden) > len(CentralPanels)+len(SidePanels) {
 		return errors.New("demasiados paneles")
 	}
+	if len(u.HiddenProviders) > maxHiddenProviders {
+		return errors.New("demasiados proveedores")
+	}
 	n := u.Normalize()
 	if len(n.Hidden) != len(u.Hidden) {
 		return errors.New("panel oculto desconocido o repetido")
+	}
+	if len(n.HiddenProviders) != len(u.HiddenProviders) {
+		return errors.New("proveedor oculto inválido o repetido")
 	}
 	for i, p := range u.Order {
 		if n.Order[i] != p {
