@@ -1,0 +1,172 @@
+package store
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+// keepBackups is how many pre-migration copies are kept in the backup directory.
+const keepBackups = 3
+
+// SQLite primary result codes (the low byte of extended codes).
+const (
+	sqliteBusy     = 5
+	sqliteLocked   = 6
+	sqliteReadOnly = 8
+	sqliteIOErr    = 10
+	sqliteCorrupt  = 11
+	sqliteFull     = 13
+	sqliteCantOpen = 14
+	sqliteNotADB   = 26
+)
+
+func sqliteCode(err error) (int, bool) {
+	var c interface{ Code() int }
+	if errors.As(err, &c) {
+		return c.Code() & 0xff, true
+	}
+	return 0, false
+}
+
+// IsTransient reports whether err is a storage outage (disk full, I/O error, database busy or
+// locked, read-only, cannot open) rather than a problem with the data being written. Callers
+// retry these later instead of blaming the event.
+func IsTransient(err error) bool {
+	code, ok := sqliteCode(err)
+	if !ok {
+		return false
+	}
+	switch code {
+	case sqliteBusy, sqliteLocked, sqliteReadOnly, sqliteIOErr, sqliteFull, sqliteCantOpen:
+		return true
+	}
+	return false
+}
+
+func isCorrupt(err error) bool {
+	code, ok := sqliteCode(err)
+	return ok && (code == sqliteCorrupt || code == sqliteNotADB)
+}
+
+// checkOrQuarantine runs PRAGMA quick_check on an existing database. If SQLite reports it as
+// corrupt, the file (and its -wal/-shm) is renamed to huddle.corrupt-<time>.db so a new one can
+// be created; it is never deleted. It returns the new name, or "" when the database is fine or
+// does not exist. Other errors (e.g. the file is locked) are returned unchanged.
+func checkOrQuarantine(path string, logf func(string, ...any)) (string, error) {
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		return "", err
+	}
+	result, err := quickCheck(db)
+	db.Close()
+	if err == nil && result == "ok" {
+		return "", nil
+	}
+	if err != nil && !isCorrupt(err) {
+		return "", err
+	}
+	why := result
+	if err != nil {
+		why = err.Error()
+	}
+	dst, qerr := quarantine(path)
+	if qerr != nil {
+		return "", fmt.Errorf("la base de datos está dañada (%s) y no se pudo apartar: %w", why, qerr)
+	}
+	logf("base de datos dañada (%s): se movió a %s y se creó una nueva", why, dst)
+	return dst, nil
+}
+
+func quickCheck(db *sql.DB) (string, error) {
+	rows, err := db.Query(`PRAGMA quick_check`)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	var lines []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			return "", err
+		}
+		lines = append(lines, s)
+		if len(lines) == 5 {
+			break
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	return strings.Join(lines, "; "), nil
+}
+
+func quarantine(path string) (string, error) {
+	base := strings.TrimSuffix(path, filepath.Ext(path))
+	dst := fmt.Sprintf("%s.corrupt-%s.db", base, time.Now().Format("20060102-150405"))
+	for i := 1; ; i++ {
+		if _, err := os.Stat(dst); errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		dst = fmt.Sprintf("%s.corrupt-%s-%d.db", base, time.Now().Format("20060102-150405"), i)
+	}
+	if err := os.Rename(path, dst); err != nil {
+		return "", err
+	}
+	for _, suf := range []string{"-wal", "-shm"} {
+		if _, err := os.Stat(path + suf); err == nil {
+			_ = os.Rename(path+suf, dst+suf)
+		}
+	}
+	return dst, nil
+}
+
+// backupBeforeMigrate copies the database (schema v) with VACUUM INTO, a consistent snapshot
+// that includes the WAL, then keeps only the newest copies.
+func backupBeforeMigrate(db *sql.DB, dir string, v int, logf func(string, ...any)) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	stamp := time.Now().Format("20060102-150405")
+	dst := filepath.Join(dir, fmt.Sprintf("huddle-schema%d-%s.db", v, stamp))
+	for i := 1; ; i++ {
+		if _, err := os.Stat(dst); errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		dst = filepath.Join(dir, fmt.Sprintf("huddle-schema%d-%s-%d.db", v, stamp, i))
+	}
+	if _, err := db.Exec(`VACUUM INTO ?`, dst); err != nil {
+		_ = os.Remove(dst)
+		return err
+	}
+	logf("base de datos respaldada en %s antes de actualizar el esquema %d → %d", dst, v, SchemaVersion)
+	pruneBackups(dir, keepBackups)
+	return nil
+}
+
+// pruneBackups removes all but the newest keep pre-migration copies (names sort by time).
+func pruneBackups(dir string, keep int) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	var names []string
+	for _, e := range ents {
+		n := e.Name()
+		if !e.IsDir() && strings.HasPrefix(n, "huddle-schema") && strings.HasSuffix(n, ".db") {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	for i := 0; i < len(names)-keep; i++ {
+		_ = os.Remove(filepath.Join(dir, names[i]))
+	}
+}
