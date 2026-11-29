@@ -2,9 +2,9 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones según [SemVer](https://semver.org/lang/es/).
 
-## [0.4.0] — sin publicar todavía
+## [0.4.0] — 2026-11-29
 
-Primera versión pensada para publicarse en Releases.
+Primera versión publicada en Releases.
 
 ### Agregado
 - Etapa 1, observación: hooks asíncronos de Claude Code, SQLite local, estados por reglas, detección de procesos perdidos, spool cuando Huddle está cerrado.
