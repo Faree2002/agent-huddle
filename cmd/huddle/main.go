@@ -379,11 +379,14 @@ func installHooks(args []string, remove bool) error {
 				fmt.Println("No hay hooks de Agent Huddle registrados en", path+": no se agregan (--only-existing).")
 				return nil
 			}
-		}
-		if *gui && !*dry {
+			// Refresh only the events already registered: events the user removed, or that a
+			// newer version observes, are never added by a silent update.
+			res, err = install.InstallFor(path, e, claudecode.ID, inst, *dry)
+		} else if *gui && !*dry {
 			return installHooksGUI(path, e)
+		} else {
+			res, err = install.Install(path, e, *dry)
 		}
-		res, err = install.Install(path, e, *dry)
 	}
 	if err != nil {
 		return err
