@@ -107,3 +107,33 @@ func TestConcurrentWrites(t *testing.T) {
 		}
 	}
 }
+
+// update.log lives next to huddle.log with the same rotation, and never writes into huddle.log.
+func TestOpenNamedRotatesItsOwnFile(t *testing.T) {
+	dir := t.TempDir()
+	w, err := OpenNamed(dir, "update.log", 10, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"111111\n", "222222\n", "333333\n"} {
+		if _, err := w.Write([]byte(s)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.Close()
+	want := map[string]string{"update.log": "333333\n", "update.log.1": "222222\n"}
+	for name, content := range want {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || string(b) != content {
+			t.Errorf("%s = %q, %v; want %q", name, b, err, content)
+		}
+	}
+	for _, name := range []string{"update.log.2", Name} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Errorf("%s should not exist: %v", name, err)
+		}
+	}
+	if _, err := OpenNamed(dir, "../escape.log", 0, 0); err == nil {
+		t.Error("a name with a path separator was accepted")
+	}
+}

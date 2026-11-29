@@ -21,19 +21,29 @@ const (
 	Name = "huddle.log"
 )
 
-// Writer is an io.Writer that appends to dir/huddle.log and rotates it to huddle.log.1 …
-// huddle.log.(keep-1) when it would exceed maxSize. It is safe for concurrent use.
+// Writer is an io.Writer that appends to dir/<name> and rotates it to <name>.1 …
+// <name>.(keep-1) when it would exceed maxSize. It is safe for concurrent use.
 type Writer struct {
 	mu      sync.Mutex
 	dir     string
+	name    string
 	maxSize int64
 	keep    int
 	f       *os.File
 	size    int64
 }
 
-// Open creates dir if needed and opens the current log file for appending.
+// Open creates dir if needed and opens dir/huddle.log for appending.
 func Open(dir string, maxSize int64, keep int) (*Writer, error) {
+	return OpenNamed(dir, Name, maxSize, keep)
+}
+
+// OpenNamed is Open for another log file in the same directory (for example update.log), with
+// the same rotation. name must be a plain file name.
+func OpenNamed(dir, name string, maxSize int64, keep int) (*Writer, error) {
+	if name == "" || name != filepath.Base(name) || name == "." || name == ".." {
+		return nil, fmt.Errorf("nombre de log inválido: %q", name)
+	}
 	if maxSize <= 0 {
 		maxSize = DefaultMaxSize
 	}
@@ -43,7 +53,7 @@ func Open(dir string, maxSize int64, keep int) (*Writer, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	w := &Writer{dir: dir, maxSize: maxSize, keep: keep}
+	w := &Writer{dir: dir, name: name, maxSize: maxSize, keep: keep}
 	if err := w.open(); err != nil {
 		return nil, err
 	}
@@ -52,9 +62,9 @@ func Open(dir string, maxSize int64, keep int) (*Writer, error) {
 
 func (w *Writer) path(i int) string {
 	if i == 0 {
-		return filepath.Join(w.dir, Name)
+		return filepath.Join(w.dir, w.name)
 	}
-	return filepath.Join(w.dir, fmt.Sprintf("%s.%d", Name, i))
+	return filepath.Join(w.dir, fmt.Sprintf("%s.%d", w.name, i))
 }
 
 func (w *Writer) open() error {
