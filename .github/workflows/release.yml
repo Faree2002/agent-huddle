@@ -6,6 +6,9 @@ name: release
 # Las versiones con sufijo (v0.5.0-rc1) se publican como prerelease.
 # SHA256SUMS.txt se firma con minisign (secreto MINISIGN_SECRET_KEY y, si la clave tiene
 # contraseña, MINISIGN_PASSWORD). Sin el secreto o sin internal/update/minisign.pub, falla.
+# Antes de compilar corre la CI completa (ci.yml: tests en Linux con -race y en Windows, lint y
+# govulncheck) sobre el mismo commit: si no pasa, no se publica nada. Con el repo público, cada
+# archivo publicado lleva una attestation de procedencia (gh attestation verify).
 on:
   push:
     tags: ["v*"]
@@ -21,10 +24,19 @@ permissions:
   contents: read
 
 jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   build:
-    runs-on: ubuntu-latest
+    needs: ci
+    # Fixed image so the NSIS from its archive is the version checked below.
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,8 +59,6 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Tests
-        run: go test -race ./...
       - name: Versión
         id: v
         env:
@@ -65,7 +75,15 @@ jobs:
             echo "version=0.0.0-dev.${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
           fi
       - name: Instalar NSIS (Setup.exe) y minisign
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis minisign
+        env:
+          NSIS_VERSION: v3.09
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq nsis minisign
+          got="$(makensis -VERSION)"
+          if [[ "$got" != "$NSIS_VERSION" ]]; then
+            echo "::error::NSIS $got instalado; se espera $NSIS_VERSION. Revisar el instalador antes de cambiar la versión fija." >&2
+            exit 1
+          fi
       - name: Compilar paquete de Windows
         run: scripts/build-release.sh "${{ steps.v.outputs.version }}"
       # Signs SHA256SUMS.txt (which lists the Setup.exe and the zip) and checks the signature
@@ -87,6 +105,16 @@ jobs:
           fi
           minisign -V -p internal/update/minisign.pub -m dist/SHA256SUMS.txt
           test -s dist/SHA256SUMS.txt.minisig
+      # Build provenance for every published file. Attestations need a public repository (or
+      # GitHub Enterprise Cloud), so they are skipped while the repository is private.
+      - name: Attestation de procedencia
+        if: steps.v.outputs.tag != '' && !github.event.repository.private
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.zip
+            dist/*.exe
+            dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: AgentHuddle-${{ steps.v.outputs.version }}-windows-amd64
