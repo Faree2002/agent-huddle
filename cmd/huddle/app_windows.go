@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/Faree2002/agent-huddle/assets/branding"
+	"github.com/Faree2002/agent-huddle/internal/update"
 )
 
 // Names shared by every instance of the app in this Windows session.
@@ -78,6 +80,15 @@ func runApp(args []string) error {
 		go guiInfo(appTitle, "La base de datos de Agent Huddle estaba dañada y no se podía leer.\n\n"+
 			"Se guardó una copia en:\n   "+r.st.Recovered+"\n\nSe empezó un historial nuevo. Los hooks y la configuración no cambiaron.")
 	}
+	// Updates: checked, downloaded and verified in the background; installed only when the user
+	// confirms (the app then closes and the installer reopens it) or when the app exits.
+	mgr, closeUpdateLog := newUpdateManager(r.cfg, systray.Quit)
+	defer closeUpdateLog()
+	tu := &trayUpdates{mgr: mgr}
+	mgr.OnChange = tu.apply
+	if !external {
+		r.srv.Updates = mgr // the update notice in the UI (before the server starts serving)
+	}
 	done := make(chan struct{})
 	if external {
 		close(done)
@@ -103,11 +114,14 @@ func runApp(args []string) error {
 	}()
 	win.Show()
 
-	// Automatic updates: when one starts, close so the installer can replace the files; it
-	// reopens the new version.
-	go autoUpdate(r.cfg, func(string) { systray.Quit() })
+	// Automatic checks 30 s after start and then every 6 h (none with auto_update:false).
+	cleanUpdates(r.cfg.UpdatesDir())
+	updCtx, stopUpdates := context.WithCancel(context.Background())
+	defer stopUpdates()
+	go mgr.Run(updCtx, 30*time.Second, 6*time.Hour)
 
-	systray.Run(func() { trayReady(r, win) }, func() {
+	systray.Run(func() { trayReady(r, win, tu) }, func() {
+		stopUpdates()
 		win.Close()
 		if !external {
 			r.ln.Close()
@@ -116,11 +130,53 @@ func runApp(args []string) error {
 			case <-time.After(5 * time.Second):
 			}
 		}
+		// A verified update that was not postponed is installed now, without reopening the app.
+		mgr.OnExit()
 	})
 	return nil
 }
 
-func trayReady(r *running, win *appWindow) {
+// trayUpdates keeps the tray's update items in step with the update manager.
+type trayUpdates struct {
+	mgr *update.Manager
+
+	mu                      sync.Mutex
+	install, postpone, auto *systray.MenuItem
+}
+
+func (t *trayUpdates) apply(st update.Status) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.install == nil {
+		return // tray not ready yet; trayReady applies the current status
+	}
+	switch st.State {
+	case update.StateAvailable, update.StatePostponed:
+		t.install.SetTitle("Actualizar a " + st.Version)
+		t.install.Show()
+		if st.State == update.StateAvailable {
+			t.postpone.Show()
+		} else {
+			t.postpone.Hide()
+		}
+		systray.SetTooltip(appTitle + ": hay una versión nueva (" + st.Version + ")")
+	case update.StateInstalling:
+		t.install.Hide()
+		t.postpone.Hide()
+		systray.SetTooltip(appTitle + ": instalando " + st.Version + "…")
+	default:
+		t.install.Hide()
+		t.postpone.Hide()
+		systray.SetTooltip(appTitle + " " + version)
+	}
+	if st.AutoUpdate {
+		t.auto.Uncheck()
+	} else {
+		t.auto.Check()
+	}
+}
+
+func trayReady(r *running, win *appWindow, tu *trayUpdates) {
 	systray.SetIcon(branding.ICO)
 	systray.SetTitle(appTitle)
 	systray.SetTooltip(appTitle + " " + version)
@@ -131,6 +187,15 @@ func trayReady(r *running, win *appWindow) {
 		phone = systray.AddMenuItem("Acceso desde el celular…", "Dirección y código de acceso")
 	}
 	upd := systray.AddMenuItem("Buscar actualizaciones", "Versión instalada: "+version)
+	install := systray.AddMenuItem("Actualizar", "Instalar la versión nueva (ya descargada y verificada)")
+	postpone := systray.AddMenuItem("Posponer la actualización", "No avisar ni instalar hasta mañana")
+	noAuto := systray.AddMenuItemCheckbox("No buscar actualizaciones", "No buscar versiones nuevas automáticamente", false)
+	install.Hide()
+	postpone.Hide()
+	tu.mu.Lock()
+	tu.install, tu.postpone, tu.auto = install, postpone, noAuto
+	tu.mu.Unlock()
+	tu.apply(tu.mgr.Status())
 	systray.AddSeparator()
 	quit := systray.AddMenuItem("Salir", "Cerrar Agent Huddle (los eventos se siguen guardando y se cargan al volver a abrirlo)")
 	var phoneCh chan struct{}
@@ -148,24 +213,48 @@ func trayReady(r *running, win *appWindow) {
 				go func() {
 					upd.Disable()
 					defer upd.Enable()
-					ver, err := checkAndInstall(r.cfg)
-					switch {
-					case err == nil:
-						// The installer closes this app and reopens the new version in a few seconds.
-						systray.SetTooltip(appTitle + ": instalando " + ver + "…")
-						systray.Quit()
-					case errors.Is(err, errUpToDate):
-						guiInfo(appTitle, "Ya tenés la última versión ("+version+").")
-					default:
-						guiInfo(appTitle, "No se pudo buscar actualizaciones:\n\n"+err.Error())
-					}
+					checkFromTray(tu.mgr)
 				}()
+			case <-install.ClickedCh:
+				if err := tu.mgr.Install(); err != nil {
+					go guiInfo(appTitle, "No se pudo instalar la actualización:\n\n"+err.Error())
+				}
+			case <-postpone.ClickedCh:
+				tu.mgr.Postpone()
+			case <-noAuto.ClickedCh:
+				// Checked = "No buscar actualizaciones" is on; clicking toggles it.
+				if err := tu.mgr.SetAuto(noAuto.Checked()); err != nil {
+					go guiInfo(appTitle, "No se pudo guardar la opción en config.json:\n\n"+err.Error())
+				}
 			case <-quit.ClickedCh:
 				systray.Quit()
 				return
 			}
 		}
 	}()
+}
+
+// checkFromTray is "Buscar actualizaciones": looks for a new version now (even with automatic
+// checks off), downloads and verifies it, and asks before installing. "No" leaves it waiting: it
+// is installed when the app exits.
+func checkFromTray(mgr *update.Manager) {
+	st, err := mgr.Check(context.Background())
+	switch {
+	case err != nil:
+		guiInfo(appTitle, "No se pudo buscar actualizaciones:\n\n"+err.Error())
+	case st.Version == "":
+		guiInfo(appTitle, "Ya tenés la última versión ("+version+").")
+	case st.State == update.StateInstalling:
+	default:
+		msg := fmt.Sprintf("Hay una versión nueva: %s (tenés %s).\n\nYa se descargó y se verificó su firma.\n\n"+
+			"¿Instalarla ahora? Agent Huddle se cierra y se vuelve a abrir solo.\n\nSi elegís «No», se instala cuando salgas de Agent Huddle "+
+			"(o elegí «Posponer la actualización» en este menú).", st.Version, version)
+		if guiConfirm(appTitle, msg) {
+			if err := mgr.Install(); err != nil {
+				guiInfo(appTitle, "No se pudo instalar la actualización:\n\n"+err.Error())
+			}
+		}
+	}
 }
 
 func phoneText(r *running) string {

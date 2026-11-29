@@ -31,7 +31,14 @@ Como el instalador no está firmado, Windows SmartScreen puede avisar: «Más in
 
 **La app:** el acceso directo abre Agent Huddle en **su propia ventana** (WebView2, incluido en Windows 10/11), sin navegador ni consola. Al cerrar la ventana sigue funcionando en la **bandeja del sistema** (junto al reloj) para no perder alertas; desde su menú podés volver a abrirla, ver la dirección y el código para el celular, buscar actualizaciones o **Salir**. Si abrís el acceso directo con Huddle ya abierto, trae la ventana al frente. En la PC no hay modo navegador: la interfaz es la app (el navegador solo lo usa el celular, con `--lan`).
 
-**Actualizaciones automáticas:** la app busca versiones nuevas en Releases al abrirse y cada 6 horas. Si hay una, descarga el Setup.exe, verifica su SHA-256 con `SHA256SUMS.txt` y lo instala en silencio encima de la versión actual: conserva hooks, historial y opciones, y vuelve a abrir la app en unos segundos. No hace falta desinstalar nunca. Desde una versión final solo pasa a versiones finales; desde una prerelease (`-rc`) también toma prereleases nuevas. También podés forzarlo desde la bandeja («Buscar actualizaciones») o con `huddle.exe update`. Para apagarlo: `"auto_update": false` en `config.json`. Requiere que el repositorio sea público.
+**Actualizaciones:** la app busca versiones nuevas en Releases 30 segundos después de abrirse y cada 6 horas. Si hay una, en segundo plano descarga el Setup.exe y lo verifica: primero la firma de `SHA256SUMS.txt` (`SHA256SUMS.txt.minisig`, con la clave pública que trae el programa) y después el SHA-256 del instalador. Sin firma válida no instala nada. Después **avisa** («Hay una versión nueva» arriba en la ventana y en el menú de la bandeja) y espera:
+
+- **Actualizar**: la instala en silencio encima de la versión actual (conserva hooks, historial y opciones) y vuelve a abrir la app en unos segundos.
+- **Posponer**: oculta el aviso hasta el día siguiente y no la instala al salir.
+- **No buscar actualizaciones**: guarda `"auto_update": false` en `config.json`. En la bandeja es una casilla: desmarcarla vuelve a activarlas.
+- Si no elegís nada, se instala cuando salís de Agent Huddle («Salir» en la bandeja), sin volver a abrirlo.
+
+«Buscar actualizaciones» en la bandeja busca en el momento (aunque las automáticas estén apagadas) y pregunta antes de instalar; `huddle.exe update` hace lo mismo desde la consola. Desde una versión final solo pasa a versiones finales; desde una prerelease (`-rc`) también toma prereleases nuevas, salvo que elijas el canal con `update_channel` (ver [Configuración](#configuración)). Cada paso queda en `logs\update.log`. No hace falta desinstalar nunca. Requiere que el repositorio sea público.
 
 **Desinstalar:** *Configuración → Aplicaciones → Agent Huddle → Desinstalar*. Quita los hooks de Huddle (los de otros programas no se tocan), los accesos directos, el programa **y el historial** (`%LOCALAPPDATA%\AgentHuddle`).
 
@@ -145,7 +152,7 @@ Opcional, en `config.json` dentro de la carpeta de datos (ver [`config.example.j
 | `port` | `7357` | Puerto local. |
 | `listen` | `"127.0.0.1"` | Solo se admite `127.0.0.1`. Para la red local se usa `serve --lan`. |
 | `retention_days` | `30` | Días que se guardan los eventos y las sesiones cerradas. |
-| `auto_update` | `true` | Windows: la app instala sola las versiones nuevas. `false` lo apaga (seguís pudiendo usar `huddle.exe update`). |
+| `auto_update` | `true` | Windows: la app busca sola las versiones nuevas, las descarga y verifica, y avisa (se instalan al confirmar o al salir). `false` lo apaga («No buscar actualizaciones»); seguís pudiendo usar «Buscar actualizaciones» o `huddle.exe update`. |
 | `update_channel` | — | `"stable"`: solo versiones finales. `"beta"`: también prereleases (`-rc`). Una release marcada *prerelease* en GitHub nunca llega a `stable`, aunque su tag no tenga sufijo. Sin la clave (o con otro valor), se deduce como antes: desde una versión final, `stable`; desde una prerelease, `beta`. |
 | `ui` | — | Preferencias de paneles de la interfaz anterior; la interfaz actual no las usa. |
 
@@ -161,10 +168,10 @@ Carpeta de datos: `%LOCALAPPDATA%\AgentHuddle` en Windows, o `~/.local/share/age
 | `token` | Clave aleatoria que usan los hooks para enviar eventos. |
 | `lan-code`, `lan-secret` | Código de acceso y clave de sesión del modo `--lan`. |
 | `spool/` | Eventos pendientes mientras Huddle estaba cerrado (como máximo 50.000). Los que no se pueden cargar tras 3 intentos pasan a `spool/bad/`. |
-| `logs/` | Registro de la app (`huddle.log`, hasta 5 archivos de 1 MB). Solo mensajes del sistema: nunca prompts, comandos ni contenido. Es lo primero que conviene mirar si algo falla. |
+| `logs/` | Registro de la app (`huddle.log`, hasta 5 archivos de 1 MB) y del actualizador (`update.log`: búsqueda, descarga, verificación, rechazos con su motivo e instalación; misma rotación). Solo mensajes del sistema: nunca prompts, comandos ni contenido. Es lo primero que conviene mirar si algo falla. |
 | `backups/` | Copia de `huddle.db` hecha antes de cada actualización del esquema de la base (se guardan las 3 últimas). |
 | `huddle.corrupt-<fecha>.db` | Solo si la base estaba dañada: Huddle la aparta (no la borra), empieza una nueva y te avisa. |
-| `updates/` | Instalador descargado por la actualización automática (se borra después de usarlo). |
+| `updates/` | Instalador descargado y verificado, esperando a que confirmes o salgas (se borra después de usarlo). |
 | `webview2/` | Perfil de la ventana de la app (WebView2). |
 
 Huddle **nunca** guarda el contenido de archivos ni las salidas de las herramientas: el hook los descarta antes de enviar el evento. Además intenta redactar claves, tokens y contraseñas. La redacción es por patrones y puede no detectarlo todo. Los datos se borran pasados `retention_days`. Nada sale de tu PC.

@@ -46,8 +46,9 @@ Uso:
   huddle install-hooks [--dry-run] [--gui]  Registra los hooks de observación (--provider claude-code)
   huddle uninstall-hooks [--dry-run]      Quita únicamente los hooks de Agent Huddle
   huddle status                           Diagnóstico: servidor, hooks, base de datos, spool
-  huddle update [--check]                 Busca una versión nueva y la instala (Windows); la app lo
-                                          hace sola cada 6 h salvo "auto_update": false en config.json
+  huddle update [--check]                 Busca una versión nueva, verifica su firma y la instala (Windows).
+                                          La app busca sola cada 6 h, avisa y espera tu confirmación
+                                          (salvo "auto_update": false en config.json)
   huddle version
 
 Opciones de install/uninstall:

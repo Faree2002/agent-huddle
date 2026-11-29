@@ -17,6 +17,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 - `huddle status` abre la base en solo lectura: ya no la migra ni la modifica.
 - El servidor atiende la interfaz y los hooks enseguida; el spool pendiente se carga en segundo plano.
 - Sin argumentos y sin una consola interactiva (por ejemplo, un hook que perdió sus argumentos), `huddle` termina en silencio con código 0 en vez de abrir el instalador o mostrar la ayuda.
+- **Actualizaciones con consentimiento**: la app ya no instala sola. Descarga y verifica la versión nueva en segundo plano, avisa («Hay una versión nueva», en la ventana y en la bandeja) y la instala al confirmar («Actualizar») o al salir. Se agregan «Posponer» (hasta el día siguiente, y no instala al salir) y «No buscar actualizaciones» (guarda `"auto_update": false`; en la bandeja es una casilla que se puede volver a desmarcar). «Buscar actualizaciones» en la bandeja pregunta antes de instalar. API `GET/POST /api/update`, solo desde la propia PC.
 - El actualizador ya no corta todo a los 2 minutos: cada consulta a GitHub tiene 30 s y la descarga del instalador, 15 min.
 
 ### Corregido

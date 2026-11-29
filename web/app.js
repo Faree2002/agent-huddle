@@ -196,6 +196,31 @@ async function loadDiagnostics() {
     if (r.ok) S.rejects = (await r.json()).rejects_24h || [];
   } catch { /* offline */ }
 }
+// ---------- update notice (Windows app only; the server reports "unsupported" elsewhere) ----------
+async function loadUpdate() {
+  try {
+    const r = await fetch('api/update', { cache: 'no-store' });
+    if (r.ok) renderUpdate(await r.json());
+  } catch { /* offline */ }
+}
+function renderUpdate(st) {
+  const show = st && st.state === 'available';
+  $('update-banner').hidden = !show;
+  if (show) $('update-title').textContent = t('update.title').replace('{version}', st.version);
+}
+async function updateAction(action) {
+  ['update-install', 'update-postpone', 'update-disable'].forEach((id) => { $(id).disabled = true; });
+  try {
+    if (action === 'install') toast(t('update.installing'));
+    const r = await fetch('api/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }) });
+    if (!r.ok) { toast(t('update.error'), true); return; }
+    renderUpdate(await r.json());
+    if (action === 'postpone') toast(t('update.postponed'));
+    if (action === 'disable') toast(t('update.disabled'));
+  } catch { toast(t('update.error'), true); } finally {
+    ['update-install', 'update-postpone', 'update-disable'].forEach((id) => { $(id).disabled = false; });
+  }
+}
 async function loadSnapshot() {
   const r = await fetch('api/snapshot', { cache: 'no-store' });
   if (r.status === 401) { location.href = 'login'; return; }
@@ -691,11 +716,15 @@ async function init() {
   try { act = localStorage.getItem('huddle.activity') ?? act; } catch { /* default */ }
   setActivity(act === '1');
 
-  await Promise.all([loadProviders().catch(console.error), loadHealth(), loadDiagnostics()]);
+  $('update-install').addEventListener('click', () => updateAction('install'));
+  $('update-postpone').addEventListener('click', () => updateAction('postpone'));
+  $('update-disable').addEventListener('click', () => updateAction('disable'));
+
+  await Promise.all([loadProviders().catch(console.error), loadHealth(), loadDiagnostics(), loadUpdate()]);
   try { await loadSnapshot(); } catch (e) { console.error(e); }
   connect();
   setInterval(() => { if (!document.hidden) scheduleRender(); }, 1000);
-  setInterval(async () => { if (!document.hidden) { await loadDiagnostics(); scheduleRender(); } }, 30000);
+  setInterval(async () => { if (!document.hidden) { await Promise.all([loadDiagnostics(), loadUpdate()]); scheduleRender(); } }, 30000);
 }
 
 init();

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -56,16 +55,19 @@ func runUpdate(args []string) error {
 	}
 	fmt.Println("Instalando. Agent Huddle se cierra y se vuelve a abrir solo.")
 	c.Log.Printf("instalación: se inicia %s (pedida con huddle update)", filepath.Base(path))
-	return startInstaller(path)
+	return startInstaller(path, true)
 }
 
 // updateLogName is the updater's own log in logs\, rotated like huddle.log.
 const updateLogName = "update.log"
 
+// updateAPI overrides the GitHub API URL (tests only).
+var updateAPI = ""
+
 // newUpdateClient returns a GitHub client that writes every step to logs\update.log. If the log
 // cannot be opened the updater still works, without a log.
 func newUpdateClient(cfg *config.Config) (*update.Client, func()) {
-	c := &update.Client{Log: log.New(io.Discard, "", 0), Channel: update.Channel(cfg.UpdateChannel)}
+	c := &update.Client{API: updateAPI, Log: log.New(io.Discard, "", 0), Channel: update.Channel(cfg.UpdateChannel)}
 	w, err := logfile.OpenNamed(cfg.LogDir(), updateLogName, logfile.DefaultMaxSize, logfile.DefaultKeep)
 	if err != nil {
 		return c, func() {}
@@ -88,5 +90,26 @@ func cleanUpdates(dir string) {
 	}
 }
 
-// errUpToDate is returned by checkAndInstall when there is nothing to do.
-var errUpToDate = errors.New("ya tenés la última versión")
+// newUpdateManager builds the consented update flow of the Windows app: it checks, downloads and
+// verifies in the background, and installs only when the user confirms (then quit is called so the
+// installer can replace the files) or when the app exits. The returned func closes update.log.
+func newUpdateManager(cfg *config.Config, quit func()) (*update.Manager, func()) {
+	c, closeLog := newUpdateClient(cfg)
+	m := &update.Manager{
+		Client:        c,
+		Current:       version,
+		Dir:           cfg.UpdatesDir(),
+		AutoUpdate:    cfg.AutoUpdateEnabled,
+		SetAutoUpdate: cfg.SaveAutoUpdate,
+		Start: func(path string, reopen bool) error {
+			if err := startInstaller(path, reopen); err != nil {
+				return err
+			}
+			if reopen {
+				go quit()
+			}
+			return nil
+		},
+	}
+	return m, closeLog
+}
