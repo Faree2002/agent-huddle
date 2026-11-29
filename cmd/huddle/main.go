@@ -40,7 +40,7 @@ Uso:
   huddle uninstall [--yes]                Quita los hooks y los accesos directos (no borra datos)
   huddle app [--lan]                      Abre Agent Huddle en su propia ventana, con ícono en la bandeja
                                           (Windows; en otros sistemas equivale a serve --open)
-  huddle serve [--port N] [--open] [--lan]  Inicia el servidor y la interfaz (http://127.0.0.1:7357)
+  huddle serve [--port N] [--open] [--lan]  Inicia solo el servidor (--open abre el navegador; no en Windows)
                                           --lan: permite verlo desde el celular en la misma red (con código)
   huddle install-hooks [--dry-run] [--gui]  Registra los hooks de observación (--provider claude-code)
   huddle uninstall-hooks [--dry-run]      Quita únicamente los hooks de Agent Huddle
@@ -209,10 +209,13 @@ func healthy(port int) bool {
 func serve(args []string) error {
 	fsg := flag.NewFlagSet("serve", flag.ContinueOnError)
 	port := fsg.Int("port", 0, "puerto (por defecto 7357 o config.json)")
-	open := fsg.Bool("open", false, "abrir el navegador al iniciar")
+	open := fsg.Bool("open", false, "abrir el navegador al iniciar (Linux y macOS; en Windows la interfaz es la app)")
 	lan := fsg.Bool("lan", false, "permitir acceso desde otros dispositivos de la red local (pide código)")
 	if err := fsg.Parse(args); err != nil {
 		return err
+	}
+	if *open && runtime.GOOS == "windows" {
+		return errors.New(`en Windows Agent Huddle se usa como app: abrí el acceso directo "Agent Huddle" o ejecutá: huddlew.exe app`)
 	}
 	r, err := startServer(*port, *lan)
 	if errors.Is(err, errAlreadyRunning) {
