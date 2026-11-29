@@ -1,0 +1,25 @@
+name: Idea o mejora
+description: Proponé una función nueva o un cambio.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Antes de proponer, revisá los principios en [CONTRIBUTING.md](../blob/main/CONTRIBUTING.md):
+        cero tokens adicionales, solo metadatos y no simular capacidades que el proveedor no ofrece.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Qué problema resuelve
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Propuesta
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternativas que consideraste
