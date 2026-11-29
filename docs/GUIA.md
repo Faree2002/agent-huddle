@@ -140,7 +140,7 @@ Carpeta de datos: `%LOCALAPPDATA%\AgentHuddle` en Windows, o `~/.local/share/age
 |---|---|
 | `huddle.db` | Base SQLite: **solo metadatos** (herramienta, archivo, comando recortado y redactado, resultado, duración). |
 | `token` | Clave aleatoria que usan los hooks para enviar eventos. |
-| `lan-code`, `lan-devices.json` | Código de acceso y dispositivos vinculados del modo `--lan` (de cada sesión se guarda solo su hash SHA-256). `lan-secret`, de versiones anteriores, ya no se usa. |
+| `lan-code`, `lan-devices.json` | Código de acceso y dispositivos vinculados del modo `--lan`: por dispositivo, el hash SHA-256 de su sesión (nunca la cookie), la IP con la que ingresó, la fecha y una etiqueta corta del navegador (por ejemplo «Android · Chrome»). `lan-secret`, de versiones anteriores, ya no se usa. |
 | `spool/` | Eventos pendientes mientras Huddle estaba cerrado (como máximo 50.000). Los que no se pueden cargar tras 3 intentos pasan a `spool/bad/`. |
 | `logs/` | Registro de la app (`huddle.log`, hasta 5 archivos de 1 MB). Solo mensajes del sistema: nunca prompts, comandos ni contenido. Es lo primero que conviene mirar si algo falla. |
 | `backups/` | Copia de `huddle.db` hecha antes de cada actualización del esquema de la base (se guardan las 3 últimas). |

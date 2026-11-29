@@ -435,11 +435,14 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		case <-s.stop:
 			return
 		case <-revoked:
+			revoked = s.LAN.revoked() // before the check, so a revocation right after it is not missed
 			if !s.LAN.authed(r) {
 				return
 			}
-			revoked = s.LAN.revoked()
 		case <-ping.C:
+			if revoked != nil && !s.LAN.authed(r) { // safety net for non-loopback streams
+				return
+			}
 			fmt.Fprint(w, ": ping\n\n")
 			fl.Flush()
 		case msg, ok := <-ch:
