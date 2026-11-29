@@ -371,9 +371,9 @@ func installHooks(args []string, remove bool) error {
 		}
 		if *onlyExisting {
 			// The user's earlier "No" (or a manual removal) must survive silent updates.
-			inst, _, _, err := install.Status(path)
-			if err != nil {
-				return err
+			inst, _, _, serr := install.Status(path)
+			if serr != nil {
+				return serr
 			}
 			if len(inst) == 0 {
 				fmt.Println("No hay hooks de Agent Huddle registrados en", path+": no se agregan (--only-existing).")
