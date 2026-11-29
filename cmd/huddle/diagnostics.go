@@ -130,8 +130,11 @@ func diagnosticsInfo() string {
 	return b.String()
 }
 
-// pathTail is the rest of a path after its start, up to the next separator-like character.
-const pathTail = `[^\s"'<>|*?,;()]*`
+// pathTail is the rest of a path after its start, up to a quote, a character Windows forbids in
+// paths, or the end of the line. Paths may contain spaces, commas and parentheses ("My
+// Projects", "Program Files (x86)"), and where an unquoted path ends can't be known, so the rest
+// of the line is hidden with it: over-hiding is safer than leaking a project name.
+const pathTail = `[^"'<>|*?\r\n]*`
 
 // winPath matches an absolute Windows path (drive or UNC).
 var winPath = regexp.MustCompile(`(?i)(\b[a-z]:[\\/]|\\\\[^\s\\/]+[\\/])` + pathTail)
@@ -188,7 +191,7 @@ func newSanitizer(cfg *config.Config, env doctorEnv) func(string) string {
 		}
 		res[i] = regexp.MustCompile(expr)
 	}
-	return func(s string) string {
+	one := func(s string) string {
 		for i, p := range pairs {
 			switch p.mode {
 			case keepAll:
@@ -209,4 +212,25 @@ func newSanitizer(cfg *config.Config, env doctorEnv) func(string) string {
 		}
 		return winPath.ReplaceAllString(s, "<ruta>")
 	}
+	// A path's tail runs to the end of the line, so each Windows path is cleaned on its own
+	// piece of the line: a second path keeps its own label instead of being swallowed.
+	return func(s string) string {
+		starts := winPathStart.FindAllStringIndex(s, -1)
+		if len(starts) < 2 {
+			return one(s)
+		}
+		var b strings.Builder
+		b.WriteString(one(s[:starts[0][0]]))
+		for i, st := range starts {
+			end := len(s)
+			if i+1 < len(starts) {
+				end = starts[i+1][0]
+			}
+			b.WriteString(one(s[st[0]:end]))
+		}
+		return b.String()
+	}
 }
+
+// winPathStart finds where each absolute Windows path (drive or UNC) begins.
+var winPathStart = regexp.MustCompile(`(?i)\b[a-z]:[\\/]|\\\\[^\s\\/]+[\\/]`)

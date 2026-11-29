@@ -111,6 +111,28 @@ func TestDiagnosticsZipIsClean(t *testing.T) {
 	}
 }
 
+// S2: a path with spaces outside the data dir is hidden whole, not only up to the first space.
+func TestDiagnosticsSanitizerPathsWithSpaces(t *testing.T) {
+	sb := healthySandbox(t)
+	clean := newSanitizer(sb.cfg(t), sb.env(nil))
+	for _, in := range []string{
+		`[!!] Hooks: el programa que ejecutan no existe: D:\My Tools\old huddle\huddlew.exe`,
+		`spool: no se pudo leer D:\My Projects\acme-secret\main.go`,
+		`abierto C:/Users/Alice Smith/Projects/x.go`,
+		`ruta "E:\Program Files (x86)\Cliente Secreto\app.exe" ok`,
+	} {
+		got := clean(in)
+		for _, leak := range []string{"Tools", "acme-secret", "Smith", "Projects", "Cliente Secreto", "huddle\\huddlew"} {
+			if strings.Contains(got, leak) {
+				t.Errorf("%q leaks %q: %q", in, leak, got)
+			}
+		}
+		if !strings.Contains(got, "<ruta>") {
+			t.Errorf("%q not redacted: %q", in, got)
+		}
+	}
+}
+
 func TestDiagnosticsRequiresExport(t *testing.T) {
 	newSandbox(t)
 	if err := runDiagnostics(nil); err == nil || !strings.Contains(err.Error(), "--export") {
