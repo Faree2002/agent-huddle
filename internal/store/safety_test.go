@@ -259,6 +259,26 @@ func TestOpenReadOnlyDoesNotMigrate(t *testing.T) {
 	}
 }
 
+// S4: status still shows the counts of an older database it no longer migrates.
+func TestStatsOnOlderSchema(t *testing.T) {
+	p := buildV1(t)
+	s, err := OpenReadOnly(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	got, err := s.Stats()
+	if err != nil {
+		t.Fatalf("Stats on schema 1: %v", err)
+	}
+	want := map[string]int64{"projects": 1, "sessions": 1, "agents": 3, "events": 4, "requests": 0, "rejects": 0}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %d, want %d", k, got[k], v)
+		}
+	}
+}
+
 func TestOpenReadOnlyReadsCurrentSchema(t *testing.T) {
 	p := newStoreWithData(t)
 	s, err := OpenReadOnly(p)
