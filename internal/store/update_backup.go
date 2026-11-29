@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -59,10 +60,15 @@ func safeName(v string) string {
 	}, v)
 }
 
-// isUpdateBackup matches huddle-<version>.db, not the pre-migration huddle-schema* copies.
+// updateBackupName matches the names BackupForUpdate writes: huddle-<version>.db, where the
+// version is X.Y.Z with an optional pre-release or build suffix (after safeName).
+var updateBackupName = regexp.MustCompile(`^huddle-v?[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+_-]*)?\.db$`)
+
+// isUpdateBackup matches only huddle-<version>.db. Everything else in backups\ (pre-migration
+// huddle-schema* copies, manual huddle-backup-* copies, huddle-before-restore-* copies, files
+// the user put there) is never pruned by an update.
 func isUpdateBackup(name string) bool {
-	return strings.HasPrefix(name, "huddle-") && strings.HasSuffix(name, ".db") &&
-		!strings.HasPrefix(name, "huddle-schema")
+	return updateBackupName.MatchString(name)
 }
 
 // pruneUpdateBackups removes all but the newest keep update copies (by modification time).

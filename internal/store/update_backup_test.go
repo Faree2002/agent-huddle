@@ -156,3 +156,46 @@ func TestRestoreBackupMissingKeepsDatabase(t *testing.T) {
 		t.Fatalf("database changed: %d sessions", n)
 	}
 }
+
+// S1: pruning update copies never deletes other files in backups\: manual copies
+// (huddle-backup-*), copies taken before a restore (huddle-before-restore-*) or anything else
+// named huddle-*.db that is not huddle-<version>.db.
+func TestUpdateBackupsPruneKeepsForeignBackups(t *testing.T) {
+	p := freshDB(t, 1)
+	dir := filepath.Join(t.TempDir(), "backups")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	foreign := []string{
+		"huddle-backup-20261101-101010.db",
+		"huddle-before-restore-20261101-101010.db",
+		"huddle-mine.db",
+	}
+	for i, n := range append(append([]string{}, foreign...), "huddle-0.5.0.db", "huddle-0.5.1-rc1.db", "huddle-0.5.1.db") {
+		f := filepath.Join(dir, n)
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mt := old.Add(time.Duration(i) * time.Minute)
+		if err := os.Chtimes(f, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := BackupForUpdate(p, dir, "0.5.2", nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range foreign {
+		if _, err := os.Stat(filepath.Join(dir, n)); err != nil {
+			t.Errorf("%s was pruned: %v", n, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "huddle-0.5.0.db")); !os.IsNotExist(err) {
+		t.Errorf("oldest update copy huddle-0.5.0.db should be pruned, stat err = %v", err)
+	}
+	for _, n := range []string{"huddle-0.5.1-rc1.db", "huddle-0.5.1.db", "huddle-0.5.2.db"} {
+		if _, err := os.Stat(filepath.Join(dir, n)); err != nil {
+			t.Errorf("%s missing: %v", n, err)
+		}
+	}
+}
