@@ -60,7 +60,10 @@ Uso interno (lo invoca Claude Code, no lo ejecutes a mano):
 
 func main() {
 	if len(os.Args) < 2 {
-		if runtime.GOOS == "windows" {
+		switch noArgsAction(runtime.GOOS, stdinIsConsole()) {
+		case noArgsSilent:
+			os.Exit(0) // e.g. a hook that lost its arguments: never disturb the AI tool
+		case noArgsSetup:
 			// Double-click on huddle.exe (e.g. from Descargas): run the guided installer, which
 			// asks before changing anything, and keep the window open at the end.
 			err := runSetup(nil)
