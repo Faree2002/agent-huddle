@@ -73,6 +73,11 @@ func runApp(args []string) error {
 		guiInfo(appTitle, "No se pudo iniciar Agent Huddle:\n\n"+err.Error())
 		return err
 	}
+	if !external && r.st.Recovered != "" {
+		// In the background: the server must start while the message is on screen.
+		go guiInfo(appTitle, "La base de datos de Agent Huddle estaba dañada y no se podía leer.\n\n"+
+			"Se guardó una copia en:\n   "+r.st.Recovered+"\n\nSe empezó un historial nuevo. Los hooks y la configuración no cambiaron.")
+	}
 	done := make(chan struct{})
 	if external {
 		close(done)

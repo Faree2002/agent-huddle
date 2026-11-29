@@ -190,7 +190,8 @@ func startServer(port int, lan bool) (*running, error) {
 	}
 	lg := newLogger(cfg)
 	st, err := store.Open(cfg.DBPath(), projects.NewResolver(),
-		store.WithLegacyEventTypes(providers.LegacyEventTypes()))
+		store.WithLegacyEventTypes(providers.LegacyEventTypes()),
+		store.WithRecovery(cfg.BackupDir(), lg.Printf))
 	if err != nil {
 		lg.Printf("base de datos: %v", err)
 		ln.Close()
@@ -199,6 +200,9 @@ func startServer(port int, lan bool) (*running, error) {
 	srv := server.New(cfg, st, token, static, version, lg)
 	srv.LAN = lanAuth
 	lg.Printf("Agent Huddle %s escuchando en http://%s (datos: %s)", version, addr, cfg.DataDir)
+	if st.Recovered != "" {
+		fmt.Fprintf(os.Stderr, "\nATENCIÓN: la base de datos estaba dañada. Se guardó en %s y se empezó una nueva.\n\n", st.Recovered)
+	}
 	return &running{srv: srv, ln: ln, st: st, url: "http://" + addr, lan: lanAuth, cfg: cfg}, nil
 }
 
@@ -441,10 +445,14 @@ func status() error {
 		fmt.Printf("Spool: %d eventos pendientes de ingesta\n", n)
 	}
 	if _, err := os.Stat(cfg.DBPath()); err == nil {
-		st, err := store.Open(cfg.DBPath(), nil, store.WithLegacyEventTypes(providers.LegacyEventTypes()))
+		// Read-only: a diagnostic must never migrate or modify the database.
+		st, err := store.OpenReadOnly(cfg.DBPath())
 		if err != nil {
 			fmt.Println("Base de datos: no se pudo abrir:", err)
 		} else {
+			if v := st.SchemaVersion(); v != store.SchemaVersion {
+				fmt.Printf("Base de datos: esquema %d (esta versión usa %d; se actualiza al abrir la app)\n", v, store.SchemaVersion)
+			}
 			if s, err := st.Stats(); err == nil {
 				fmt.Printf("Base de datos: %d proyectos, %d sesiones, %d agentes, %d eventos\n", s["projects"], s["sessions"], s["agents"], s["events"])
 			}
