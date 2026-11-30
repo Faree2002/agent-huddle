@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"fyne.io/systray"
@@ -68,6 +69,12 @@ func runApp(args []string) error {
 	if err != nil {
 		return err
 	}
+	// update-apply and the installer ask the app to quit with this event instead of killing it.
+	quitEv, err := windows.CreateEvent(nil, 0, 0, windows.StringToUTF16Ptr(quitEvent))
+	if err != nil {
+		return err
+	}
+	var quitRequested atomic.Bool
 
 	r, err := startServer(*port, *lan)
 	external := errors.Is(err, errAlreadyRunning) // e.g. "huddle serve" open in a console
@@ -112,10 +119,19 @@ func runApp(args []string) error {
 			win.Show()
 		}
 	}()
+	go func() {
+		if ev, err := windows.WaitForSingleObject(quitEv, windows.INFINITE); err == nil && ev == windows.WAIT_OBJECT_0 {
+			quitRequested.Store(true)
+			systray.Quit()
+		}
+	}()
 	win.Show()
 
 	// Automatic checks 30 s after start and then every 6 h (none with auto_update:false).
-	cleanUpdates(r.cfg.UpdatesDir())
+	// The installers of earlier updates and the *.old a good update kept are removed now.
+	if self, err := os.Executable(); err == nil {
+		cleanAfterUpdate(r.cfg, filepath.Dir(self))
+	}
 	updCtx, stopUpdates := context.WithCancel(context.Background())
 	defer stopUpdates()
 	go mgr.Run(updCtx, 30*time.Second, 6*time.Hour)
@@ -130,8 +146,9 @@ func runApp(args []string) error {
 			case <-time.After(5 * time.Second):
 			}
 		}
-		// A verified update that was not postponed is installed now, without reopening the app.
-		mgr.OnExit()
+		// A verified update that was not postponed is installed now, without reopening the app
+		// (not when the installer or update-apply asked the app to quit: they are updating it).
+		exitInstall(quitRequested.Load(), mgr.OnExit)
 	})
 	return nil
 }

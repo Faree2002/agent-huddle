@@ -55,6 +55,7 @@ VIAddVersionKey /LANG=1034 "LegalCopyright" "Copyright (c) 2026 Fabricio Pereira
 !include "nsDialogs.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
+!include "WordFunc.nsh"
 
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${ICON}"
@@ -88,6 +89,7 @@ Var AppArgs
 Var IsUpdate
 Var KeepHooks
 Var HooksDeclined
+Var NoRun
 
 Function .onInit
   StrCpy $WantDesktop ${BST_CHECKED}
@@ -108,12 +110,19 @@ Function .onInit
   ${If} ${Errors}
     StrCpy $HooksDeclined "0"
   ${EndIf}
-  ; Command line: Setup.exe /S [/LAN] [/NODESKTOP] [/UPDATE] [/KEEPHOOKS]
+  ; Command line: Setup.exe /S [/LAN] [/NODESKTOP] [/UPDATE] [/KEEPHOOKS] [/NORUN] [/ALLOWDOWNGRADE]
   ; /UPDATE is what the app passes when it updates itself: reopen it when done.
   ; /KEEPHOOKS (implied by /UPDATE): only refresh existing hooks, never add them.
+  ; /NORUN: do not reopen it (huddle update-apply opens it after checking the new version).
   ${GetParameters} $1
   StrCpy $IsUpdate "0"
   StrCpy $KeepHooks "0"
+  StrCpy $NoRun "0"
+  ClearErrors
+  ${GetOptions} $1 "/NORUN" $2
+  ${IfNot} ${Errors}
+    StrCpy $NoRun "1"
+  ${EndIf}
   ClearErrors
   ${GetOptions} $1 "/UPDATE" $2
   ${IfNot} ${Errors}
@@ -134,6 +143,25 @@ Function .onInit
   ${GetOptions} $1 "/NODESKTOP" $2
   ${IfNot} ${Errors}
     StrCpy $WantDesktop ${BST_UNCHECKED}
+  ${EndIf}
+  ; Downgrade guard: installing an older version than the installed one (DisplayVersion) asks
+  ; first, since its database may be too new for it. /ALLOWDOWNGRADE skips the question; a silent
+  ; install without it refuses (exit code 4). Pre-release suffixes (-rc1) are not compared.
+  ReadRegStr $3 HKCU "${UNINSTKEY}" "DisplayVersion"
+  ${If} $3 != ""
+    ${WordFind} "$3" "-" "+1{" $4
+    ${WordFind} "${VERSION}" "-" "+1{" $5
+    ${VersionCompare} "$4" "$5" $6
+    ${If} $6 == "1"
+      ClearErrors
+      ${GetOptions} $1 "/ALLOWDOWNGRADE" $2
+      ${If} ${Errors}
+        MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "Ya está instalada la versión $3 de ${APPNAME}, más nueva que esta (${VERSION}).$\r$\n$\r$\nUna versión anterior puede no abrir el historial que guardó la nueva (la base de datos no se borra: vuelve a verse al reinstalar la versión nueva).$\r$\n$\r$\n¿Instalar la versión ${VERSION} de todos modos?" /SD IDNO IDYES downgrade_ok
+        SetErrorLevel 4
+        Quit
+        downgrade_ok:
+      ${EndIf}
+    ${EndIf}
   ${EndIf}
 FunctionEnd
 
@@ -162,13 +190,19 @@ Function OptionsLeave
   ${NSD_GetState} $LanCheck $WantLan
 FunctionEnd
 
-; Closes Agent Huddle (the app and any "huddle serve" console) so its files can be replaced.
-!macro CloseHuddle
-  nsExec::Exec 'taskkill /IM huddlew.exe /F'
-  Pop $0
-  nsExec::Exec 'taskkill /IM huddle.exe /F'
-  Pop $0
-  Sleep 800
+; Closes the Agent Huddle app installed in $INSTDIR so its files can be replaced, with
+; "huddle close-app": it asks the app to quit (event Local\AgentHuddle.Quit) and waits for the
+; mutex Local\AgentHuddle.App, up to 30 s. Only as a last resort it ends huddlew.exe of this
+; folder, by full path. Never by image name: hooks in progress, "huddle serve" and copies in other
+; folders are left alone. EXE is the huddle.exe that runs it.
+!macro CloseHuddle EXE
+  ${If} ${FileExists} "${EXE}"
+    nsExec::ExecToLog '"${EXE}" close-app --dir "$INSTDIR"'
+    Pop $0
+    ${If} $0 != 0
+      DetailPrint "No se pudo cerrar Agent Huddle (código $0)."
+    ${EndIf}
+  ${EndIf}
 !macroend
 
 Section "Agent Huddle" SecMain
@@ -180,7 +214,17 @@ Section "Agent Huddle" SecMain
   ${EndIf}
 
   DetailPrint "Cerrando Agent Huddle si está abierto..."
-  !insertmacro CloseHuddle
+  ; The huddle.exe being installed closes it (an installed older one has no close-app).
+  InitPluginsDir
+  File "/oname=$PLUGINSDIR\huddle-close.exe" "${SRCDIR}/huddle.exe"
+  !insertmacro CloseHuddle "$PLUGINSDIR\huddle-close.exe"
+
+  ; huddle.exe may be in use (a hook in progress, "huddle serve"): a running .exe can be renamed
+  ; but not overwritten. The app removes *.old at its next start. An existing huddle.exe.old is
+  ; huddle update-apply's way back and is left alone.
+  ${IfNot} ${FileExists} "$INSTDIR\huddle.exe.old"
+    Rename "$INSTDIR\huddle.exe" "$INSTDIR\huddle.exe.old"
+  ${EndIf}
 
   SetOutPath "$INSTDIR"
   SetOverwrite on
@@ -251,6 +295,7 @@ Section "Agent Huddle" SecMain
 
   ; Automatic update: the app closed itself to be replaced; open the new version.
   ${If} $IsUpdate == "1"
+  ${AndIf} $NoRun != "1"
     Exec '"$INSTDIR\${APPEXE}" $AppArgs'
   ${EndIf}
 SectionEnd
@@ -261,7 +306,8 @@ FunctionEnd
 
 Section "Uninstall"
   DetailPrint "Cerrando Agent Huddle..."
-  !insertmacro CloseHuddle
+  ; The uninstaller comes with the installed huddle.exe, which has close-app.
+  !insertmacro CloseHuddle "$INSTDIR\huddle.exe"
 
   DetailPrint "Quitando los hooks de Agent Huddle de Claude Code (los de otros programas no se tocan)..."
   ${If} ${FileExists} "$INSTDIR\${APPEXE}"
@@ -273,6 +319,9 @@ Section "Uninstall"
 
   Delete "$INSTDIR\huddle.exe"
   Delete "$INSTDIR\huddlew.exe"
+  ; Left by an update until the next start of the app.
+  Delete "$INSTDIR\huddle.exe.old"
+  Delete "$INSTDIR\huddlew.exe.old"
   Delete "$INSTDIR\LICENSE.txt"
   Delete "$INSTDIR\THIRD_PARTY_NOTICES.txt"
   Delete "$INSTDIR\uninstall.exe"
