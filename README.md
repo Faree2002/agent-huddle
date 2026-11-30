@@ -32,7 +32,7 @@ No usa modelos de IA para supervisar: escucha los [hooks](https://code.claude.co
 - **Una tarjeta por sesión**, agrupadas por repositorio Git (los worktrees quedan juntos): qué está haciendo ahora («Ejecutando un comando: npm test»), sus ayudantes (subagentes y teammates) y cuánto lleva.
 - **Confirmado vs. inferido**: cada dato dice de dónde sale. La relación padre → subagente, por ejemplo, se marca *inferida* hasta que Claude Code la confirma.
 - **Detalle de cada sesión**: quiénes trabajan en ella, el historial de cada agente, alias y roles propios de Huddle (no tocan a Claude) y los datos técnicos. El panel **Qué pasó recién** muestra la actividad en vivo y los errores.
-- **Celular en la red local** con código de acceso (`--lan`).
+- **Celular en la red local** (`--lan`): escaneás un QR desde la PC y entrás directo, o usás el código de acceso.
 - **No pierde eventos**: si Huddle está cerrado, el hook los guarda y se cargan al abrirlo, marcados como *diferidos*.
 - **Preparado para varios proveedores**: el núcleo trabaja con eventos canónicos y cada IA entra por un adaptador con su kit de pruebas de conformidad. Hoy el único proveedor es Claude Code.
 

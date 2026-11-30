@@ -51,6 +51,8 @@ type Server struct {
 	LAN *LAN
 	// Updates is set by the Windows app before Run; nil = no update notice in the UI.
 	Updates Updates
+	// lanAddrs lists the PC's private addresses for the pairing QR (LANAddrs; replaced in tests).
+	lanAddrs func() []string
 	// LostGrace: a session is only marked lost if its process is gone AND it was quiet this long.
 	LostGrace time.Duration
 
@@ -78,6 +80,7 @@ func New(cfg *config.Config, st *store.Store, token string, static fs.FS, versio
 		hub: newHub(), stop: make(chan struct{}), LostGrace: 20 * time.Second, rejectSeen: map[string]int{},
 		spoolFails: map[string]int{}}
 	s.ingestFn = s.ingest
+	s.lanAddrs = LANAddrs
 	return s
 }
 
@@ -104,6 +107,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/lan", s.handleLANState)
 	mux.HandleFunc("POST /api/lan/rotate", s.handleLANRotate)
 	mux.HandleFunc("POST /api/lan/revoke", s.handleLANRevoke)
+	mux.HandleFunc("POST /api/lan/pair", s.handleLANPair)
+	mux.HandleFunc("GET /pair", s.handlePair)
 	if s.Static != nil {
 		static, err := newStaticFS(s.Static)
 		if err != nil {
