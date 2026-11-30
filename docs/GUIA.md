@@ -115,6 +115,14 @@ El workflow firma `SHA256SUMS.txt`, verifica la firma con `internal/update/minis
 
 Sin probar todavía: el paso de firma del workflow no se ejecutó en GitHub (no hay clave cargada). La compatibilidad del verificador con firmas reales de `minisign` se prueba recién con la primera release firmada; los tests usan claves descartables con el mismo formato.
 
+#### Cadena de publicación (mantenedor)
+
+- **CI antes de publicar**: `release.yml` llama a `ci.yml` sobre el mismo commit (tests en Linux con `-race` y en Windows, `gofmt`, `go vet`, `staticcheck`, `go mod verify` y `govulncheck`). Si algo falla, no se compila ni se publica nada.
+- **NSIS fijo**: la release compila en `ubuntu-24.04` y exige `makensis` v3.09. Si la imagen trae otra versión, el workflow falla: hay que probar el instalador con la versión nueva antes de cambiarla en `release.yml`.
+- **Procedencia**: con el repositorio público, cada archivo publicado lleva una *attestation* firmada por GitHub. Para comprobar que un Setup.exe salió de este repositorio: `gh attestation verify AgentHuddle-Setup-<versión>.exe -R Faree2002/agent-huddle`. Mientras el repositorio sea privado, el paso se saltea.
+
+Sin probar todavía: ninguno de estos pasos corrió en una release real; se prueban con la próxima versión.
+
 ### Instalación manual de los hooks
 
 `setup` usa estos mismos comandos, que siguen disponibles:

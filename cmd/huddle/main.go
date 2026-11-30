@@ -298,6 +298,7 @@ func serve(args []string) error {
 		if *open {
 			openBrowser(r.url)
 		}
+		//lint:ignore ST1005 the message starts with the product name and is shown to the user as is
 		return fmt.Errorf("Agent Huddle ya está abierto en %s", r.url)
 	}
 	if err != nil {

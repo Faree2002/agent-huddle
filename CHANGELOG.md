@@ -17,6 +17,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 - **`logs\update.log`**: búsqueda, descarga, verificación, rechazo (con el motivo) e instalación, con la misma rotación que `huddle.log`.
 
 ### Cambiado
+- **Publicación más segura**: una release solo se publica si la CI completa (incluidos los tests en Windows) pasa sobre ese mismo commit; NSIS con versión fija (v3.09); *attestations* de procedencia verificables con `gh attestation verify`; la CI suma `staticcheck` y `go mod verify`.
 - `huddle status` abre la base en solo lectura: ya no la migra ni la modifica.
 - El servidor atiende la interfaz y los hooks enseguida; el spool pendiente se carga en segundo plano.
 - Sin argumentos y sin una consola interactiva (por ejemplo, un hook que perdió sus argumentos), `huddle` termina en silencio con código 0 en vez de abrir el instalador o mostrar la ayuda.
