@@ -275,3 +275,24 @@ func TestQRIsDrawnWithDOM(t *testing.T) {
 		t.Error("app.js must not build markup from strings (innerHTML / insertAdjacentHTML)")
 	}
 }
+
+// Sesiones separates what is working from what waits and what finished, and the session detail
+// keeps what the finished subagents did apart from who is still working.
+func TestSessionFilterAndFinishedSubagents(t *testing.T) {
+	b, _ := fs.ReadFile(Files, "index.html")
+	html := string(b)
+	for _, f := range []string{"working", "waiting", "ended", "all"} {
+		if !regexp.MustCompile(`<button type="button" class="seg-btn[^"]*" data-sfilter="` + f + `" aria-pressed="(true|false)"`).MatchString(html) {
+			t.Errorf("Sesiones lacks the %q filter button", f)
+		}
+	}
+	if strings.Contains(html, `id="show-ended"`) {
+		t.Error("the old \"show closed\" checkbox is still there")
+	}
+	js, _ := fs.ReadFile(Files, "app.js")
+	for _, w := range []string{"'huddle.sfilter'", "function sessionBucket(", "t('detail.subagents_done'", "'card.helpers_done_one'", "'card.helpers_done'"} {
+		if !strings.Contains(string(js), w) {
+			t.Errorf("app.js lacks %s", w)
+		}
+	}
+}
