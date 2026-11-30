@@ -147,6 +147,8 @@ Windows: abrí el acceso directo **Agent Huddle** (ventana propia + ícono en la
 
 **Pantallas:** **Inicio** (el resumen y lo que te necesita), **Sesiones** (las tarjetas; tocá una para ver su detalle en su propia pantalla), **Actividad** (lo que pasó recién) y **Ajustes** (Proveedores, Celular, Copias de seguridad, Actualizaciones y Ayuda). En la PC la barra está arriba; en el celular, abajo. Los botones Atrás y Adelante funcionan, y cada pantalla tiene su dirección (por ejemplo `#/ajustes/celular`).
 
+**Filtro de sesiones:** arriba de **Sesiones** elegís qué ver: **Trabajando** (las que están haciendo algo, te necesitan o tienen un problema), **En espera** (abiertas pero quietas, esperando tu mensaje), **Terminadas** (cerradas o con el proceso perdido) o **Todas**. Cada botón muestra cuántas hay y la app recuerda tu elección. En el detalle de una sesión, **Lo que hicieron los subagentes** junta a los que ya terminaron, con cuántas acciones hicieron, cuánto tardaron y su último mensaje; arriba quedan solo los que siguen trabajando.
+
 Usá Claude Code como siempre: las sesiones aparecen solas. Diagnóstico: `huddle.exe status`. Si los hooks de Claude Code faltan, están incompletos o desactivados (`disableAllHooks`), la interfaz lo avisa arriba con el comando para arreglarlo.
 
 **Idioma:** la interfaz, la página de acceso del celular y el menú de la bandeja están en español e inglés. Se usa inglés cuando el idioma del navegador (o de Windows, para la bandeja) empieza con `en`; en cualquier otro caso, español. Para forzar uno en la interfaz, guardá `huddle.lang` = `es` o `en` en el `localStorage` del navegador.

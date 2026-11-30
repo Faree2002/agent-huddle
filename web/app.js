@@ -9,7 +9,7 @@ const S = {
   projects: new Map(), sessions: new Map(), agents: new Map(), requests: new Map(),
   recent: [], errors: [], skewMs: 0, loaded: false,
   providers: new Map(), capKeys: null, rejects: [],
-  showEnded: false, feed: 'all', conn: 'connecting',
+  sfilter: 'working', feed: 'all', conn: 'connecting',
   route: null,       // {name, sid, aid, section} (see parseRoute)
   detail: null,      // {sid, aid, built}: the session shown on the detail screen
   pair: null,        // phone pairing QR on Ajustes → Celular (see requestPair)
@@ -542,22 +542,44 @@ function renderHome() {
 }
 
 const KIND_ORDER = { attention: 0, bad: 1, busy: 2, idle: 3, closed: 4 };
+// Sesiones filter: working (busy, needs you or broken), waiting (idle, open) and ended (closed or
+// lost). The choice is remembered in localStorage "huddle.sfilter".
+const SFILTERS = ['working', 'waiting', 'ended', 'all'];
+function sessionBucket(s, st) {
+  if (CLOSED.has(s.state)) return 'ended';
+  return st.kind === 'idle' ? 'waiting' : 'working';
+}
+function setSessionFilter(f) {
+  S.sfilter = SFILTERS.includes(f) ? f : 'working';
+  try { localStorage.setItem('huddle.sfilter', S.sfilter); } catch { /* storage unavailable */ }
+  document.querySelectorAll('[data-sfilter]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.sfilter === S.sfilter);
+    b.setAttribute('aria-pressed', String(b.dataset.sfilter === S.sfilter));
+  });
+}
 function renderSessions() {
-  const all = [...S.sessions.values()].filter(shownSession);
+  const all = [...S.sessions.values()].filter(shownSession).map((s) => {
+    const st = sessionStatus(s);
+    return { s, st, bucket: sessionBucket(s, st) };
+  });
   const hiddenN = S.sessions.size - all.length;
-  const closedN = all.filter((s) => CLOSED.has(s.state) && s.state !== 'lost').length;
-  $('show-ended-label').textContent = t('sessions.show_ended', { n: closedN });
-  $('show-ended').parentElement.hidden = closedN === 0;
-  const shown = all.filter((s) => S.showEnded || !CLOSED.has(s.state) || s.state === 'lost');
-  $('session-count').textContent = shown.filter((s) => !CLOSED.has(s.state)).length || '';
+  const counts = { working: 0, waiting: 0, ended: 0, all: all.length };
+  for (const x of all) counts[x.bucket]++;
+  for (const f of SFILTERS) $('sf-' + f).textContent = String(counts[f]);
+  const shown = S.sfilter === 'all' ? all : all.filter((x) => x.bucket === S.sfilter);
+  $('session-count').textContent = (counts.working + counts.waiting) || '';
   const box = $('sessions');
   const hiddenNote = hiddenN ? el('p', { class: 'hint', text: t(hiddenN === 1 ? 'sessions.hidden_one' : 'sessions.hidden', { n: hiddenN }) }) : null;
   if (!S.sessions.size) { box.replaceChildren(welcome()); return; }
-  if (!shown.length) { box.replaceChildren(...[hiddenNote, all.length ? el('div', { class: 'empty', text: t('sessions.none_open') }) : null].filter(Boolean)); return; }
+  if (!shown.length) {
+    const empty = { working: t('sessions.empty_working'), waiting: t('sessions.empty_waiting'), ended: t('sessions.empty_ended') }[S.sfilter] || '';
+    box.replaceChildren(...[hiddenNote, all.length ? el('div', { class: 'empty', text: empty }) : null].filter(Boolean));
+    return;
+  }
   const byProject = new Map();
-  for (const s of shown) {
+  for (const { s, st } of shown) {
     if (!byProject.has(s.project_id)) byProject.set(s.project_id, []);
-    byProject.get(s.project_id).push({ s, st: sessionStatus(s) });
+    byProject.get(s.project_id).push({ s, st });
   }
   const groups = [...byProject.entries()].map(([pid, list]) => {
     list.sort((x, y) => KIND_ORDER[x.st.kind] - KIND_ORDER[y.st.kind] || y.s.last_event_at - x.s.last_event_at);
@@ -575,12 +597,14 @@ function renderSessions() {
 function sessionCard(s, st) {
   const agents = sessionAgents(s.session_id);
   const main = mainAgent(s.session_id);
-  const helpers = agents.filter((a) => a.agent_id !== 'main' && !['finished', 'ended'].includes(a.state));
+  const helpers = agents.filter((a) => a.agent_id !== 'main' && !subagentDone(a));
   const tools = agents.reduce((n, a) => n + a.tool_count, 0);
   const errors = agents.reduce((n, a) => n + a.error_count, 0);
   const chips = [providerBadge(s.provider)];
   if (s.branch) chips.push(el('span', { class: 'chip', title: t('chip.branch'), text: '⎇ ' + s.branch }));
   if (s.is_worktree) chips.push(el('span', { class: 'chip', title: t('chip.worktree_hint'), text: t('chip.worktree') }));
+  const doneN = agents.filter(subagentDone).length;
+  if (doneN) chips.push(el('span', { class: 'chip', text: t(doneN === 1 ? 'card.helpers_done_one' : 'card.helpers_done', { n: doneN }) }));
   for (const a of agents) if (a.consecutive_failures >= 3 && !CLOSED.has(s.state)) chips.push(el('span', { class: 'chip bad', text: t('chip.failing', { tool: a.last_failed_tool, n: a.consecutive_failures }) }));
   return el('article', { class: 'card k-' + st.kind, 'data-sid': s.session_id, 'data-key': 'card:' + s.session_id, onclick: () => openSession(s.session_id, 'main'), 'aria-label': `${st.label}: ${sessionTitle(s)}` },
     el('div', { class: 'card-top' }, pill(st), el('span', { class: 'card-time', title: t('card.last_event'), text: ago(s.last_event_at) })),
@@ -718,15 +742,26 @@ function renderDetailLive() {
   const live = $('detail-live');
   if (!live) return;
   const agents = sessionAgents(s.session_id).sort((a, b) => (a.agent_id === 'main' ? -1 : b.agent_id === 'main' ? 1 : a.started_at - b.started_at));
+  const active = agents.filter((a) => !subagentDone(a));
+  // Most recent first: what just finished is what you look for.
+  const done = agents.filter(subagentDone).sort((a, b) => (b.ended_at || b.last_event_at) - (a.ended_at || a.last_event_at));
+  const row = (a, extra) => el('div', { class: 'agent-row' + (a.agent_id === S.detail.aid ? ' sel' : ''), 'data-key': 'agent:' + a.agent_id, 'aria-current': a.agent_id === S.detail.aid ? 'true' : null, onclick: () => selectAgent(a.agent_id) },
+    el('span', { class: 'pill k-' + agentKind(a), text: t('state.' + a.state) }),
+    el('span', {}, el('b', { text: agentName(a) }), a.role ? el('span', { class: 'tag', text: ' ' + a.role }) : null),
+    el('span', { class: 'sub', text: a.description || (a.agent_id === 'main' ? t('detail.main_hint') : '') }),
+    extra);
   live.replaceChildren(
     el('div', { class: 'detail-actions' }, pill(st), el('span', { class: 'meta', text: t('detail.since_last', { d: ago(s.last_event_at) }) }), el('span', { class: 'spacer' }), goButton(s)),
     nowBox(s),
-    el('section', {}, el('h2', { text: t('detail.agents', { n: agents.length }) }),
-      el('div', { class: 'agent-list' }, agents.map((a) => el('div', { class: 'agent-row' + (a.agent_id === S.detail.aid ? ' sel' : ''), 'data-key': 'agent:' + a.agent_id, 'aria-current': a.agent_id === S.detail.aid ? 'true' : null, onclick: () => selectAgent(a.agent_id) },
-        el('span', { class: 'pill k-' + agentKind(a), text: t('state.' + a.state) }),
-        el('span', {}, el('b', { text: agentName(a) }), a.role ? el('span', { class: 'tag', text: ' ' + a.role }) : null),
-        el('span', { class: 'sub', text: a.description || (a.agent_id === 'main' ? t('detail.main_hint') : '') }))))));
+    el('section', {}, el('h2', { text: t('detail.agents', { n: active.length }) }),
+      el('div', { class: 'agent-list' }, active.map((a) => row(a)))),
+    done.length ? el('section', {}, el('h2', { text: t('detail.subagents_done', { n: done.length }) }),
+      el('div', { class: 'agent-list done' }, done.map((a) => row(a, el('span', { class: 'agent-done' },
+        el('span', { class: 'meta', text: t(a.tool_count === 1 ? 'card.actions_one' : 'card.actions', { n: a.tool_count }) + ' · ' + dur((a.ended_at || a.last_event_at) - a.started_at) }),
+        a.last_message ? el('span', { class: 'agent-result', text: a.last_message, title: a.last_message }) : null))))) : null);
 }
+// A subagent that already finished its job (the main conversation never counts as one).
+function subagentDone(a) { return a.agent_id !== 'main' && (a.state === 'finished' || a.state === 'ended'); }
 function agentKind(a) {
   if (a.state === 'waiting_permission' || a.state === 'waiting_input') return 'attention';
   if (a.state === 'error' || a.state === 'lost') return 'bad';
@@ -1212,7 +1247,10 @@ async function init() {
   applyTheme(THEMES.includes(th) ? th : 'dark');
   $('theme-btn').addEventListener('click', () => applyTheme(THEMES[(THEMES.indexOf(document.documentElement.dataset.theme) + 1) % 3]));
   $('backup-btn').addEventListener('click', backupNow);
-  $('show-ended').addEventListener('change', (e) => { S.showEnded = e.target.checked; render(); });
+  let sf = 'working';
+  try { sf = localStorage.getItem('huddle.sfilter') || sf; } catch { /* default */ }
+  setSessionFilter(sf);
+  document.querySelectorAll('[data-sfilter]').forEach((b) => b.addEventListener('click', () => { setSessionFilter(b.dataset.sfilter); render(); }));
   document.querySelectorAll('[data-feed]').forEach((b) => b.addEventListener('click', () => {
     S.feed = b.dataset.feed;
     document.querySelectorAll('[data-feed]').forEach((x) => {
