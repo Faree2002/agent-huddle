@@ -54,18 +54,3 @@ var trayDict = sync.OnceValue(func() map[string]string { return loadTrayDict(tra
 
 // trayT is trayFormat with the dictionary of the system language.
 func trayT(key string, kv ...string) string { return trayFormat(trayDict(), key, kv...) }
-
-// phoneMessage is the "Phone access" dialog: addresses to open and the access code.
-func phoneMessage(d map[string]string, urls []string, code string) string {
-	var b strings.Builder
-	b.WriteString(trayFormat(d, "phone.intro") + "\n\n")
-	if len(urls) == 0 {
-		b.WriteString("   " + trayFormat(d, "phone.no_ip") + "\n")
-	}
-	for _, u := range urls {
-		b.WriteString("   " + u + "\n")
-	}
-	b.WriteString("\n" + trayFormat(d, "phone.code", "code", code) + "\n\n")
-	b.WriteString(trayFormat(d, "phone.notes"))
-	return b.String()
-}
