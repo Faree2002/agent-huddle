@@ -19,7 +19,7 @@ A local console to watch your AI coding agents (today: <b>Claude Code</b>) in re
 
 <sub>Screenshots use demo data sent through the real hook. The screenshots show the Spanish interface; it is also available in English and follows the browser or Windows language.</sub>
 
-With several Claude Code sessions open (subagents, worktrees, background tasks) it is easy to miss that one has been waiting for permission for ten minutes, or that another keeps re-running the same failing test. Agent Huddle puts all of it on one screen, on your PC or your phone.
+With several Claude Code sessions open (subagents, worktrees, background tasks) it is easy to miss that one has been waiting for permission for ten minutes, or that another keeps re-running the same failing test. Agent Huddle puts all of it in one place, on your PC or your phone.
 
 It uses no AI model to supervise: it listens to the [hooks](https://code.claude.com/docs/en/hooks) Claude Code already runs, applies local rules and serves the state at `http://127.0.0.1:7357`. One Go executable, no cloud services, no C toolchain.
 
@@ -31,7 +31,7 @@ It uses no AI model to supervise: it listens to the [hooks](https://code.claude.
 - **Live agents**: main session, subagents and teammates, with the current tool and how long it has run, grouped by Git repository (worktrees together).
 - **Confirmed vs. inferred**: every fact says where it comes from. A parent → subagent link stays *inferred* until Claude Code confirms it.
 - **On-demand detail** per agent, Huddle-only aliases and roles (they never touch Claude), error history and live activity.
-- **Phone view on your LAN** behind an access code (`serve --lan`); configurable panels.
+- **Phone view on your LAN** (`serve --lan`): scan a one-time QR code from the PC to open it, or use the access code. Separate screens for Home, Sessions, Activity and Settings.
 - **No lost events**: if Huddle is closed, the hook spools events and they are loaded later, marked as *deferred*.
 - **Multi-provider ready**: the core works on canonical events and each AI plugs in through an adapter with a conformance test kit. Claude Code is the first one.
 
