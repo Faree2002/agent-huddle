@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -199,6 +200,7 @@ func trayReady(r *running, win *appWindow, tu *trayUpdates) {
 	systray.SetTooltip(appTitle + " " + version)
 	systray.SetOnTapped(win.Show)
 	open := systray.AddMenuItem(trayT("tray.open"), trayT("tray.open_tip"))
+	provs := systray.AddMenuItem(trayT("tray.providers"), trayT("tray.providers_tip"))
 	var phone *systray.MenuItem
 	if r.lan != nil {
 		phone = systray.AddMenuItem(trayT("tray.phone"), trayT("tray.phone_tip"))
@@ -224,6 +226,8 @@ func trayReady(r *running, win *appWindow, tu *trayUpdates) {
 			select {
 			case <-open.ClickedCh:
 				win.Show()
+			case <-provs.ClickedCh:
+				win.ShowPanel(providersPanel)
 			case <-phoneCh:
 				guiInfo(trayT("phone.title"), phoneText(r))
 			case <-upd.ClickedCh:
@@ -287,18 +291,32 @@ type appWindow struct {
 	mu     sync.Mutex
 	cur    webview2.WebView
 	closed bool
+	panel  string // panel to open when the next window is created ("" = none)
 }
 
-func (a *appWindow) Show() {
+// providersPanel is the URL fragment the UI answers by opening the providers panel.
+const providersPanel = "providers"
+
+func (a *appWindow) Show() { a.ShowPanel("") }
+
+// ShowPanel brings the window up and, when panel is set, asks the UI to open that panel (the UI
+// listens for #<panel> in the URL and clears it on close, so a second request works again).
+func (a *appWindow) ShowPanel(panel string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.closed {
 		return
 	}
 	if w := a.cur; w != nil {
-		w.Dispatch(func() { bringToFront(uintptr(w.Window())) })
+		w.Dispatch(func() {
+			bringToFront(uintptr(w.Window()))
+			if panel != "" {
+				w.Eval("location.hash = '#" + panel + "'")
+			}
+		})
 		return
 	}
+	a.panel = panel
 	select {
 	case a.reqs <- struct{}{}:
 	default:
@@ -349,8 +367,13 @@ func (a *appWindow) loop() {
 			return
 		}
 		a.cur = w
+		url := a.url
+		if a.panel != "" && !strings.Contains(url, "#") {
+			url += "#" + a.panel
+		}
+		a.panel = ""
 		a.mu.Unlock()
-		w.Navigate(a.url)
+		w.Navigate(url)
 		bringToFront(uintptr(w.Window()))
 		w.Run() // until the window is closed
 		a.mu.Lock()

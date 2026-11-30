@@ -366,6 +366,21 @@ func (s *Server) handleFocus(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// uiPrefs returns the saved interface preferences without provider ids this build does not
+// register (a typo in config.json, or a provider removed in a later version), so a stale id can
+// never make a later POST fail. The caller holds uiMu.
+func (s *Server) uiPrefs() config.UIPrefs {
+	u := s.Cfg.UIPrefs()
+	known := make([]string, 0, len(u.HiddenProviders))
+	for _, id := range u.HiddenProviders {
+		if _, ok := providers.Get(id); ok {
+			known = append(known, id)
+		}
+	}
+	u.HiddenProviders = known
+	return u
+}
+
 // handleBackup copies the database to backups\ (the "Copia de seguridad" button). Only from this
 // PC: a phone on the LAN must not write files on it. Restoring needs the app closed, so it is a
 // command (huddle restore), not a button.
@@ -386,7 +401,7 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleUIGet(w http.ResponseWriter, r *http.Request) {
 	s.uiMu.Lock()
-	u := s.Cfg.UIPrefs()
+	u := s.uiPrefs()
 	s.uiMu.Unlock()
 	writeJSON(w, r, u)
 }
@@ -408,9 +423,19 @@ func (s *Server) handleUISet(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	for _, id := range in.HiddenProviders {
+		if _, ok := providers.Get(id); !ok {
+			http.Error(w, "proveedor desconocido", http.StatusBadRequest)
+			return
+		}
+	}
 	s.uiMu.Lock()
+	if in.HiddenProviders == nil {
+		// A client that predates hidden_providers did not send it: keep what was saved.
+		in.HiddenProviders = s.uiPrefs().HiddenProviders
+	}
 	err := s.Cfg.SaveUI(in)
-	u := s.Cfg.UIPrefs()
+	u := s.uiPrefs()
 	s.uiMu.Unlock()
 	if err != nil {
 		s.Log.Printf("no se pudo guardar la configuración de la interfaz: %v", err)
