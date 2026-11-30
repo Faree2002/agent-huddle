@@ -137,6 +137,43 @@ func TestKeepsNewestBackups(t *testing.T) {
 	}
 }
 
+// A8: a copy made in the same second (suffix -1) is newer than the one without suffix, and
+// the newest copy of each schema survives later migrations.
+func TestPruneBackupsOrderAndPerSchema(t *testing.T) {
+	bdir := t.TempDir()
+	for _, n := range []string{
+		"huddle-schema1-20260101-000000.db",
+		"huddle-schema1-20260101-000000-1.db",
+		"huddle-schema2-20260102-000000.db",
+		"huddle-schema2-20260102-000000-1.db",
+		"huddle-schema2-20260102-000000-2.db",
+		"huddle-schema3-20260103-000000.db",
+	} {
+		os.WriteFile(filepath.Join(bdir, n), []byte("x"), 0o600)
+	}
+	pruneBackups(bdir, 3)
+	var names []string
+	for _, b := range backups(t, bdir) {
+		names = append(names, filepath.Base(b))
+	}
+	want := "huddle-schema1-20260101-000000-1.db huddle-schema2-20260102-000000-1.db huddle-schema2-20260102-000000-2.db huddle-schema3-20260103-000000.db"
+	if strings.Join(names, " ") != want {
+		t.Errorf("kept %v", names)
+	}
+}
+
+// A5: the quarantine reason is one short line even when quick_check reports a lot.
+func TestShortReason(t *testing.T) {
+	long := strings.Repeat("Tree 2 page 102 cell 7: bad\n", 100)
+	got := shortReason(long)
+	if strings.ContainsAny(got, "\r\n") || len([]rune(got)) > 301 {
+		t.Errorf("reason not capped to one short line: %d runes", len([]rune(got)))
+	}
+	if shortReason("ok then") != "ok then" {
+		t.Error("short reasons must be kept as they are")
+	}
+}
+
 func newStoreWithData(t *testing.T) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "huddle.db")
@@ -303,6 +340,19 @@ func TestIsTransient(t *testing.T) {
 	}
 	if IsTransient(fakeSQLiteErr(19)) { // SQLITE_CONSTRAINT
 		t.Error("a constraint error belongs to the event, not the storage")
+	}
+	// A4: a drain racing with shutdown sees a closed database; that is not the file's fault.
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "c.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	_, err = db.Exec(`SELECT 1`)
+	if err == nil || !IsTransient(fmt.Errorf("ingest: %w", err)) {
+		t.Errorf("a closed database must be transient: %v", err)
+	}
+	if !IsTransient(fmt.Errorf("x: %w", sql.ErrConnDone)) {
+		t.Error("a closed connection must be transient")
 	}
 }
 

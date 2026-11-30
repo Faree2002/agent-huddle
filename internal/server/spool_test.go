@@ -161,3 +161,27 @@ func TestServesBeforeSpoolIsDrained(t *testing.T) {
 	}
 	resp.Body.Close()
 }
+
+// Doctor reuses the drain's quarantine: the file moves to spool/bad intact, never deleted.
+func TestQuarantineSpoolMovesToBad(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "x.json")
+	if err := os.WriteFile(p, []byte("{broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if SpoolEntryValid([]byte("{broken")) {
+		t.Error("invalid JSON must not be a valid spool entry")
+	}
+	if !SpoolEntryValid(envelope(`{"session_id":"s"}`)) {
+		t.Error("an envelope must be a valid spool entry")
+	}
+	if err := QuarantineSpool(dir, "x.json"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("file still in the spool: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "bad", "x.json")); err != nil || string(b) != "{broken" {
+		t.Errorf("quarantined file = %q, %v", b, err)
+	}
+}

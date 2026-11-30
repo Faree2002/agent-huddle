@@ -187,6 +187,10 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
 /* toast */
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); max-width: min(560px, calc(100vw - 32px)); background: var(--panel2); color: var(--text); border: 1px solid var(--line2); border-radius: var(--radius-s); padding: 11px 16px; box-shadow: var(--shadow); z-index: 40; font-size: 14px; }
 .toast.bad { border-color: var(--bad); }
+.update-banner { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; padding: 10px 22px; background: var(--accent-bg); border-bottom: 1px solid var(--line); font-size: 14px; }
+.update-banner[hidden] { display: none; }
+.update-text { margin: 0; flex: 1 1 320px; }
+.update-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* drawer (session detail) */
 .drawer-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 20; }
@@ -234,6 +238,8 @@ input[type="text"] { font: inherit; color: var(--text); background: var(--panel)
 .help form { padding: 22px 24px; display: flex; flex-direction: column; gap: 12px; }
 .help h2 { font-size: 19px; }
 .help p { margin: 0; }
+.maint { border-top: 1px solid var(--line2); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.maint h3 { font-size: 15px; margin: 0; }
 .hint { color: var(--muted); font-size: 13.5px; }
 .legend { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .legend li { display: grid; grid-template-columns: 190px 1fr; gap: 10px; align-items: center; font-size: 14px; color: var(--muted); }

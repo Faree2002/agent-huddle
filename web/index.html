@@ -28,6 +28,15 @@
   </div>
 </header>
 
+<div class="update-banner" id="update-banner" role="status" aria-live="polite" hidden>
+  <p class="update-text"><strong id="update-title"></strong> <span id="update-sub" data-i18n="update.sub">Ya se descargó y se verificó su firma. Se instala cuando lo confirmes o al salir de Agent Huddle.</span></p>
+  <div class="update-actions">
+    <button class="btn primary small" id="update-install" type="button" data-i18n="update.install">Actualizar</button>
+    <button class="btn small" id="update-postpone" type="button" data-i18n="update.postpone">Posponer</button>
+    <button class="btn ghost small" id="update-disable" type="button" data-i18n="update.disable">No buscar actualizaciones</button>
+  </div>
+</div>
+
 <div class="layout" id="layout">
   <main class="main" id="main">
     <section class="block" id="attention-block" aria-labelledby="attention-title" hidden>
@@ -76,6 +85,11 @@
     <ul class="legend" id="help-legend"></ul>
     <p data-i18n="help.go">«Ir a la sesión» trae al frente la ventana donde corre esa sesión (la terminal o VS Code) para que respondas ahí.</p>
     <p class="hint" data-i18n="help.observe">Agent Huddle solo observa: no aprueba permisos ni escribe en Claude.</p>
+    <section id="maint" class="maint" hidden>
+      <h3 data-i18n="maint.title">Copia de seguridad</h3>
+      <p data-i18n="maint.text">Guarda una copia del historial en la carpeta backups. Para volver a una copia, cerrá Agent Huddle y ejecutá: huddle restore &lt;archivo&gt;.</p>
+      <button class="btn" id="backup-btn" type="button" data-i18n="maint.button">Hacer una copia ahora</button>
+    </section>
     <div class="dialog-actions"><button class="btn primary" value="ok" data-i18n="common.understood">Entendido</button></div>
   </form>
 </dialog>

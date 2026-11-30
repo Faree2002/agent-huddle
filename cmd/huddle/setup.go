@@ -15,6 +15,9 @@ import (
 
 var stdin = bufio.NewReader(os.Stdin)
 
+// removeShortcuts is a variable so tests never touch the real Desktop and Start menu.
+var removeShortcuts = setup.RemoveShortcuts
+
 // ask prints a yes/no question. Without an answer (EOF, no console) it returns def.
 func ask(q string, def bool) bool {
 	hint := "[s/N]"
@@ -204,7 +207,7 @@ func runUninstall(args []string) error {
 		}
 	}
 	if setup.ShortcutsSupported {
-		removed, err := setup.RemoveShortcuts()
+		removed, err := removeShortcuts()
 		if err != nil {
 			fmt.Println("No se pudieron quitar los accesos directos:", err)
 		}

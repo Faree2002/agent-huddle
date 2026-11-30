@@ -200,7 +200,24 @@ func sameEntry(a, b map[string]any) bool {
 	return bytes.Equal(ja, jb)
 }
 
+// EnableHooks removes "disableAllHooks": true from settings.json (with a backup), so Claude Code
+// runs hooks again. That switch also silences other programs' hooks, so callers must ask first.
+func EnableHooks(settingsPath string, dryRun bool) (*Result, error) {
+	return modifyRoot(settingsPath, dryRun, func(root, _ *ordered, r *Result) error {
+		if raw, ok := root.vals["disableAllHooks"]; ok && string(bytes.TrimSpace(raw)) == "true" {
+			root.delete("disableAllHooks")
+			r.Updated = append(r.Updated, "disableAllHooks")
+		}
+		return nil
+	})
+}
+
 func modify(settingsPath string, dryRun bool, f func(*ordered, *Result) error) (*Result, error) {
+	return modifyRoot(settingsPath, dryRun, func(_, hooks *ordered, r *Result) error { return f(hooks, r) })
+}
+
+// modifyRoot is modify with access to the top-level settings object as well as "hooks".
+func modifyRoot(settingsPath string, dryRun bool, f func(root, hooks *ordered, r *Result) error) (*Result, error) {
 	// If settings.json is a symlink (dotfile managers), edit the real file so the link survives.
 	if real, err := filepath.EvalSymlinks(settingsPath); err == nil {
 		settingsPath = real
@@ -222,7 +239,7 @@ func modify(settingsPath string, dryRun bool, f func(*ordered, *Result) error) (
 			return nil, fmt.Errorf(`"hooks" no es un objeto: %w`, err)
 		}
 	}
-	if err := f(hooks, r); err != nil {
+	if err := f(root, hooks, r); err != nil {
 		return nil, err
 	}
 	if len(hooks.keys) == 0 {
