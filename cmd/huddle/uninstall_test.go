@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Faree2002/agent-huddle/internal/install"
+	"github.com/Faree2002/agent-huddle/internal/setup"
 )
 
 // huddle uninstall keeps its behavior: it removes the hooks (after confirmation) and the
@@ -32,12 +33,15 @@ func TestUninstallKeepsData(t *testing.T) {
 			t.Errorf("%s must be kept: %v", p, err)
 		}
 	}
-	for _, w := range []string{
+	want := []string{
 		"Copia de seguridad: ",
-		"Acceso directo eliminado: " + sb.shortcuts[0],
 		"No se borraron archivos del programa ni datos.",
 		cfg.DataDir + " (historial y configuración)",
-	} {
+	}
+	if setup.ShortcutsSupported {
+		want = append(want, "Acceso directo eliminado: "+sb.shortcuts[0])
+	}
+	for _, w := range want {
 		if !strings.Contains(out, w) {
 			t.Errorf("missing %q in:\n%s", w, out)
 		}

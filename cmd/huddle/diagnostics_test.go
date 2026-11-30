@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -99,7 +100,9 @@ func TestDiagnosticsZipIsClean(t *testing.T) {
 	if !strings.Contains(files["info.txt"], version) {
 		t.Errorf("info.txt must say the version:\n%s", files["info.txt"])
 	}
-	if !strings.Contains(files["logs/huddle.log"], `<programa>`+string(filepath.Separator)+`huddlew.exe`) {
+	// Windows only: on Unix a path can hold spaces with no drive letter to split on, so the rest of
+	// the line is redacted as one <ruta> (more than needed, never less).
+	if runtime.GOOS == "windows" && !strings.Contains(files["logs/huddle.log"], `<programa>`+string(filepath.Separator)+`huddlew.exe`) {
 		t.Errorf("a file directly in the program folder keeps its name:\n%s", files["logs/huddle.log"])
 	}
 	if !strings.Contains(files["logs/huddle.log"], `%LOCALAPPDATA%\AgentHuddle`) {
