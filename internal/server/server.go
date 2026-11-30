@@ -49,6 +49,8 @@ type Server struct {
 	stop       chan struct{}
 	// LAN is nil unless network access was explicitly enabled (serve --lan).
 	LAN *LAN
+	// Updates is set by the Windows app before Run; nil = no update notice in the UI.
+	Updates Updates
 	// LostGrace: a session is only marked lost if its process is gone AND it was quiet this long.
 	LostGrace time.Duration
 
@@ -94,6 +96,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/providers", s.handleProviders)
 	mux.HandleFunc("GET /api/diagnostics", s.handleDiagnostics)
 	mux.HandleFunc("POST /api/backup", s.handleBackup)
+	mux.HandleFunc("GET /api/update", s.handleUpdateGet)
+	mux.HandleFunc("POST /api/update", s.handleUpdatePost)
 	mux.HandleFunc("GET /login", s.handleLoginPage)
 	mux.HandleFunc("POST /api/login", s.handleLogin)
 	if s.Static != nil {

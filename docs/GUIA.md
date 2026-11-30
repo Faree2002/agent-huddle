@@ -27,11 +27,32 @@ Descargá **`AgentHuddle-Setup-<versión>.exe`** desde [Releases](https://github
 3. Muestra en un cuadro de diálogo los cambios en `%USERPROFILE%\.claude\settings.json` y los hooks de otros programas que se conservan; recién con tu «Sí» los aplica, con copia de seguridad.
 4. Crea **Agent Huddle** en el menú Inicio (y en el Escritorio) y lo registra en *Configuración → Aplicaciones*, con desinstalador.
 
-Como el instalador no está firmado, Windows SmartScreen puede avisar: «Más información → Ejecutar de todas formas». Instalación desatendida: `AgentHuddle-Setup-<versión>.exe /S [/LAN] [/NODESKTOP]` (registra los hooks sin preguntar).
+Como el instalador no está firmado, Windows SmartScreen puede avisar: «Más información → Ejecutar de todas formas». Instalación desatendida: `AgentHuddle-Setup-<versión>.exe /S [/LAN] [/NODESKTOP] [/KEEPHOOKS]`. En una PC nueva registra los hooks sin preguntar; si alguna vez respondiste «No» a los hooks (queda `HooksDeclined=1` en `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\AgentHuddle`), o con `/KEEPHOOKS` o `/UPDATE`, solo actualiza los hooks que ya estén registrados y nunca los agrega. Las actualizaciones de la app siempre usan este modo.
+
+Para cerrar Huddle antes de reemplazar los archivos, el instalador le pide a la app que se cierre y espera (hasta 30 s); solo si no responde termina el `huddlew.exe` de **su** carpeta, por ruta completa. Ya no usa `taskkill /IM`: no corta hooks en curso, ni un `huddle serve` abierto, ni una copia de Huddle en otra carpeta. Si `huddle.exe` está en uso, lo renombra a `huddle.exe.old` (la app lo borra al arrancar).
+
+**Instalar una versión anterior** a la que tenés pide confirmación, porque la versión vieja puede no abrir el historial que guardó la nueva (no se borra: vuelve a verse al reinstalar la nueva). En modo silencioso (`/S`) se rechaza (código de salida 4) salvo que agregues `/ALLOWDOWNGRADE`. Compara con la versión registrada en «Aplicaciones instaladas» (`DisplayVersion`); los sufijos de prerelease (`-rc1`) no se comparan.
 
 **La app:** el acceso directo abre Agent Huddle en **su propia ventana** (WebView2, incluido en Windows 10/11), sin navegador ni consola. Al cerrar la ventana sigue funcionando en la **bandeja del sistema** (junto al reloj) para no perder alertas; desde su menú podés volver a abrirla, ver la dirección y el código para el celular, buscar actualizaciones o **Salir**. Si abrís el acceso directo con Huddle ya abierto, trae la ventana al frente. En la PC no hay modo navegador: la interfaz es la app (el navegador solo lo usa el celular, con `--lan`).
 
-**Actualizaciones automáticas:** la app busca versiones nuevas en Releases al abrirse y cada 6 horas. Si hay una, descarga el Setup.exe, verifica su SHA-256 con `SHA256SUMS.txt` y lo instala en silencio encima de la versión actual: conserva hooks, historial y opciones, y vuelve a abrir la app en unos segundos. No hace falta desinstalar nunca. Desde una versión final solo pasa a versiones finales; desde una prerelease (`-rc`) también toma prereleases nuevas. También podés forzarlo desde la bandeja («Buscar actualizaciones») o con `huddle.exe update`. Para apagarlo: `"auto_update": false` en `config.json`. Requiere que el repositorio sea público.
+**Actualizaciones:** la app busca versiones nuevas en Releases 30 segundos después de abrirse y cada 6 horas. Si hay una, en segundo plano descarga el Setup.exe y lo verifica: primero la firma de `SHA256SUMS.txt` (`SHA256SUMS.txt.minisig`, con la clave pública que trae el programa) y después el SHA-256 del instalador. Sin firma válida no instala nada. Después **avisa** («Hay una versión nueva» arriba en la ventana y en el menú de la bandeja) y espera:
+
+- **Actualizar**: la instala en silencio encima de la versión actual (conserva hooks, historial y opciones) y vuelve a abrir la app en unos segundos. Si algo sale mal, vuelve sola a la versión anterior (ver abajo).
+- **Posponer**: oculta el aviso hasta el día siguiente y no la instala al salir.
+- **No buscar actualizaciones**: guarda `"auto_update": false` en `config.json`. En la bandeja es una casilla: desmarcarla vuelve a activarlas.
+- Si no elegís nada, se instala cuando salís de Agent Huddle («Salir» en la bandeja), sin volver a abrirlo.
+
+«Buscar actualizaciones» en la bandeja busca en el momento (aunque las automáticas estén apagadas) y pregunta antes de instalar; `huddle.exe update` hace lo mismo desde la consola. Desde una versión final solo pasa a versiones finales; desde una prerelease (`-rc`) también toma prereleases nuevas, salvo que elijas el canal con `update_channel` (ver [Configuración](#configuración)). Cada paso queda en `logs\update.log`. No hace falta desinstalar nunca. Requiere que el repositorio sea público.
+
+**Si una actualización falla, se vuelve atrás sola.** La instalación la hace `huddle update-apply`, una copia del propio programa que corre desde `%LOCALAPPDATA%\AgentHuddle\updates\` (así puede reemplazar los archivos instalados):
+
+1. Le pide a la app que se cierre y espera a que termine (hasta 30 s). Solo si no responde, termina el proceso de **esta** instalación, buscado por su ruta completa. No toca los hooks en curso ni una copia de Agent Huddle en otra carpeta.
+2. Copia la base a `backups\huddle-<versión>.db` (se guardan las 3 últimas). Sin esa copia no sigue.
+3. Aparta `huddle.exe` y `huddlew.exe` como `*.old`.
+4. Corre el Setup.exe en silencio (`/S /UPDATE /KEEPHOOKS /NORUN`).
+5. Prueba la versión nueva con `huddlew.exe --healthcheck`: abre y migra la base y responde `/api/health`.
+6. Si el instalador falla o la prueba no da 0, restaura los `*.old` y la base (la que falló queda como `huddle.failed-<fecha>.db`, no se borra), vuelve a abrir la versión anterior y avisa. Todo queda en `logs\update.log`.
+7. Si sale bien, abre la versión nueva, que borra los `*.old` al arrancar.
 
 **Desinstalar:** *Configuración → Aplicaciones → Agent Huddle → Desinstalar*. Quita los hooks de Huddle (los de otros programas no se tocan), los accesos directos y el programa. Una página pregunta qué hacer con tus datos: la casilla **«Conservar mi historial y configuración»** viene marcada y deja `%LOCALAPPDATA%\AgentHuddle` como está (si reinstalás, se vuelve a usar); desmarcada, lo borra. La desinstalación silenciosa (`uninstall.exe /S`) siempre conserva los datos. `huddle.exe uninstall` (consola) tampoco borra datos.
 
@@ -72,6 +93,35 @@ cd agent-huddle
 ```
 
 En Linux o macOS: `go build -trimpath -ldflags "-s -w" -o huddle ./cmd/huddle` y después `./huddle setup` (instala en `~/.local/share/agent-huddle/bin`, sin accesos directos). El paquete de Windows (zip y `AgentHuddle-Setup-<versión>.exe`, este último con [NSIS](https://nsis.sourceforge.io/): `apt install nsis`) se arma desde cualquier sistema con `scripts/build-release.sh <versión>`; al subir un tag `vX.Y.Z`, GitHub Actions lo publica en Releases.
+
+#### Firma de las releases (mantenedor)
+
+El actualizador solo instala una versión si `SHA256SUMS.txt.minisig` es una firma válida de `SHA256SUMS.txt` hecha con la clave cuya parte pública está embebida en el programa. Si `internal/update/minisign.pub` está vacío, el programa compilado rechaza **todas** las actualizaciones, y el workflow `release.yml` falla antes de compilar. La clave la genera el autor una sola vez, fuera del repositorio:
+
+1. Instalar [minisign](https://jedisct1.github.io/minisign/) y generar el par:
+   ```sh
+   minisign -G -p minisign.pub -s minisign.key        # pide una contraseña
+   # o, sin contraseña (el secreto de GitHub es la única protección): minisign -G -W -p minisign.pub -s minisign.key
+   ```
+2. Copiar `minisign.pub` a `internal/update/minisign.pub` y hacer commit (con finales de línea LF). Es pública: no es un secreto.
+3. Cargar la clave secreta como secreto del repositorio (mejor en un *environment* con aprobación manual):
+   ```sh
+   gh secret set MINISIGN_SECRET_KEY < minisign.key
+   gh secret set MINISIGN_PASSWORD            # solo si la clave tiene contraseña
+   ```
+4. Guardar `minisign.key` (y la contraseña) fuera de la PC, por ejemplo en un gestor de contraseñas. **Nunca** se sube al repositorio. Si se pierde, hay que generar otra y publicar una versión con la clave nueva: los programas con la clave vieja no podrán actualizarse solos a ella y habrá que instalar ese Setup.exe a mano.
+
+El workflow firma `SHA256SUMS.txt`, verifica la firma con `internal/update/minisign.pub` (si el secreto no corresponde a esa clave, falla) y publica `SHA256SUMS.txt.minisig` junto a los demás archivos. Para verificar una release a mano: `minisign -Vm SHA256SUMS.txt -p internal/update/minisign.pub` y después `sha256sum -c SHA256SUMS.txt --ignore-missing`.
+
+Sin probar todavía: el paso de firma del workflow no se ejecutó en GitHub (no hay clave cargada). La compatibilidad del verificador con firmas reales de `minisign` se prueba recién con la primera release firmada; los tests usan claves descartables con el mismo formato.
+
+#### Cadena de publicación (mantenedor)
+
+- **CI antes de publicar**: `release.yml` llama a `ci.yml` sobre el mismo commit (tests en Linux con `-race` y en Windows, `gofmt`, `go vet`, `staticcheck`, `go mod verify` y `govulncheck`). Si algo falla, no se compila ni se publica nada.
+- **NSIS fijo**: la release compila en `ubuntu-24.04` y exige `makensis` v3.09. Si la imagen trae otra versión, el workflow falla: hay que probar el instalador con la versión nueva antes de cambiarla en `release.yml`.
+- **Procedencia**: con el repositorio público, cada archivo publicado lleva una *attestation* firmada por GitHub. Para comprobar que un Setup.exe salió de este repositorio: `gh attestation verify AgentHuddle-Setup-<versión>.exe -R Faree2002/agent-huddle`. Mientras el repositorio sea privado, el paso se saltea.
+
+Sin probar todavía: ninguno de estos pasos corrió en una release real; se prueban con la próxima versión.
 
 ### Instalación manual de los hooks
 
@@ -152,7 +202,8 @@ Opcional, en `config.json` dentro de la carpeta de datos (ver [`config.example.j
 | `port` | `7357` | Puerto local. |
 | `listen` | `"127.0.0.1"` | Solo se admite `127.0.0.1`. Para la red local se usa `serve --lan`. |
 | `retention_days` | `30` | Días que se guardan los eventos y las sesiones cerradas. |
-| `auto_update` | `true` | Windows: la app instala sola las versiones nuevas. `false` lo apaga (seguís pudiendo usar `huddle.exe update`). |
+| `auto_update` | `true` | Windows: la app busca sola las versiones nuevas, las descarga y verifica, y avisa (se instalan al confirmar o al salir). `false` lo apaga («No buscar actualizaciones»); seguís pudiendo usar «Buscar actualizaciones» o `huddle.exe update`. |
+| `update_channel` | — | `"stable"`: solo versiones finales. `"beta"`: también prereleases (`-rc`). Una release marcada *prerelease* en GitHub nunca llega a `stable`, aunque su tag no tenga sufijo. Sin la clave (o con otro valor), se deduce como antes: desde una versión final, `stable`; desde una prerelease, `beta`. |
 | `ui` | — | Preferencias de paneles de la interfaz anterior; la interfaz actual no las usa. |
 
 Variables de entorno: `AGENT_HUDDLE_HOME` (otra carpeta de datos), `AGENT_HUDDLE_PORT` (otro puerto) y `CLAUDE_CONFIG_DIR` (la de Claude Code).
@@ -167,11 +218,11 @@ Carpeta de datos: `%LOCALAPPDATA%\AgentHuddle` en Windows, o `~/.local/share/age
 | `token` | Clave aleatoria que usan los hooks para enviar eventos. |
 | `lan-code`, `lan-secret` | Código de acceso y clave de sesión del modo `--lan`. |
 | `spool/` | Eventos pendientes mientras Huddle estaba cerrado (como máximo 50.000). Los que no se pueden cargar tras 3 intentos pasan a `spool/bad/`. |
-| `logs/` | Registro de la app (`huddle.log`, hasta 5 archivos de 1 MB). Solo mensajes del sistema: nunca prompts, comandos ni contenido. Es lo primero que conviene mirar si algo falla. |
-| `backups/` | Copias de `huddle.db`: las hechas antes de cada actualización del esquema (`huddle-schema*`, se guardan las 3 últimas), las de `huddle backup` o del botón (`huddle-backup-*`) y la base reemplazada por `huddle restore` (`huddle-before-restore-*`). Estas dos últimas no se borran solas. |
+| `logs/` | Registro de la app (`huddle.log`, hasta 5 archivos de 1 MB) y del actualizador (`update.log`: búsqueda, descarga, verificación, rechazos con su motivo e instalación; misma rotación). Solo mensajes del sistema: nunca prompts, comandos ni contenido. Es lo primero que conviene mirar si algo falla. |
+| `backups/` | Copias de `huddle.db`: las hechas antes de cada actualización del esquema de la base (`huddle-schema<N>-<fecha>.db`, las 3 últimas) y antes de cada actualización del programa (`huddle-<versión>.db`, las 3 últimas); las de `huddle backup` o del botón (`huddle-backup-*`) y la base reemplazada por `huddle restore` (`huddle-before-restore-*`), que no se borran solas. Si una actualización vuelve atrás, la base que usó la versión fallida queda junto a `huddle.db` como `huddle.failed-<fecha>.db` (no se borra). |
 | `diagnostics/` | Zips de `huddle diagnostics --export`. |
 | `huddle.corrupt-<fecha>.db` | Solo si la base estaba dañada: Huddle la aparta (no la borra), empieza una nueva y te avisa. |
-| `updates/` | Instalador descargado por la actualización automática (se borra después de usarlo). |
+| `updates/` | Instalador descargado y verificado, esperando a que confirmes o salgas (se borra después de usarlo). |
 | `webview2/` | Perfil de la ventana de la app (WebView2). |
 
 Huddle **nunca** guarda el contenido de archivos ni las salidas de las herramientas: el hook los descarta antes de enviar el evento. Además intenta redactar claves, tokens y contraseñas. La redacción es por patrones y puede no detectarlo todo. Los datos se borran pasados `retention_days`. Nada sale de tu PC.

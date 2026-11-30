@@ -272,5 +272,14 @@
   "maint.ok": "Copia guardada: {name}",
   "maint.error": "No se pudo hacer la copia de seguridad.",
   "card.actions_one": "1 acción",
-  "card.errors_one": "1 error"
+  "card.errors_one": "1 error",
+  "update.title": "Hay una versión nueva: {version}.",
+  "update.sub": "Ya se descargó y se verificó su firma. Se instala cuando lo confirmes o al salir de Agent Huddle.",
+  "update.install": "Actualizar",
+  "update.postpone": "Posponer",
+  "update.disable": "No buscar actualizaciones",
+  "update.installing": "Instalando la versión nueva: Agent Huddle se cierra y se vuelve a abrir solo.",
+  "update.postponed": "Listo: te lo vuelvo a avisar mañana. No se instala al salir.",
+  "update.disabled": "Listo: Agent Huddle ya no busca actualizaciones solo. Podés buscarlas desde el ícono de la bandeja.",
+  "update.error": "No se pudo completar la acción. El detalle está en logs\\update.log."
 }

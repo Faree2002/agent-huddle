@@ -35,7 +35,7 @@ func TestStatusOutputUnchanged(t *testing.T) {
 
 	var got string
 	var runErr error
-	got = captureStdout(t, func() { runErr = status() })
+	got = capturePrint(t, func() { runErr = status() })
 	if runErr != nil {
 		t.Fatalf("status: %v", runErr)
 	}
@@ -57,7 +57,7 @@ func TestStatusDisabledHooksWarning(t *testing.T) {
 	if err := os.WriteFile(sb.settings, []byte(`{"disableAllHooks": true}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got := captureStdout(t, func() { _ = status() })
+	got := capturePrint(t, func() { _ = status() })
 	for _, w := range []string{
 		"Hooks: NO instalados. Ejecutá: huddle install-hooks\n",
 		"ATENCIÓN: disableAllHooks=true en settings.json; Claude Code no ejecutará ningún hook.\n",

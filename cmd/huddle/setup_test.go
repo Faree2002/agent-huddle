@@ -17,7 +17,7 @@ func TestSetupUnchanged(t *testing.T) {
 	sb := newSandbox(t)
 	dir := filepath.Join(sb.root, "install")
 	var err error
-	out := captureStdout(t, func() {
+	out := capturePrint(t, func() {
 		err = runSetup([]string{"--yes", "--no-shortcut", "--dir", dir, "--settings", sb.settings})
 	})
 	if err != nil {
@@ -46,7 +46,7 @@ func TestRunDoctorFailsOnProblems(t *testing.T) {
 	cfg.EnsureDirs()
 	os.WriteFile(filepath.Join(cfg.SpoolDir(), "x.json"), []byte("{broken"), 0o600)
 	var err error
-	captureStdout(t, func() { err = runDoctor(nil) })
+	capturePrint(t, func() { err = runDoctor(nil) })
 	if err == nil || !strings.Contains(err.Error(), "problema") {
 		t.Errorf("runDoctor must return an error (exit 1) with problems, got %v", err)
 	}

@@ -20,7 +20,7 @@ func TestUninstallKeepsData(t *testing.T) {
 	}
 
 	var err error
-	out := captureStdout(t, func() { err = runUninstall([]string{"--yes"}) })
+	out := capturePrint(t, func() { err = runUninstall([]string{"--yes"}) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestUninstallDeclined(t *testing.T) {
 	before, _ := os.ReadFile(sb.settings)
 	answer("n")
 	var err error
-	captureStdout(t, func() { err = runUninstall(nil) })
+	capturePrint(t, func() { err = runUninstall(nil) })
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -30,10 +30,28 @@ type Config struct {
 	UI *UIPrefs `json:"ui,omitempty"`
 	// AutoUpdate: the Windows app installs new releases by itself. nil = on; false turns it off.
 	AutoUpdate *bool `json:"auto_update,omitempty"`
+	// UpdateChannel: "stable" (final versions only) or "beta" (also prereleases). Empty = deduced
+	// from the installed version, as before: a prerelease install stays in beta.
+	UpdateChannel string `json:"update_channel,omitempty"`
 }
 
-// AutoUpdateEnabled reports whether the app should update itself (default: yes).
-func (c *Config) AutoUpdateEnabled() bool { return c.AutoUpdate == nil || *c.AutoUpdate }
+// AutoUpdateEnabled reports whether the app should look for updates by itself (default: yes).
+func (c *Config) AutoUpdateEnabled() bool {
+	saveMu.Lock()
+	defer saveMu.Unlock()
+	return c.AutoUpdate == nil || *c.AutoUpdate
+}
+
+// SaveAutoUpdate writes "auto_update" into config.json (keeping every other key) and applies it.
+func (c *Config) SaveAutoUpdate(on bool) error {
+	saveMu.Lock()
+	defer saveMu.Unlock()
+	if err := c.saveKey("auto_update", on); err != nil {
+		return err
+	}
+	c.AutoUpdate = &on
+	return nil
+}
 
 // UpdatesDir is where downloaded installers are kept until they run.
 func (c *Config) UpdatesDir() string { return filepath.Join(c.DataDir, "updates") }

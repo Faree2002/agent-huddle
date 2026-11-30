@@ -44,7 +44,9 @@ Uso:
                                           (Windows; en otros sistemas equivale a serve --open)
   huddle serve [--port N] [--open] [--lan]  Inicia solo el servidor (--open abre el navegador; no en Windows)
                                           --lan: permite verlo desde el celular en la misma red (con código)
-  huddle install-hooks [--dry-run] [--gui]  Registra los hooks de observación (--provider claude-code)
+  huddle install-hooks [--dry-run] [--gui] [--only-existing]
+                                          Registra los hooks de observación (--provider claude-code);
+                                          --only-existing solo refresca los ya registrados
   huddle uninstall-hooks [--dry-run]      Quita únicamente los hooks de Agent Huddle
   huddle status                           Diagnóstico: servidor, hooks, base de datos, spool
   huddle doctor [--fix] [--yes]           status + revisión: programa de los hooks, args/async,
@@ -58,8 +60,9 @@ Uso:
                                           abierta). También desde la ayuda («?») de la app
   huddle restore [--yes] ARCHIVO          Vuelve a una copia: la valida, respalda la base actual antes
                                           y la reemplaza. Pide cerrar Agent Huddle antes
-  huddle update [--check]                 Busca una versión nueva y la instala (Windows); la app lo
-                                          hace sola cada 6 h salvo "auto_update": false en config.json
+  huddle update [--check]                 Busca una versión nueva, verifica su firma y la instala (Windows).
+                                          La app busca sola cada 6 h, avisa y espera tu confirmación
+                                          (salvo "auto_update": false en config.json)
   huddle version
 
 Opciones de install/uninstall:
@@ -68,6 +71,15 @@ Opciones de install/uninstall:
 
 Uso interno (lo invoca Claude Code, no lo ejecutes a mano):
   huddle hook
+
+Uso interno del actualizador:
+  huddle --healthcheck                    Abre y migra la base, responde /api/health en un puerto libre
+                                          y termina con 0 si la versión instalada funciona
+  huddle update-apply --setup S --install-dir D [--reopen]
+                                          Instala S desde una copia en updates\: cierra la app, respalda
+                                          la base, aparta los .exe como *.old y vuelve atrás si falla
+  huddle close-app --dir D [--timeout 30s]
+                                          Cierra solo la app instalada en D (la usa el instalador)
 `
 
 func main() {
@@ -120,6 +132,12 @@ func main() {
 		exitIf(runRestore(args))
 	case "update":
 		exitIf(runUpdate(args))
+	case "--healthcheck", "healthcheck":
+		exitIf(runHealthcheck())
+	case "update-apply":
+		exitIf(runUpdateApply(args))
+	case "close-app":
+		exitIf(runCloseApp(args))
 	case "version", "--version", "-v":
 		fmt.Println("agent-huddle", version)
 	case "help", "--help", "-h":
@@ -132,11 +150,38 @@ func main() {
 }
 
 func exitIf(err error) {
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
-		os.Exit(1)
+	code := exitCode(err)
+	if code == 0 {
+		return
 	}
+	if code == 1 {
+		fmt.Fprintln(os.Stderr, "error:", err)
+	}
+	os.Exit(code)
 }
+
+// exitHooksDeclined is install-hooks --gui's exit code when the user answers "No": the Setup.exe
+// records it (HooksDeclined=1) so silent installs and updates do not add the hooks later.
+const exitHooksDeclined = 3
+
+// errHooksDeclined: the user did not accept the hooks. Not a failure.
+var errHooksDeclined = errors.New("el usuario no aceptó los hooks")
+
+func exitCode(err error) int {
+	switch {
+	case err == nil:
+		return 0
+	case errors.Is(err, errHooksDeclined):
+		return exitHooksDeclined
+	}
+	return 1
+}
+
+// Dialogs used by install-hooks --gui (replaced in tests).
+var (
+	hookConfirm = guiConfirm
+	hookInfo    = guiInfo
+)
 
 // running is a started Agent Huddle server.
 type running struct {
@@ -212,9 +257,7 @@ func startServer(port int, lan bool) (*running, error) {
 		return nil, fmt.Errorf("no se pudo escuchar en %s (¿Agent Huddle ya está abierto?): %w", bind, err)
 	}
 	lg := newLogger(cfg)
-	st, err := store.Open(cfg.DBPath(), projects.NewResolver(),
-		store.WithLegacyEventTypes(providers.LegacyEventTypes()),
-		store.WithRecovery(cfg.BackupDir(), lg.Printf))
+	st, err := openStore(cfg, lg)
 	if err != nil {
 		lg.Printf("base de datos: %v", err)
 		ln.Close()
@@ -227,6 +270,14 @@ func startServer(port int, lan bool) (*running, error) {
 		fmt.Fprintf(os.Stderr, "\nATENCIÓN: la base de datos estaba dañada. Se guardó en %s y se empezó una nueva.\n\n", st.Recovered)
 	}
 	return &running{srv: srv, ln: ln, st: st, url: "http://" + addr, lan: lanAuth, cfg: cfg}, nil
+}
+
+// openStore opens and migrates the database the way the app does (backup before migrating,
+// quarantine of a corrupt file). The healthcheck uses it too, so it proves what the app will do.
+func openStore(cfg *config.Config, lg *log.Logger) (*store.Store, error) {
+	return store.Open(cfg.DBPath(), projects.NewResolver(),
+		store.WithLegacyEventTypes(providers.LegacyEventTypes()),
+		store.WithRecovery(cfg.BackupDir(), lg.Printf))
 }
 
 // newLogger writes to stderr and to logs\huddle.log: huddlew.exe has no console, so the file is
@@ -267,6 +318,7 @@ func serve(args []string) error {
 		if *open {
 			openBrowser(r.url)
 		}
+		//lint:ignore ST1005 the message starts with the product name and is shown to the user as is
 		return fmt.Errorf("Agent Huddle ya está abierto en %s", r.url)
 	}
 	if err != nil {
@@ -304,6 +356,7 @@ func installHooks(args []string, remove bool) error {
 	exe := fsg.String("exe", "", "ruta del ejecutable de huddle")
 	provider := fsg.String("provider", claudecode.ID, "proveedor de IA cuyos hooks se configuran")
 	gui := fsg.Bool("gui", false, "Windows: mostrar los cambios en un cuadro de diálogo y pedir confirmación (lo usa el instalador)")
+	onlyExisting := fsg.Bool("only-existing", false, "solo actualizar los hooks de Agent Huddle que ya estén registrados; nunca agregarlos (lo usa la actualización silenciosa)")
 	if err := fsg.Parse(args); err != nil {
 		return err
 	}
@@ -337,10 +390,24 @@ func installHooks(args []string, remove bool) error {
 			}
 			e = setup.HookExe(filepath.Dir(self)) // huddlew.exe next to us → no console window
 		}
-		if *gui && !*dry {
+		if *onlyExisting {
+			// The user's earlier "No" (or a manual removal) must survive silent updates.
+			inst, _, _, serr := install.Status(path)
+			if serr != nil {
+				return serr
+			}
+			if len(inst) == 0 {
+				fmt.Println("No hay hooks de Agent Huddle registrados en", path+": no se agregan (--only-existing).")
+				return nil
+			}
+			// Refresh only the events already registered: events the user removed, or that a
+			// newer version observes, are never added by a silent update.
+			res, err = install.InstallFor(path, e, claudecode.ID, inst, *dry)
+		} else if *gui && !*dry {
 			return installHooksGUI(path, e)
+		} else {
+			res, err = install.Install(path, e, *dry)
 		}
-		res, err = install.Install(path, e, *dry)
 	}
 	if err != nil {
 		return err
@@ -367,7 +434,7 @@ func installHooks(args []string, remove bool) error {
 func installHooksGUI(path, exe string) error {
 	const title = "Agent Huddle: hooks de Claude Code"
 	fail := func(err error) error {
-		guiInfo(title, "No se pudieron registrar los hooks:\n\n"+err.Error()+"\n\nPodés intentarlo después con: huddle install-hooks")
+		hookInfo(title, "No se pudieron registrar los hooks:\n\n"+err.Error()+"\n\nPodés intentarlo después con: huddle install-hooks")
 		return err
 	}
 	preview, err := install.Install(path, exe, true)
@@ -393,9 +460,10 @@ func installHooksGUI(path, exe string) error {
 		}
 	}
 	b.WriteString("\nAntes de escribir se guarda una copia de seguridad del archivo.\n\n¿Registrar los hooks?")
-	if !guiConfirm(title, b.String()) {
-		guiInfo(title, "No se modificó la configuración de Claude Code.\n\nSin los hooks, Agent Huddle no recibe eventos. Podés registrarlos después reinstalando o con: huddle install-hooks")
-		return nil
+	if !hookConfirm(title, b.String()) {
+		hookInfo(title, "No se modificó la configuración de Claude Code.\n\nSin los hooks, Agent Huddle no recibe eventos. Las actualizaciones no los van a agregar. "+
+			"Podés registrarlos después reinstalando o con: huddle install-hooks")
+		return errHooksDeclined
 	}
 	if _, err := install.Install(path, exe, false); err != nil {
 		return fail(err)

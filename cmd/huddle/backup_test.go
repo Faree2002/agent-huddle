@@ -55,7 +55,7 @@ func TestBackupCommand(t *testing.T) {
 	cfg := sb.cfg(t)
 	markedDB(t, cfg.DBPath(), "current")
 	var err error
-	out := captureStdout(t, func() { err = runBackup(nil) })
+	out := capturePrint(t, func() { err = runBackup(nil) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestRestoreCommand(t *testing.T) {
 
 	answer("n")
 	var err error
-	captureStdout(t, func() { err = runRestore([]string{src}) })
+	capturePrint(t, func() { err = runRestore([]string{src}) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestRestoreCommand(t *testing.T) {
 	}
 
 	answer("s")
-	out := captureStdout(t, func() { err = runRestore([]string{src}) })
+	out := capturePrint(t, func() { err = runRestore([]string{src}) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestRestoreCommandYes(t *testing.T) {
 			}
 		}
 		var err error
-		captureStdout(t, func() { err = runRestore(args) })
+		capturePrint(t, func() { err = runRestore(args) })
 		if err != nil || dbMark(t, db) != "restored" {
 			t.Errorf("%v: err=%v", args, err)
 		}
@@ -140,7 +140,7 @@ func TestRestoreRefusesWhileRunning(t *testing.T) {
 	}
 	defer ln.Close()
 	before, _ := os.ReadFile(db)
-	captureStdout(t, func() { err = runRestore([]string{"--yes", src}) })
+	capturePrint(t, func() { err = runRestore([]string{"--yes", src}) })
 	if err == nil || !strings.Contains(err.Error(), "cerrá Agent Huddle") {
 		t.Errorf("want a refusal, got %v", err)
 	}
@@ -155,7 +155,7 @@ func TestRestoreRefusesInvalid(t *testing.T) {
 	os.WriteFile(bad, []byte("not a database, really not a database at all"), 0o600)
 	before, _ := os.ReadFile(db)
 	var err error
-	captureStdout(t, func() { err = runRestore([]string{"--yes", bad}) })
+	capturePrint(t, func() { err = runRestore([]string{"--yes", bad}) })
 	if err == nil {
 		t.Error("an invalid file must be refused")
 	}

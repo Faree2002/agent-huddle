@@ -63,7 +63,7 @@ func TestDoctorHealthy(t *testing.T) {
 		t.Fatalf("problems = %d, want 0\n%s", n, out)
 	}
 	// doctor extends status: the status report comes first, unchanged.
-	statusOut := captureStdout(t, func() { _ = status() })
+	statusOut := capturePrint(t, func() { _ = status() })
 	if !strings.HasPrefix(out, statusOut) {
 		t.Errorf("doctor must start with the status report\n--- doctor ---\n%s\n--- status ---\n%s", out, statusOut)
 	}

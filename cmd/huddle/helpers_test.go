@@ -88,8 +88,8 @@ func freePort(t *testing.T) int {
 	return p
 }
 
-// captureStdout runs f and returns what it printed on os.Stdout.
-func captureStdout(t *testing.T, f func()) string {
+// capturePrint runs f and returns what it printed on os.Stdout.
+func capturePrint(t *testing.T, f func()) string {
 	t.Helper()
 	r, w, err := os.Pipe()
 	if err != nil {
