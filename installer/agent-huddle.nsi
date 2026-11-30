@@ -7,8 +7,12 @@
 ; Instala para el usuario actual, sin permisos de administrador, en
 ; %LOCALAPPDATA%\Programs\AgentHuddle (la misma carpeta que "huddle setup", así que actualiza
 ; también una instalación hecha con el zip). Los hooks de Claude Code se muestran en un cuadro de
-; diálogo y solo se registran si el usuario dice que sí (huddlew.exe install-hooks --gui).
-; El desinstalador quita los hooks, los accesos directos, el programa y el historial.
+; diálogo y solo se registran si el usuario dice que sí (huddlew.exe install-hooks --gui). Si dice
+; que no, se guarda HooksDeclined=1 y las instalaciones silenciosas (/S) y las actualizaciones
+; (/UPDATE, /KEEPHOOKS) solo refrescan los hooks que ya existan: nunca los agregan.
+; El desinstalador quita los hooks, los accesos directos y el programa. El historial y la
+; configuración se conservan salvo que el usuario desmarque «Conservar mi historial y
+; configuración»; en modo silencioso (/S) se conservan siempre.
 
 Unicode true
 ManifestDPIAware true
@@ -53,6 +57,7 @@ VIAddVersionKey /LANG=1034 "LegalCopyright" "Copyright (c) 2026 Fabricio Pereira
 !include "nsDialogs.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
+!include "WordFunc.nsh"
 
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${ICON}"
@@ -73,6 +78,7 @@ Page custom OptionsPage OptionsLeave
 !insertmacro MUI_PAGE_FINISH
 
 !insertmacro MUI_UNPAGE_CONFIRM
+UninstPage custom un.KeepDataPage un.KeepDataLeave
 !insertmacro MUI_UNPAGE_INSTFILES
 
 !insertmacro MUI_LANGUAGE "Spanish"
@@ -84,6 +90,11 @@ Var WantDesktop
 Var WantLan
 Var AppArgs
 Var IsUpdate
+Var KeepDataCheck
+Var KeepData
+Var KeepHooks
+Var HooksDeclined
+Var NoRun
 
 Function .onInit
   StrCpy $WantDesktop ${BST_CHECKED}
@@ -98,14 +109,35 @@ Function .onInit
   ${If} $0 == "0"
     StrCpy $WantDesktop ${BST_UNCHECKED}
   ${EndIf}
-  ; Command line: Setup.exe /S [/LAN] [/NODESKTOP] [/UPDATE]
+  ; ...and whether the user said "No" to the hooks (written below after install-hooks --gui).
+  ClearErrors
+  ReadRegDWORD $HooksDeclined HKCU "${UNINSTKEY}" "HooksDeclined"
+  ${If} ${Errors}
+    StrCpy $HooksDeclined "0"
+  ${EndIf}
+  ; Command line: Setup.exe /S [/LAN] [/NODESKTOP] [/UPDATE] [/KEEPHOOKS] [/NORUN] [/ALLOWDOWNGRADE]
   ; /UPDATE is what the app passes when it updates itself: reopen it when done.
+  ; /KEEPHOOKS (implied by /UPDATE): only refresh existing hooks, never add them.
+  ; /NORUN: do not reopen it (huddle update-apply opens it after checking the new version).
   ${GetParameters} $1
   StrCpy $IsUpdate "0"
+  StrCpy $KeepHooks "0"
+  StrCpy $NoRun "0"
+  ClearErrors
+  ${GetOptions} $1 "/NORUN" $2
+  ${IfNot} ${Errors}
+    StrCpy $NoRun "1"
+  ${EndIf}
   ClearErrors
   ${GetOptions} $1 "/UPDATE" $2
   ${IfNot} ${Errors}
     StrCpy $IsUpdate "1"
+    StrCpy $KeepHooks "1"
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $1 "/KEEPHOOKS" $2
+  ${IfNot} ${Errors}
+    StrCpy $KeepHooks "1"
   ${EndIf}
   ClearErrors
   ${GetOptions} $1 "/LAN" $2
@@ -116,6 +148,25 @@ Function .onInit
   ${GetOptions} $1 "/NODESKTOP" $2
   ${IfNot} ${Errors}
     StrCpy $WantDesktop ${BST_UNCHECKED}
+  ${EndIf}
+  ; Downgrade guard: installing an older version than the installed one (DisplayVersion) asks
+  ; first, since its database may be too new for it. /ALLOWDOWNGRADE skips the question; a silent
+  ; install without it refuses (exit code 4). Pre-release suffixes (-rc1) are not compared.
+  ReadRegStr $3 HKCU "${UNINSTKEY}" "DisplayVersion"
+  ${If} $3 != ""
+    ${WordFind} "$3" "-" "+1{" $4
+    ${WordFind} "${VERSION}" "-" "+1{" $5
+    ${VersionCompare} "$4" "$5" $6
+    ${If} $6 == "1"
+      ClearErrors
+      ${GetOptions} $1 "/ALLOWDOWNGRADE" $2
+      ${If} ${Errors}
+        MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "Ya está instalada la versión $3 de ${APPNAME}, más nueva que esta (${VERSION}).$\r$\n$\r$\nUna versión anterior puede no abrir el historial que guardó la nueva (la base de datos no se borra: vuelve a verse al reinstalar la versión nueva).$\r$\n$\r$\n¿Instalar la versión ${VERSION} de todos modos?" /SD IDNO IDYES downgrade_ok
+        SetErrorLevel 4
+        Quit
+        downgrade_ok:
+      ${EndIf}
+    ${EndIf}
   ${EndIf}
 FunctionEnd
 
@@ -144,13 +195,44 @@ Function OptionsLeave
   ${NSD_GetState} $LanCheck $WantLan
 FunctionEnd
 
-; Closes Agent Huddle (the app and any "huddle serve" console) so its files can be replaced.
-!macro CloseHuddle
-  nsExec::Exec 'taskkill /IM huddlew.exe /F'
+; Uninstaller: keep the data unless the user unticks the box. With /S the page is skipped, so
+; the default (keep) always applies.
+Function un.onInit
+  StrCpy $KeepData ${BST_CHECKED}
+FunctionEnd
+
+Function un.KeepDataPage
+  !insertmacro MUI_HEADER_TEXT "Tus datos" "Elegí si querés conservar el historial de Agent Huddle."
+  nsDialogs::Create 1018
+  Pop $Dialog
+  ${If} $Dialog == error
+    Abort
+  ${EndIf}
+  ${NSD_CreateCheckbox} 0 0 100% 12u "Conservar mi historial y configuración"
+  Pop $KeepDataCheck
+  ${NSD_SetState} $KeepDataCheck $KeepData
+  ${NSD_CreateLabel} 12u 16u 95% 48u "Quedan en $LOCALAPPDATA\AgentHuddle: el historial, la configuración, las copias de seguridad y los logs. Si volvés a instalar Agent Huddle, los usa de nuevo.$\r$\n$\r$\nDesmarcala para borrarlos también (no se puede deshacer)."
   Pop $0
-  nsExec::Exec 'taskkill /IM huddle.exe /F'
-  Pop $0
-  Sleep 800
+  nsDialogs::Show
+FunctionEnd
+
+Function un.KeepDataLeave
+  ${NSD_GetState} $KeepDataCheck $KeepData
+FunctionEnd
+
+; Closes the Agent Huddle app installed in $INSTDIR so its files can be replaced, with
+; "huddle close-app": it asks the app to quit (event Local\AgentHuddle.Quit) and waits for the
+; mutex Local\AgentHuddle.App, up to 30 s. Only as a last resort it ends huddlew.exe of this
+; folder, by full path. Never by image name: hooks in progress, "huddle serve" and copies in other
+; folders are left alone. EXE is the huddle.exe that runs it.
+!macro CloseHuddle EXE
+  ${If} ${FileExists} "${EXE}"
+    nsExec::ExecToLog '"${EXE}" close-app --dir "$INSTDIR"'
+    Pop $0
+    ${If} $0 != 0
+      DetailPrint "No se pudo cerrar Agent Huddle (código $0)."
+    ${EndIf}
+  ${EndIf}
 !macroend
 
 Section "Agent Huddle" SecMain
@@ -162,7 +244,17 @@ Section "Agent Huddle" SecMain
   ${EndIf}
 
   DetailPrint "Cerrando Agent Huddle si está abierto..."
-  !insertmacro CloseHuddle
+  ; The huddle.exe being installed closes it (an installed older one has no close-app).
+  InitPluginsDir
+  File "/oname=$PLUGINSDIR\huddle-close.exe" "${SRCDIR}/huddle.exe"
+  !insertmacro CloseHuddle "$PLUGINSDIR\huddle-close.exe"
+
+  ; huddle.exe may be in use (a hook in progress, "huddle serve"): a running .exe can be renamed
+  ; but not overwritten. The app removes *.old at its next start. An existing huddle.exe.old is
+  ; huddle update-apply's way back and is left alone.
+  ${IfNot} ${FileExists} "$INSTDIR\huddle.exe.old"
+    Rename "$INSTDIR\huddle.exe" "$INSTDIR\huddle.exe.old"
+  ${EndIf}
 
   SetOutPath "$INSTDIR"
   SetOverwrite on
@@ -174,11 +266,24 @@ Section "Agent Huddle" SecMain
 
   DetailPrint "Hooks de Claude Code..."
   ${If} ${Silent}
-    ExecWait '"$INSTDIR\${APPEXE}" install-hooks' $0
+    ${If} $HooksDeclined == "1"
+    ${OrIf} $KeepHooks == "1"
+      ; The user said "No" before, or this is an update: never add hooks, only refresh ours.
+      ExecWait '"$INSTDIR\${APPEXE}" install-hooks --only-existing' $0
+    ${Else}
+      ExecWait '"$INSTDIR\${APPEXE}" install-hooks' $0
+    ${EndIf}
   ${Else}
     ExecWait '"$INSTDIR\${APPEXE}" install-hooks --gui' $0
+    ; 3 = the user answered "No" (cmd/huddle exitHooksDeclined); 0 = registered or already there.
+    ${If} $0 == 3
+      WriteRegDWORD HKCU "${UNINSTKEY}" "HooksDeclined" 1
+    ${ElseIf} $0 == 0
+      DeleteRegValue HKCU "${UNINSTKEY}" "HooksDeclined"
+    ${EndIf}
   ${EndIf}
   ${If} $0 != 0
+  ${AndIf} $0 != 3
     DetailPrint "No se pudieron registrar los hooks (código $0). Probá después con: huddle install-hooks"
   ${EndIf}
 
@@ -220,6 +325,7 @@ Section "Agent Huddle" SecMain
 
   ; Automatic update: the app closed itself to be replaced; open the new version.
   ${If} $IsUpdate == "1"
+  ${AndIf} $NoRun != "1"
     Exec '"$INSTDIR\${APPEXE}" $AppArgs'
   ${EndIf}
 SectionEnd
@@ -230,7 +336,8 @@ FunctionEnd
 
 Section "Uninstall"
   DetailPrint "Cerrando Agent Huddle..."
-  !insertmacro CloseHuddle
+  ; The uninstaller comes with the installed huddle.exe, which has close-app.
+  !insertmacro CloseHuddle "$INSTDIR\huddle.exe"
 
   DetailPrint "Quitando los hooks de Agent Huddle de Claude Code (los de otros programas no se tocan)..."
   ${If} ${FileExists} "$INSTDIR\${APPEXE}"
@@ -242,14 +349,22 @@ Section "Uninstall"
 
   Delete "$INSTDIR\huddle.exe"
   Delete "$INSTDIR\huddlew.exe"
+  ; Left by an update until the next start of the app.
+  Delete "$INSTDIR\huddle.exe.old"
+  Delete "$INSTDIR\huddlew.exe.old"
   Delete "$INSTDIR\LICENSE.txt"
   Delete "$INSTDIR\THIRD_PARTY_NOTICES.txt"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
 
-  ; History, configuration, access codes and the WebView2 profile.
-  DetailPrint "Borrando el historial y la configuración de Agent Huddle..."
-  RMDir /r "$LOCALAPPDATA\AgentHuddle"
+  ; History, configuration, access codes, backups, logs and the WebView2 profile: only when the
+  ; user unticked "Conservar mi historial y configuración" (never with /S).
+  ${If} $KeepData == ${BST_UNCHECKED}
+    DetailPrint "Borrando el historial y la configuración de Agent Huddle..."
+    RMDir /r "$LOCALAPPDATA\AgentHuddle"
+  ${Else}
+    DetailPrint "Se conservan el historial y la configuración en $LOCALAPPDATA\AgentHuddle."
+  ${EndIf}
 
   DeleteRegKey HKCU "${UNINSTKEY}"
 SectionEnd

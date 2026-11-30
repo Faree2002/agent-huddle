@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -38,6 +40,10 @@ func sqliteCode(err error) (int, bool) {
 // locked, read-only, cannot open) rather than a problem with the data being written. Callers
 // retry these later instead of blaming the event.
 func IsTransient(err error) bool {
+	// A closed database or connection (a drain racing with shutdown) is not the event's fault.
+	if errors.Is(err, sql.ErrConnDone) || (err != nil && strings.Contains(err.Error(), "sql: database is closed")) {
+		return true
+	}
 	code, ok := sqliteCode(err)
 	if !ok {
 		return false
@@ -80,6 +86,7 @@ func checkOrQuarantine(path string, logf func(string, ...any)) (string, error) {
 	if err != nil {
 		why = err.Error()
 	}
+	why = shortReason(why)
 	dst, qerr := quarantine(path)
 	if qerr != nil {
 		return "", fmt.Errorf("la base de datos está dañada (%s) y no se pudo apartar: %w", why, qerr)
@@ -111,14 +118,17 @@ func quickCheck(db *sql.DB) (string, error) {
 	return strings.Join(lines, "; "), nil
 }
 
-func quarantine(path string) (string, error) {
+func quarantine(path string) (string, error) { return setAside(path, "corrupt") }
+
+// setAside renames the database (and its -wal/-shm) to <name>.<tag>-<time>.db, all or nothing.
+func setAside(path, tag string) (string, error) {
 	base := strings.TrimSuffix(path, filepath.Ext(path))
-	dst := fmt.Sprintf("%s.corrupt-%s.db", base, time.Now().Format("20060102-150405"))
+	dst := fmt.Sprintf("%s.%s-%s.db", base, tag, time.Now().Format("20060102-150405"))
 	for i := 1; ; i++ {
 		if _, err := os.Stat(dst); errors.Is(err, os.ErrNotExist) {
 			break
 		}
-		dst = fmt.Sprintf("%s.corrupt-%s-%d.db", base, time.Now().Format("20060102-150405"), i)
+		dst = fmt.Sprintf("%s.%s-%s-%d.db", base, tag, time.Now().Format("20060102-150405"), i)
 	}
 	// All or nothing: a -wal left behind would be replayed into the new database.
 	moved := []string{}
@@ -145,19 +155,8 @@ func quarantine(path string) (string, error) {
 // backupBeforeMigrate copies the database (schema v) with VACUUM INTO, a consistent snapshot
 // that includes the WAL, then keeps only the newest copies.
 func backupBeforeMigrate(db *sql.DB, dir string, v int, logf func(string, ...any)) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	stamp := time.Now().Format("20060102-150405")
-	dst := filepath.Join(dir, fmt.Sprintf("huddle-schema%d-%s.db", v, stamp))
-	for i := 1; ; i++ {
-		if _, err := os.Stat(dst); errors.Is(err, os.ErrNotExist) {
-			break
-		}
-		dst = filepath.Join(dir, fmt.Sprintf("huddle-schema%d-%s-%d.db", v, stamp, i))
-	}
-	if _, err := db.Exec(`VACUUM INTO ?`, dst); err != nil {
-		_ = os.Remove(dst)
+	dst, err := vacuumInto(db, dir, fmt.Sprintf("huddle-schema%d", v))
+	if err != nil {
 		return err
 	}
 	logf("base de datos respaldada en %s antes de actualizar el esquema %d → %d", dst, v, SchemaVersion)
@@ -165,21 +164,76 @@ func backupBeforeMigrate(db *sql.DB, dir string, v int, logf func(string, ...any
 	return nil
 }
 
-// pruneBackups removes all but the newest keep pre-migration copies (names sort by time).
+// backupName returns dir/<prefix>-<time>.db, with a counter when that name is taken.
+func backupName(dir, prefix string) string {
+	stamp := time.Now().Format("20060102-150405")
+	dst := filepath.Join(dir, fmt.Sprintf("%s-%s.db", prefix, stamp))
+	for i := 1; ; i++ {
+		if _, err := os.Stat(dst); errors.Is(err, os.ErrNotExist) {
+			return dst
+		}
+		dst = filepath.Join(dir, fmt.Sprintf("%s-%s-%d.db", prefix, stamp, i))
+	}
+}
+
+// vacuumInto writes a consistent copy of db (WAL included) to dir/<prefix>-<time>.db.
+func vacuumInto(db *sql.DB, dir, prefix string) (string, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	dst := backupName(dir, prefix)
+	if _, err := db.Exec(`VACUUM INTO ?`, dst); err != nil {
+		_ = os.Remove(dst)
+		return "", err
+	}
+	return dst, nil
+}
+
+// shortReason turns a quick_check report into one log line of at most 300 characters.
+func shortReason(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > 300 {
+		s = string(r[:300]) + "…"
+	}
+	return s
+}
+
+// schemaBackupRe matches huddle-schema<v>-<YYYYMMDD-HHMMSS>[-<n>].db.
+var schemaBackupRe = regexp.MustCompile(`^huddle-schema(\d+)-(\d{8}-\d{6})(?:-(\d+))?\.db$`)
+
+// pruneBackups keeps the newest keep pre-migration copies plus the newest copy of each schema
+// version, so a chain of migrations never removes the only copy of an older schema. Copies
+// made in the same second carry a -n suffix and are newer than the one without it.
 func pruneBackups(dir string, keep int) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
-	var names []string
-	for _, e := range ents {
-		n := e.Name()
-		if !e.IsDir() && strings.HasPrefix(n, "huddle-schema") && strings.HasSuffix(n, ".db") {
-			names = append(names, n)
-		}
+	type backup struct {
+		name, schema, stamp string
+		n                   int
 	}
-	sort.Strings(names)
-	for i := 0; i < len(names)-keep; i++ {
-		_ = os.Remove(filepath.Join(dir, names[i]))
+	var all []backup
+	for _, e := range ents {
+		m := schemaBackupRe.FindStringSubmatch(e.Name())
+		if e.IsDir() || m == nil {
+			continue
+		}
+		n, _ := strconv.Atoi(m[3])
+		all = append(all, backup{e.Name(), m[1], m[2], n})
+	}
+	sort.Slice(all, func(i, j int) bool { // newest first
+		if all[i].stamp != all[j].stamp {
+			return all[i].stamp > all[j].stamp
+		}
+		return all[i].n > all[j].n
+	})
+	seen := map[string]bool{}
+	for i, b := range all {
+		if i < keep || !seen[b.schema] {
+			seen[b.schema] = true
+			continue
+		}
+		_ = os.Remove(filepath.Join(dir, b.name))
 	}
 }

@@ -35,6 +35,9 @@ const (
 // maxSpoolFiles caps the spool so a server that never starts cannot fill the disk (a var for tests).
 var maxSpoolFiles = 50000
 
+// SpoolLimit is how many events the spool holds before the hook stops writing (huddle doctor).
+func SpoolLimit() int { return maxSpoolFiles }
+
 // Envelope is kept as an alias for callers that predate the core package.
 type Envelope = core.Envelope
 

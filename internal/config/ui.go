@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sync"
 )
 
 // Panels the UI knows about. "attention", "agents" and "alerts" live in the central column and can
@@ -115,6 +116,22 @@ func (c *Config) UIPrefs() UIPrefs {
 // (including ones this version does not know) exactly as it was. The file is replaced atomically.
 func (c *Config) SaveUI(u UIPrefs) error {
 	u = u.Normalize()
+	saveMu.Lock()
+	defer saveMu.Unlock()
+	if err := c.saveKey("ui", u); err != nil {
+		return err
+	}
+	c.UI = &u
+	return nil
+}
+
+// saveMu serializes writes to config.json (the UI and the updater may save at the same time) and
+// guards the fields they change.
+var saveMu sync.Mutex
+
+// saveKey sets one top-level key of config.json to v, keeping every other key exactly as it was.
+// The file is replaced atomically. The caller holds saveMu.
+func (c *Config) saveKey(key string, v any) error {
 	raw := map[string]json.RawMessage{}
 	b, err := os.ReadFile(c.configPath())
 	switch {
@@ -125,11 +142,11 @@ func (c *Config) SaveUI(u UIPrefs) error {
 	case !errors.Is(err, os.ErrNotExist):
 		return err
 	}
-	enc, err := json.Marshal(u)
+	enc, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	raw["ui"] = enc
+	raw[key] = enc
 	out, err := json.MarshalIndent(raw, "", "  ")
 	if err != nil {
 		return err
@@ -154,6 +171,5 @@ func (c *Config) SaveUI(u UIPrefs) error {
 		os.Remove(tmp.Name())
 		return err
 	}
-	c.UI = &u
 	return nil
 }

@@ -49,6 +49,8 @@ type Server struct {
 	stop       chan struct{}
 	// LAN is nil unless network access was explicitly enabled (serve --lan).
 	LAN *LAN
+	// Updates is set by the Windows app before Run; nil = no update notice in the UI.
+	Updates Updates
 	// LostGrace: a session is only marked lost if its process is gone AND it was quiet this long.
 	LostGrace time.Duration
 
@@ -94,6 +96,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/providers", s.handleProviders)
 	mux.HandleFunc("GET /api/diagnostics", s.handleDiagnostics)
 	mux.HandleFunc("GET /api/hooks", s.handleHooks)
+	mux.HandleFunc("POST /api/backup", s.handleBackup)
+	mux.HandleFunc("GET /api/update", s.handleUpdateGet)
+	mux.HandleFunc("POST /api/update", s.handleUpdatePost)
 	mux.HandleFunc("GET /login", s.handleLoginPage)
 	mux.HandleFunc("POST /api/login", s.handleLogin)
 	mux.HandleFunc("GET /api/lan", s.handleLANState)
@@ -155,7 +160,9 @@ func (s *Server) hostAllowed(host string) bool {
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, map[string]any{"ok": true, "app": "agent-huddle", "version": s.Version,
 		// The UI shows "Ir a la sesión" only where it can work: on this PC (not a phone) on Windows.
-		"can_focus": proc.FocusSupported && isLoopback(r)})
+		"can_focus": proc.FocusSupported && isLoopback(r),
+		// local: this PC, not a phone; PC-only actions such as the backup button depend on it.
+		"local": isLoopback(r)})
 }
 
 func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
@@ -374,6 +381,24 @@ func (s *Server) uiPrefs() config.UIPrefs {
 	return u
 }
 
+// handleBackup copies the database to backups\ (the "Copia de seguridad" button). Only from this
+// PC: a phone on the LAN must not write files on it. Restoring needs the app closed, so it is a
+// command (huddle restore), not a button.
+func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
+	if !isLoopback(r) || !s.sameOrigin(r) || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		http.Error(w, "origen no permitido", http.StatusForbidden)
+		return
+	}
+	p, err := s.Store.BackupTo(s.Cfg.BackupDir())
+	if err != nil {
+		s.Log.Printf("copia de seguridad: %v", err)
+		http.Error(w, "no se pudo hacer la copia de seguridad", http.StatusInternalServerError)
+		return
+	}
+	s.Log.Printf("copia de seguridad de la base en %s", p)
+	writeJSON(w, r, map[string]string{"path": p, "name": filepath.Base(p)})
+}
+
 func (s *Server) handleUIGet(w http.ResponseWriter, r *http.Request) {
 	s.uiMu.Lock()
 	u := s.uiPrefs()
@@ -539,7 +564,7 @@ func (s *Server) drainSpool() {
 			continue
 		}
 		var env core.Envelope
-		if err := json.Unmarshal(b, &env); err != nil {
+		if err := json.Unmarshal(b, &env); err != nil { // same rule as SpoolEntryValid
 			s.quarantine(p, n)
 			continue
 		}
@@ -588,10 +613,23 @@ func (s *Server) prune() {
 	}
 }
 
-func (s *Server) quarantine(p, n string) {
-	bad := filepath.Join(s.Cfg.SpoolDir(), "bad")
-	_ = os.MkdirAll(bad, 0o700)
-	_ = os.Rename(p, filepath.Join(bad, n))
+func (s *Server) quarantine(p, n string) { _ = QuarantineSpool(filepath.Dir(p), n) }
+
+// SpoolEntryValid reports whether b is a spool file the drain can read. A file that is not is
+// moved to spool/bad on the next drain (and by huddle doctor --fix).
+func SpoolEntryValid(b []byte) bool {
+	var env core.Envelope
+	return json.Unmarshal(b, &env) == nil
+}
+
+// QuarantineSpool moves spoolDir/name to spoolDir/bad/name. It never deletes the file: prune
+// removes quarantined files only after the retention period.
+func QuarantineSpool(spoolDir, name string) error {
+	bad := filepath.Join(spoolDir, "bad")
+	if err := os.MkdirAll(bad, 0o700); err != nil {
+		return err
+	}
+	return os.Rename(filepath.Join(spoolDir, name), filepath.Join(bad, name))
 }
 
 // checkLiveness asks the OS whether each live session's Claude process still exists.

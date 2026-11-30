@@ -1,3 +1,5 @@
+//lint:file-ignore U1000 the tray menu that uses these lives in app_windows.go; staticcheck runs on Linux
+
 package main
 
 import (

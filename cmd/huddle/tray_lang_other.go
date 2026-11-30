@@ -1,5 +1,7 @@
 //go:build !windows
 
+//lint:file-ignore U1000 only the Windows tray calls systemUILanguage; this is the stub for other systems
+
 package main
 
 import "os"

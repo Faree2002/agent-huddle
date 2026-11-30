@@ -13,6 +13,7 @@ const S = {
   canFocus: false,   // "Ir a la sesión" works here (Windows, on this PC)
   controlEnabled: false,
   ui: null, hiddenProv: new Set(), // providers hidden from the panel (display only: still stored)
+  local: false,      // this PC (not a phone on the LAN): PC-only actions such as the backup
 };
 const ERROR_TYPES = new Set(['tool.failed', 'turn.failed', 'permission.denied']);
 const RUN = new Set(['working', 'tool']);
@@ -202,7 +203,11 @@ function setUI(u) {
 async function loadHealth() {
   try {
     const r = await fetch('api/health', { cache: 'no-store' });
-    if (r.ok) S.canFocus = !!(await r.json()).can_focus;
+    if (r.ok) {
+      const h = await r.json();
+      S.canFocus = !!h.can_focus;
+      S.local = !!h.local;
+    }
   } catch { /* offline */ }
 }
 async function loadDiagnostics() {
@@ -210,6 +215,31 @@ async function loadDiagnostics() {
     const r = await fetch('api/diagnostics', { cache: 'no-store' });
     if (r.ok) S.rejects = (await r.json()).rejects_24h || [];
   } catch { /* offline */ }
+}
+// ---------- update notice (Windows app only; the server reports "unsupported" elsewhere) ----------
+async function loadUpdate() {
+  try {
+    const r = await fetch('api/update', { cache: 'no-store' });
+    if (r.ok) renderUpdate(await r.json());
+  } catch { /* offline */ }
+}
+function renderUpdate(st) {
+  const show = st && st.state === 'available';
+  $('update-banner').hidden = !show;
+  if (show) $('update-title').textContent = t('update.title').replace('{version}', st.version);
+}
+async function updateAction(action) {
+  ['update-install', 'update-postpone', 'update-disable'].forEach((id) => { $(id).disabled = true; });
+  try {
+    if (action === 'install') toast(t('update.installing'));
+    const r = await fetch('api/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }) });
+    if (!r.ok) { toast(t('update.error'), true); return; }
+    renderUpdate(await r.json());
+    if (action === 'postpone') toast(t('update.postponed'));
+    if (action === 'disable') toast(t('update.disabled'));
+  } catch { toast(t('update.error'), true); } finally {
+    ['update-install', 'update-postpone', 'update-disable'].forEach((id) => { $(id).disabled = false; });
+  }
 }
 async function loadSnapshot() {
   const r = await fetch('api/snapshot', { cache: 'no-store' });
@@ -290,6 +320,22 @@ function toast(msg, bad = false) {
   tt.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { tt.hidden = true; }, bad ? 7000 : 3000);
+}
+
+// ---------- backup (Ayuda → Copia de seguridad, only on this PC) ----------
+async function backupNow() {
+  const b = $('backup-btn');
+  b.disabled = true;
+  toast(t('maint.working'));
+  try {
+    const r = await fetch('api/backup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    if (!r.ok) throw new Error(String(r.status));
+    toast(t('maint.ok', { name: (await r.json()).name }));
+  } catch (e) {
+    toast(t('maint.error'), true);
+  } finally {
+    b.disabled = false;
+  }
 }
 
 // ---------- render ----------
@@ -928,7 +974,8 @@ async function init() {
   try { th = localStorage.getItem('huddle.theme') || 'dark'; } catch { /* default */ }
   applyTheme(THEMES.includes(th) ? th : 'dark');
   $('theme-btn').addEventListener('click', () => applyTheme(THEMES[(THEMES.indexOf(document.documentElement.dataset.theme) + 1) % 3]));
-  $('help-btn').addEventListener('click', () => { renderHelp(); $('help').showModal(); });
+  $('help-btn').addEventListener('click', () => { renderHelp(); $('maint').hidden = !S.local; $('help').showModal(); });
+  $('backup-btn').addEventListener('click', backupNow);
   $('show-ended').addEventListener('change', (e) => { S.showEnded = e.target.checked; render(); });
   $('activity-btn').addEventListener('click', () => setActivity($('activity').hidden));
   $('activity-close').addEventListener('click', () => setActivity(false));
@@ -948,12 +995,16 @@ async function init() {
   try { act = localStorage.getItem('huddle.activity') ?? act; } catch { /* default */ }
   setActivity(act === '1');
 
-  await Promise.all([loadProviders().catch(console.error), loadHealth(), loadDiagnostics(), loadHooks(), loadLAN(), loadUI()]);
+  $('update-install').addEventListener('click', () => updateAction('install'));
+  $('update-postpone').addEventListener('click', () => updateAction('postpone'));
+  $('update-disable').addEventListener('click', () => updateAction('disable'));
+
+  await Promise.all([loadProviders().catch(console.error), loadHealth(), loadDiagnostics(), loadHooks(), loadLAN(), loadUI(), loadUpdate()]);
   try { await loadSnapshot(); } catch (e) { console.error(e); }
   connect();
   if (location.hash === '#providers') openProviders();
   setInterval(() => { if (!document.hidden) scheduleRender(); }, 1000);
-  setInterval(async () => { if (!document.hidden) { await loadDiagnostics(); scheduleRender(); } }, 30000);
+  setInterval(async () => { if (!document.hidden) { await Promise.all([loadDiagnostics(), loadUpdate()]); scheduleRender(); } }, 30000);
   setInterval(() => { if (!document.hidden) loadHooks(); }, 60000);
 }
 
