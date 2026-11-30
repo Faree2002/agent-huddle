@@ -36,7 +36,7 @@ func startApply(cfg *config.Config, setup string, reopen bool) error {
 	}
 	src := self
 	if runtime.GOOS == "windows" {
-		if w := filepath.Join(filepath.Dir(self), "huddlew.exe"); fileExists(w) {
+		if w := filepath.Join(filepath.Dir(self), "huddlew.exe"); pathExists(w) {
 			src = w
 		}
 	}
@@ -54,7 +54,7 @@ func startApply(cfg *config.Config, setup string, reopen bool) error {
 	return launchFn(dst, args...)
 }
 
-func fileExists(p string) bool {
+func pathExists(p string) bool {
 	_, err := os.Stat(p)
 	return err == nil
 }

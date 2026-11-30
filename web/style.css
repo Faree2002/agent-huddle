@@ -233,6 +233,8 @@ input[type="text"] { font: inherit; color: var(--text); background: var(--panel)
 .help form { padding: 22px 24px; display: flex; flex-direction: column; gap: 12px; }
 .help h2 { font-size: 19px; }
 .help p { margin: 0; }
+.maint { border-top: 1px solid var(--line2); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.maint h3 { font-size: 15px; margin: 0; }
 .hint { color: var(--muted); font-size: 13.5px; }
 .legend { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .legend li { display: grid; grid-template-columns: 190px 1fr; gap: 10px; align-items: center; font-size: 14px; color: var(--muted); }

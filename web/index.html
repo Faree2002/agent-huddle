@@ -85,6 +85,11 @@
     <ul class="legend" id="help-legend"></ul>
     <p data-i18n="help.go">«Ir a la sesión» trae al frente la ventana donde corre esa sesión (la terminal o VS Code) para que respondas ahí.</p>
     <p class="hint" data-i18n="help.observe">Agent Huddle solo observa: no aprueba permisos ni escribe en Claude.</p>
+    <section id="maint" class="maint" hidden>
+      <h3 data-i18n="maint.title">Copia de seguridad</h3>
+      <p data-i18n="maint.text">Guarda una copia del historial en la carpeta backups. Para volver a una copia, cerrá Agent Huddle y ejecutá: huddle restore &lt;archivo&gt;.</p>
+      <button class="btn" id="backup-btn" type="button" data-i18n="maint.button">Hacer una copia ahora</button>
+    </section>
     <div class="dialog-actions"><button class="btn primary" value="ok" data-i18n="common.understood">Entendido</button></div>
   </form>
 </dialog>

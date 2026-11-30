@@ -54,7 +54,7 @@ Para cerrar Huddle antes de reemplazar los archivos, el instalador le pide a la 
 6. Si el instalador falla o la prueba no da 0, restaura los `*.old` y la base (la que falló queda como `huddle.failed-<fecha>.db`, no se borra), vuelve a abrir la versión anterior y avisa. Todo queda en `logs\update.log`.
 7. Si sale bien, abre la versión nueva, que borra los `*.old` al arrancar.
 
-**Desinstalar:** *Configuración → Aplicaciones → Agent Huddle → Desinstalar*. Quita los hooks de Huddle (los de otros programas no se tocan), los accesos directos, el programa **y el historial** (`%LOCALAPPDATA%\AgentHuddle`).
+**Desinstalar:** *Configuración → Aplicaciones → Agent Huddle → Desinstalar*. Quita los hooks de Huddle (los de otros programas no se tocan), los accesos directos y el programa. Una página pregunta qué hacer con tus datos: la casilla **«Conservar mi historial y configuración»** viene marcada y deja `%LOCALAPPDATA%\AgentHuddle` como está (si reinstalás, se vuelve a usar); desmarcada, lo borra. La desinstalación silenciosa (`uninstall.exe /S`) siempre conserva los datos. `huddle.exe uninstall` (consola) tampoco borra datos.
 
 ### Windows: zip con instalador de consola
 
@@ -147,6 +147,34 @@ Windows: abrí el acceso directo **Agent Huddle** (ventana propia + ícono en la
 
 Usá Claude Code como siempre: las sesiones aparecen solas. Diagnóstico: `huddle.exe status`.
 
+## Mantenimiento y diagnóstico
+
+Todos estos comandos se ejecutan con `huddle.exe` desde una consola (en Linux y macOS, `huddle`).
+
+**`huddle doctor [--fix] [--yes]`** muestra lo mismo que `huddle status` y después revisa:
+
+- que el programa que ejecutan los hooks exista y sea el instalado, y que los hooks tengan los argumentos (`args`) esperados y sean asíncronos (`async`);
+- `disableAllHooks` en `settings.json`;
+- que esté instalado WebView2 (solo Windows);
+- el token;
+- la base de datos con `PRAGMA quick_check` (la abre en solo lectura: nunca la migra ni la modifica);
+- el tamaño del spool y si tiene archivos dañados;
+- si el puerto está ocupado por otro programa.
+
+Termina con código 1 si encuentra problemas. Con `--fix` vuelve a registrar los hooks (muestra los cambios y pide confirmación; `--yes` no pregunta; antes guarda una copia de `settings.json`) y aparta los archivos dañados del spool en `spool\bad` (no los borra). Si encuentra `"disableAllHooks": true`, pregunta antes de quitarlo, porque esa opción apaga también los hooks de otros programas y al quitarla vuelven a correr todos (antes guarda una copia de `settings.json`). WebView2 no lo instala: explica cómo bajarlo de Microsoft.
+
+**`huddle diagnostics --export [--out ARCHIVO.zip]`** arma un zip para pedir ayuda, por defecto en la carpeta `diagnostics` de los datos. Contiene la versión, el sistema, el resultado de `huddle doctor`, los logs y `config.json`. **No** incluye el token, los códigos del modo `--lan`, la base, el spool ni las copias de seguridad, así que no lleva eventos ni prompts. Las rutas fuera de la carpeta de datos se reemplazan por `<ruta>` (las de Claude Code y del programa, por `<claude>` y `<programa>`). Agent Huddle no lo envía a ningún lado: lo revisás y lo compartís vos.
+
+**Copia de seguridad:** `huddle backup [--dir CARPETA]` guarda una copia consistente de la base en `backups\huddle-backup-<fecha>.db`. Funciona con la app abierta. También está el botón **Hacer una copia ahora** en la ayuda («?») de la app, solo en la PC. Estas copias no se borran solas.
+
+**Restaurar:** `huddle restore [--yes] ARCHIVO` vuelve a una copia. Antes de tocar nada:
+
+1. Se niega si Agent Huddle está abierto (o si otro programa usa su puerto): cerralo con «Salir» en la bandeja.
+2. Valida la copia: tiene que pasar `quick_check` y ser de esta versión o de una anterior. Una copia de una versión más nueva se rechaza.
+3. Pide confirmación (salvo `--yes`) y guarda la base actual en `backups\huddle-before-restore-<fecha>.db`. Si la base actual está dañada y no se puede copiar, se mueve ahí tal cual. Nunca se borra sin copia.
+
+Si la copia es de un esquema anterior, se actualiza (con su copia previa) al abrir Agent Huddle.
+
 ### Verlo desde el celular (opcional, misma red Wi-Fi)
 
 En Windows, elegí «Permitir verlo desde el celular» en el instalador: la dirección y el código aparecen en el menú del ícono de la bandeja («Acceso desde el celular…»). Desde una consola, o en Linux y macOS:
@@ -191,7 +219,8 @@ Carpeta de datos: `%LOCALAPPDATA%\AgentHuddle` en Windows, o `~/.local/share/age
 | `lan-code`, `lan-secret` | Código de acceso y clave de sesión del modo `--lan`. |
 | `spool/` | Eventos pendientes mientras Huddle estaba cerrado (como máximo 50.000). Los que no se pueden cargar tras 3 intentos pasan a `spool/bad/`. |
 | `logs/` | Registro de la app (`huddle.log`, hasta 5 archivos de 1 MB) y del actualizador (`update.log`: búsqueda, descarga, verificación, rechazos con su motivo e instalación; misma rotación). Solo mensajes del sistema: nunca prompts, comandos ni contenido. Es lo primero que conviene mirar si algo falla. |
-| `backups/` | Copia de `huddle.db` hecha antes de cada actualización del esquema de la base (`huddle-schema<N>-<fecha>.db`, las 3 últimas) y antes de cada actualización del programa (`huddle-<versión>.db`, las 3 últimas). Si una actualización vuelve atrás, la base que usó la versión fallida queda junto a `huddle.db` como `huddle.failed-<fecha>.db` (no se borra). |
+| `backups/` | Copias de `huddle.db`: las hechas antes de cada actualización del esquema de la base (`huddle-schema<N>-<fecha>.db`, las 3 últimas) y antes de cada actualización del programa (`huddle-<versión>.db`, las 3 últimas); las de `huddle backup` o del botón (`huddle-backup-*`) y la base reemplazada por `huddle restore` (`huddle-before-restore-*`), que no se borran solas. Si una actualización vuelve atrás, la base que usó la versión fallida queda junto a `huddle.db` como `huddle.failed-<fecha>.db` (no se borra). |
+| `diagnostics/` | Zips de `huddle diagnostics --export`. |
 | `huddle.corrupt-<fecha>.db` | Solo si la base estaba dañada: Huddle la aparta (no la borra), empieza una nueva y te avisa. |
 | `updates/` | Instalador descargado y verificado, esperando a que confirmes o salgas (se borra después de usarlo). |
 | `webview2/` | Perfil de la ventana de la app (WebView2). |

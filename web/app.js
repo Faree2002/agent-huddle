@@ -11,6 +11,7 @@ const S = {
   showEnded: false, feed: 'all', conn: 'connecting',
   drawer: null,      // {sid, aid}
   canFocus: false,   // "Ir a la sesión" works here (Windows, on this PC)
+  local: false,      // this PC (not a phone on the LAN): PC-only actions such as the backup
 };
 const ERROR_TYPES = new Set(['tool.failed', 'turn.failed', 'permission.denied']);
 const RUN = new Set(['working', 'tool']);
@@ -187,7 +188,11 @@ async function loadProviders() {
 async function loadHealth() {
   try {
     const r = await fetch('api/health', { cache: 'no-store' });
-    if (r.ok) S.canFocus = !!(await r.json()).can_focus;
+    if (r.ok) {
+      const h = await r.json();
+      S.canFocus = !!h.can_focus;
+      S.local = !!h.local;
+    }
   } catch { /* offline */ }
 }
 async function loadDiagnostics() {
@@ -300,6 +305,22 @@ function toast(msg, bad = false) {
   tt.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { tt.hidden = true; }, bad ? 7000 : 3000);
+}
+
+// ---------- backup (Ayuda → Copia de seguridad, only on this PC) ----------
+async function backupNow() {
+  const b = $('backup-btn');
+  b.disabled = true;
+  toast(t('maint.working'));
+  try {
+    const r = await fetch('api/backup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    if (!r.ok) throw new Error(String(r.status));
+    toast(t('maint.ok', { name: (await r.json()).name }));
+  } catch (e) {
+    toast(t('maint.error'), true);
+  } finally {
+    b.disabled = false;
+  }
 }
 
 // ---------- render ----------
@@ -700,7 +721,8 @@ async function init() {
   try { th = localStorage.getItem('huddle.theme') || 'dark'; } catch { /* default */ }
   applyTheme(THEMES.includes(th) ? th : 'dark');
   $('theme-btn').addEventListener('click', () => applyTheme(THEMES[(THEMES.indexOf(document.documentElement.dataset.theme) + 1) % 3]));
-  $('help-btn').addEventListener('click', () => { renderHelp(); $('help').showModal(); });
+  $('help-btn').addEventListener('click', () => { renderHelp(); $('maint').hidden = !S.local; $('help').showModal(); });
+  $('backup-btn').addEventListener('click', backupNow);
   $('show-ended').addEventListener('change', (e) => { S.showEnded = e.target.checked; render(); });
   $('activity-btn').addEventListener('click', () => setActivity($('activity').hidden));
   $('activity-close').addEventListener('click', () => setActivity(false));
