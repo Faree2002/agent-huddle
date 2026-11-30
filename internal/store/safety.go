@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -38,6 +40,10 @@ func sqliteCode(err error) (int, bool) {
 // locked, read-only, cannot open) rather than a problem with the data being written. Callers
 // retry these later instead of blaming the event.
 func IsTransient(err error) bool {
+	// A closed database or connection (a drain racing with shutdown) is not the event's fault.
+	if errors.Is(err, sql.ErrConnDone) || (err != nil && strings.Contains(err.Error(), "sql: database is closed")) {
+		return true
+	}
 	code, ok := sqliteCode(err)
 	if !ok {
 		return false
@@ -80,6 +86,7 @@ func checkOrQuarantine(path string, logf func(string, ...any)) (string, error) {
 	if err != nil {
 		why = err.Error()
 	}
+	why = shortReason(why)
 	dst, qerr := quarantine(path)
 	if qerr != nil {
 		return "", fmt.Errorf("la base de datos está dañada (%s) y no se pudo apartar: %w", why, qerr)
@@ -165,21 +172,51 @@ func backupBeforeMigrate(db *sql.DB, dir string, v int, logf func(string, ...any
 	return nil
 }
 
-// pruneBackups removes all but the newest keep pre-migration copies (names sort by time).
+// shortReason turns a quick_check report into one log line of at most 300 characters.
+func shortReason(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > 300 {
+		s = string(r[:300]) + "…"
+	}
+	return s
+}
+
+// backupName matches huddle-schema<v>-<YYYYMMDD-HHMMSS>[-<n>].db.
+var backupName = regexp.MustCompile(`^huddle-schema(\d+)-(\d{8}-\d{6})(?:-(\d+))?\.db$`)
+
+// pruneBackups keeps the newest keep pre-migration copies plus the newest copy of each schema
+// version, so a chain of migrations never removes the only copy of an older schema. Copies
+// made in the same second carry a -n suffix and are newer than the one without it.
 func pruneBackups(dir string, keep int) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
-	var names []string
-	for _, e := range ents {
-		n := e.Name()
-		if !e.IsDir() && strings.HasPrefix(n, "huddle-schema") && strings.HasSuffix(n, ".db") {
-			names = append(names, n)
-		}
+	type backup struct {
+		name, schema, stamp string
+		n                   int
 	}
-	sort.Strings(names)
-	for i := 0; i < len(names)-keep; i++ {
-		_ = os.Remove(filepath.Join(dir, names[i]))
+	var all []backup
+	for _, e := range ents {
+		m := backupName.FindStringSubmatch(e.Name())
+		if e.IsDir() || m == nil {
+			continue
+		}
+		n, _ := strconv.Atoi(m[3])
+		all = append(all, backup{e.Name(), m[1], m[2], n})
+	}
+	sort.Slice(all, func(i, j int) bool { // newest first
+		if all[i].stamp != all[j].stamp {
+			return all[i].stamp > all[j].stamp
+		}
+		return all[i].n > all[j].n
+	})
+	seen := map[string]bool{}
+	for i, b := range all {
+		if i < keep || !seen[b.schema] {
+			seen[b.schema] = true
+			continue
+		}
+		_ = os.Remove(filepath.Join(dir, b.name))
 	}
 }
