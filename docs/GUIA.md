@@ -145,7 +145,9 @@ Si movés el programa, repetí `setup` o `install-hooks`: los hooks guardan la r
 
 Windows: abrí el acceso directo **Agent Huddle** (ventana propia + ícono en la bandeja), o `huddlew.exe app`. Linux y macOS: `huddle serve --open` (en el navegador).
 
-Usá Claude Code como siempre: las sesiones aparecen solas. Diagnóstico: `huddle.exe status`.
+Usá Claude Code como siempre: las sesiones aparecen solas. Diagnóstico: `huddle.exe status`. Si los hooks de Claude Code faltan, están incompletos o desactivados (`disableAllHooks`), la interfaz lo avisa arriba con el comando para arreglarlo.
+
+**Idioma:** la interfaz, la página de acceso del celular y el menú de la bandeja están en español e inglés. Se usa inglés cuando el idioma del navegador (o de Windows, para la bandeja) empieza con `en`; en cualquier otro caso, español. Para forzar uno en la interfaz, guardá `huddle.lang` = `es` o `en` en el `localStorage` del navegador.
 
 ## Mantenimiento y diagnóstico
 
@@ -183,15 +185,16 @@ En Windows, elegí «Permitir verlo desde el celular» en el instalador: la dire
 huddle.exe serve --lan
 ```
 
-La consola muestra la dirección (`http://<IP-de-la-PC>:7357`) y un **código de acceso** de 8 caracteres. Abrí esa dirección en el celular e ingresá el código; cada dispositivo lo pide una vez cada 30 días. Si Windows pregunta por el firewall, permití el acceso solo en redes **privadas**.
+La consola muestra la dirección (`http://<IP-de-la-PC>:7357`) y un **código de acceso** de 8 caracteres. Abrí esa dirección en el celular e ingresá el código; cada dispositivo lo pide una vez cada 30 días y recibe su propia sesión. Si Windows pregunta por el firewall, permití el acceso solo en redes **privadas**.
 
 Garantías del modo `--lan`:
 
 - solo acepta direcciones de red privada;
 - los hooks se siguen aceptando únicamente desde la propia PC;
-- 5 códigos incorrectos bloquean ese dispositivo 5 minutos, y 30 fallos en total pausan todos los ingresos.
+- 5 códigos incorrectos bloquean esa IP 5 minutos; las demás IP no se ven afectadas (así nadie en la red puede dejar afuera al celular real);
+- en la app de la PC, el botón **Celular** muestra el código, los dispositivos vinculados y permite **desconectar** uno (los demás siguen conectados) o **cambiar el código** (los ya vinculados siguen conectados; los nuevos necesitan el código nuevo). Esto solo funciona desde la PC, nunca desde el celular.
 
-La conexión es **HTTP sin cifrar**: usalo solo en un Wi-Fi de confianza. Para cambiar el código, borrá `lan-code` en la carpeta de datos y reiniciá Huddle.
+La conexión es **HTTP sin cifrar**: usalo solo en un Wi-Fi de confianza. Para cambiar el código usá el botón **Celular** de la app.
 
 ## Configuración
 
@@ -216,7 +219,7 @@ Carpeta de datos: `%LOCALAPPDATA%\AgentHuddle` en Windows, o `~/.local/share/age
 |---|---|
 | `huddle.db` | Base SQLite: **solo metadatos** (herramienta, archivo, comando recortado y redactado, resultado, duración). |
 | `token` | Clave aleatoria que usan los hooks para enviar eventos. |
-| `lan-code`, `lan-secret` | Código de acceso y clave de sesión del modo `--lan`. |
+| `lan-code`, `lan-devices.json` | Código de acceso y dispositivos vinculados del modo `--lan`: por dispositivo, el hash SHA-256 de su sesión (nunca la cookie), la IP con la que ingresó, la fecha y una etiqueta corta del navegador (por ejemplo «Android · Chrome»). `lan-secret`, de versiones anteriores, ya no se usa. |
 | `spool/` | Eventos pendientes mientras Huddle estaba cerrado (como máximo 50.000). Los que no se pueden cargar tras 3 intentos pasan a `spool/bad/`. |
 | `logs/` | Registro de la app (`huddle.log`, hasta 5 archivos de 1 MB) y del actualizador (`update.log`: búsqueda, descarga, verificación, rechazos con su motivo e instalación; misma rotación). Solo mensajes del sistema: nunca prompts, comandos ni contenido. Es lo primero que conviene mirar si algo falla. |
 | `backups/` | Copias de `huddle.db`: las hechas antes de cada actualización del esquema de la base (`huddle-schema<N>-<fecha>.db`, las 3 últimas) y antes de cada actualización del programa (`huddle-<versión>.db`, las 3 últimas); las de `huddle backup` o del botón (`huddle-backup-*`) y la base reemplazada por `huddle restore` (`huddle-before-restore-*`), que no se borran solas. Si una actualización vuelve atrás, la base que usó la versión fallida queda junto a `huddle.db` como `huddle.failed-<fecha>.db` (no se borra). |
@@ -242,4 +245,4 @@ Arquitectura: [docs/ARQUITECTURA.md](ARQUITECTURA.md) · Decisiones: [docs/ADR.m
 
 ## Ícono
 
-El ícono (agentes de distintos colores reunidos en ronda) está en [`assets/branding/`](../assets/branding/) en SVG, PNG e ICO. En Windows va embebido en `huddle.exe` y `huddlew.exe` junto con los datos de versión; para regenerarlo: `scripts/gen-winres.sh`.
+El ícono (agentes de distintos colores reunidos en ronda) está en [`assets/branding/`](../assets/branding/) en SVG, PNG e ICO. En Windows va embebido en `huddle.exe` y `huddlew.exe` junto con los datos de versión y el manifiesto de la app (`cmd/huddle/winres/huddle.manifest`: escalado DPI `PerMonitorV2` y controles comunes v6); para regenerarlo: `scripts/gen-winres.sh` (necesita `windres` de MinGW, por ejemplo `apt install binutils-mingw-w64-x86-64`). Después de cambiar el `.rc`, el manifiesto o el ícono hay que regenerar y subir `cmd/huddle/rsrc_windows_amd64.syso`; si no, el ejecutable sigue con los recursos anteriores.

@@ -121,16 +121,15 @@ func TestLANLockout(t *testing.T) {
 	}
 }
 
-func TestLANGlobalLockout(t *testing.T) {
+// Lockout is per IP only: a global ceiling would let anyone on the network lock the real phone out.
+func TestLANFailuresAcrossManyIPsDoNotBlockANewIP(t *testing.T) {
 	s, h := lanServer(t, true)
-	// an attacker rotating addresses never trips the per-device limit…
-	for i := 0; i < maxGlobalFailures; i++ {
+	for i := 0; i < 30; i++ {
 		do(h, "POST", "/api/login", "192.168.2."+strconv.Itoa(i+1)+":4000", lanHost, "code=NOPE", nil)
 	}
-	// …but the global ceiling stops further attempts, even with the right code
 	w := do(h, "POST", "/api/login", "192.168.3.3:4000", lanHost, "code="+s.LAN.Code, nil)
-	if w.Header().Get("Location") != "/login?e=2" {
-		t.Errorf("global lockout not applied: %s", w.Header().Get("Location"))
+	if w.Header().Get("Location") != "/" {
+		t.Errorf("a fresh IP was blocked by failures from other IPs: %s", w.Header().Get("Location"))
 	}
 	// loopback access is unaffected by LAN lockouts
 	if w := do(h, "GET", "/api/snapshot", "127.0.0.1:5000", "127.0.0.1:7357", "", nil); w.Code != 200 {

@@ -441,7 +441,7 @@ function attentionCard(i) {
     el('div', { class: 'attn-actions' },
       el('div', { class: 'attn-time', text: time }),
       goButton(s),
-      el('button', { type: 'button', class: 'btn', text: t('common.detail'), onclick: () => openDrawer(i.sid, i.aid) })));
+      el('button', { type: 'button', class: 'btn', 'data-sid': i.sid, text: t('common.detail'), onclick: () => openDrawer(i.sid, i.aid) })));
 }
 function renderAttention() {
   const list = attentionItems();
@@ -489,7 +489,7 @@ function sessionCard(s, st) {
   if (s.branch) chips.push(el('span', { class: 'chip', title: t('chip.branch'), text: '⎇ ' + s.branch }));
   if (s.is_worktree) chips.push(el('span', { class: 'chip', title: t('chip.worktree_hint'), text: t('chip.worktree') }));
   for (const a of agents) if (a.consecutive_failures >= 3 && !CLOSED.has(s.state)) chips.push(el('span', { class: 'chip bad', text: t('chip.failing', { tool: a.last_failed_tool, n: a.consecutive_failures }) }));
-  return el('article', { class: 'card k-' + st.kind, onclick: () => openDrawer(s.session_id, 'main'), 'aria-label': `${st.label}: ${sessionTitle(s)}` },
+  return el('article', { class: 'card k-' + st.kind, 'data-sid': s.session_id, onclick: () => openDrawer(s.session_id, 'main'), 'aria-label': `${st.label}: ${sessionTitle(s)}` },
     el('div', { class: 'card-top' }, pill(st), el('span', { class: 'card-time', title: t('card.last_event'), text: ago(s.last_event_at) })),
     el('div', { class: 'card-title', text: sessionTitle(s), title: s.title || '' }),
     el('div', { class: 'chips' }, chips),
@@ -587,9 +587,36 @@ function setActivity(open) {
 }
 
 // ---------- session detail ----------
+// The drawer is a modal dialog: Tab stays inside it while open, and closing it returns the focus
+// to what opened it (the card or button may have been redrawn meanwhile: then it is found again
+// by session id).
+let drawerOpener = null; // {el, sid}
+function drawerFocusables() {
+  return [...$('drawer').querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+    .filter((n) => n.getClientRects().length > 0);
+}
+function trapFocus(e) {
+  if (e.key !== 'Tab' || !S.drawer) return;
+  const f = drawerFocusables(); // computed now: the drawer re-renders with live data
+  if (!f.length) { e.preventDefault(); return; }
+  const first = f[0], last = f[f.length - 1], cur = document.activeElement;
+  if (!$('drawer').contains(cur)) { e.preventDefault(); first.focus(); }
+  else if (e.shiftKey && cur === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && cur === last) { e.preventDefault(); first.focus(); }
+}
+function restoreDrawerFocus() {
+  const o = drawerOpener;
+  drawerOpener = null;
+  let target = o?.el?.isConnected ? o.el : null;
+  if (!target && o?.sid) target = document.querySelector(`[data-sid="${CSS.escape(o.sid)}"]`);
+  if (!target) { target = $('main'); target.tabIndex = -1; }
+  target.focus();
+}
+
 function openDrawer(sid, aid = 'main') {
   if (!S.sessions.has(sid)) return;
   if (!S.agents.has(`${sid}|${aid}`)) aid = mainAgent(sid) ? 'main' : (sessionAgents(sid)[0]?.agent_id || 'main');
+  if (!S.drawer) drawerOpener = { el: document.activeElement, sid };
   S.drawer = { sid, aid };
   $('drawer').hidden = false;
   $('drawer-backdrop').hidden = false;
@@ -598,9 +625,11 @@ function openDrawer(sid, aid = 'main') {
   $('drawer-close').focus();
 }
 function closeDrawer() {
+  if (!S.drawer) return;
   S.drawer = null;
   $('drawer').hidden = true;
   $('drawer-backdrop').hidden = true;
+  restoreDrawerFocus();
 }
 // Parts of the drawer that change with live data (the rest, like the label form, is not redrawn
 // so typing is not interrupted).
@@ -710,12 +739,117 @@ function renderHelp() {
     ex('idle', 'status.idle'), ex('closed', 'status.ended'));
 }
 
+// UI language: a saved choice (localStorage "huddle.lang"), else the browser language. English
+// for "en*", Spanish for everything else (the original language of the UI).
+const LANGS = ['es', 'en'];
+function pickLang() {
+  try {
+    const saved = localStorage.getItem('huddle.lang');
+    if (LANGS.includes(saved)) return saved;
+  } catch { /* storage unavailable */ }
+  const nav = String((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase();
+  return nav.startsWith('en') ? 'en' : 'es';
+}
+// Visible attributes come from data-i18n-<attr>="key" (for example data-i18n-aria-label).
+const I18N_ATTRS = ['aria-label', 'title', 'alt', 'placeholder', 'content'];
+function applyI18n() {
+  document.querySelectorAll('[data-i18n]').forEach((n) => { n.textContent = t(n.dataset.i18n); });
+  for (const a of I18N_ATTRS) document.querySelectorAll(`[data-i18n-${a}]`).forEach((n) => n.setAttribute(a, t(n.getAttribute(`data-i18n-${a}`))));
+}
+
+// Hooks: warn when Claude Code will not send events (hooks missing, incomplete or disabled).
+async function loadHooks() {
+  try {
+    const r = await fetch('api/hooks', { cache: 'no-store' });
+    if (r.ok) S.hooks = await r.json();
+  } catch { /* offline */ }
+  renderHooks();
+}
+function renderHooks() {
+  const h = S.hooks;
+  let msg = '';
+  if (h?.disabled) msg = t('hooks.disabled');
+  else if (h?.state === 'missing') msg = t('hooks.missing');
+  else if (h?.state === 'partial') msg = t('hooks.partial', { list: (h.missing || []).join(', ') });
+  else if (h?.state === 'unknown') msg = t('hooks.unknown');
+  let b = $('hooks-banner');
+  if (!msg) { if (b) b.hidden = true; return; }
+  if (!b) {
+    b = el('div', { id: 'hooks-banner', class: 'banner warn', role: 'alert' });
+    $('main').prepend(b);
+  }
+  b.textContent = msg;
+  b.hidden = false;
+}
+
+// Phone access (only on this PC, when Huddle runs with --lan): the access code, linked devices
+// and a way to disconnect one or change the code. The server refuses these calls from the LAN.
+async function lanCall(method, path, body) {
+  const r = await fetch(path, method === 'GET' ? { cache: 'no-store' }
+    : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  if (!r.ok) throw new Error(path + ' ' + r.status);
+  return r.json();
+}
+async function loadLAN() {
+  try { S.lan = await lanCall('GET', 'api/lan'); } catch { S.lan = null; }
+  if (!S.lan?.enabled) return;
+  if (!$('lan-btn')) {
+    const b = el('button', { class: 'btn ghost', id: 'lan-btn', type: 'button', text: t('lan.button'), onclick: openLAN });
+    $('help-btn').before(b);
+  }
+}
+function renderLAN() {
+  const d = $('lan-dialog');
+  if (!d || !S.lan) return;
+  const devs = S.lan.devices || [];
+  const rows = devs.length ? devs.map((v) => el('li', { class: 'lan-dev' },
+    el('span', { text: t('lan.device', { agent: v.agent || t('lan.unknown_device'), ip: v.ip, d: ago(v.created * 1e9) }) }),
+    el('button', { type: 'button', class: 'btn ghost small', text: t('lan.revoke'), onclick: () => revokeLAN(v.id) })))
+    : [el('li', { class: 'empty', text: t('lan.none') })];
+  d.querySelector('.lan-body').replaceChildren(
+    el('p', {}, t('lan.code_label'), ' ', el('strong', { class: 'lan-code', text: S.lan.code })),
+    el('p', { class: 'hint', text: t('lan.rotate_hint') }),
+    el('div', {}, el('button', { type: 'button', class: 'btn', text: t('lan.rotate'), onclick: rotateLAN })),
+    el('h3', { text: t('lan.devices', { n: devs.length }) }),
+    el('ul', { class: 'lan-devs' }, rows));
+}
+async function openLAN() {
+  let d = $('lan-dialog');
+  if (!d) {
+    d = el('dialog', { id: 'lan-dialog', class: 'help', 'aria-labelledby': 'lan-title' },
+      el('form', { method: 'dialog' },
+        el('h2', { id: 'lan-title', text: t('lan.title') }),
+        el('div', { class: 'lan-body' }),
+        el('div', { class: 'dialog-actions' }, el('button', { class: 'btn primary', value: 'ok', text: t('common.close') }))));
+    document.body.append(d);
+  }
+  await loadLAN();
+  renderLAN();
+  d.showModal();
+}
+async function rotateLAN() {
+  try {
+    const r = await lanCall('POST', 'api/lan/rotate');
+    S.lan.code = r.code;
+    renderLAN();
+    toast(t('lan.rotated', { code: r.code }));
+  } catch { toast(t('lan.error'), true); }
+}
+async function revokeLAN(id) {
+  try {
+    await lanCall('POST', 'api/lan/revoke', { id });
+    await loadLAN();
+    renderLAN();
+    toast(t('lan.revoked'));
+  } catch { toast(t('lan.error'), true); }
+}
+
 async function init() {
-  let lang = 'es';
-  try { lang = localStorage.getItem('huddle.lang') || 'es'; } catch { /* default */ }
+  const lang = pickLang();
   try { dict = await (await fetch(`i18n/${lang}.json`)).json(); } catch { dict = await (await fetch('i18n/es.json')).json(); }
   document.documentElement.lang = lang;
-  document.querySelectorAll('[data-i18n]').forEach((n) => { n.textContent = t(n.dataset.i18n); });
+  applyI18n();
+  document.addEventListener('keydown', trapFocus);
 
   let th = 'dark';
   try { th = localStorage.getItem('huddle.theme') || 'dark'; } catch { /* default */ }
@@ -742,11 +876,12 @@ async function init() {
   $('update-postpone').addEventListener('click', () => updateAction('postpone'));
   $('update-disable').addEventListener('click', () => updateAction('disable'));
 
-  await Promise.all([loadProviders().catch(console.error), loadHealth(), loadDiagnostics(), loadUpdate()]);
+  await Promise.all([loadProviders().catch(console.error), loadHealth(), loadDiagnostics(), loadHooks(), loadLAN(), loadUpdate()]);
   try { await loadSnapshot(); } catch (e) { console.error(e); }
   connect();
   setInterval(() => { if (!document.hidden) scheduleRender(); }, 1000);
   setInterval(async () => { if (!document.hidden) { await Promise.all([loadDiagnostics(), loadUpdate()]); scheduleRender(); } }, 30000);
+  setInterval(() => { if (!document.hidden) loadHooks(); }, 60000);
 }
 
 init();

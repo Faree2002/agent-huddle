@@ -94,9 +94,22 @@ var secretPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`\bAIza[0-9A-Za-z_\-]{30,}`),
 	regexp.MustCompile(`(?i)\bbearer\s+[A-Za-z0-9._\-~+/]{16,}=*`),
 	regexp.MustCompile(`\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}`), // JWT
+	regexp.MustCompile(`\bsk_live_[A-Za-z0-9]{16,}`),                                         // Stripe
+	regexp.MustCompile(`\bglpat-[A-Za-z0-9_\-]{20,}`),                                        // GitLab
+	regexp.MustCompile(`\bnpm_[A-Za-z0-9]{30,}`),                                             // npm (not $npm_package_*)
+	regexp.MustCompile(`\bhf_[A-Za-z0-9]{30,}`),                                              // Hugging Face
+	regexp.MustCompile(`\bya29\.[A-Za-z0-9_\-]{20,}`),                                        // Google OAuth access token
 }
 
-var kvSecret = regexp.MustCompile(`(?i)\b([A-Za-z0-9_\-]*(password|passwd|pwd|secret|token|api[_\-]?key|apikey|access[_\-]?key)[A-Za-z0-9_\-]*)("?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s"'&;|,]+)`)
+// prefixed secrets: the first group is kept, the second is masked.
+var prefixedSecrets = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)(\bauthorization:\s*basic\s+)([A-Za-z0-9+/]{8,}=*)`),
+	regexp.MustCompile(`(\bcurl\b[^\n|;&]*?\s(?:-u|--user)(?:\s+|=))("[^"]*"|'[^']*'|[^\s"']+)`),
+	// mysql -pSECRET (attached only: "-p dbname" is a database name, "-P" is the port).
+	regexp.MustCompile(`(\bmysql(?:dump|admin|sh)?\b[^\n|;&]*?\s-p)("[^"]*"|'[^']*'|[^\s"']+)`),
+}
+
+var kvSecret = regexp.MustCompile(`(?i)\b([A-Za-z0-9_\-]*(password|passwd|pwd|secret|token|api[_\-]?key|apikey|access[_\-]?key|account[_\-]?key)[A-Za-z0-9_\-]*)("?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s"'&;|,]+)`)
 var flagSecret = regexp.MustCompile(`(?i)(\s--?[a-z\-]*(password|passwd|secret|token|api-?key)[a-z\-]*)(\s+)("[^"]*"|'[^']*'|[^\s"'&;|]+)`)
 var urlCreds = regexp.MustCompile(`(?i)([a-z][a-z0-9+.\-]*://)([^/\s:@]+):([^/\s@]+)@`)
 
@@ -107,6 +120,9 @@ func Redact(s string) string {
 	}
 	for _, re := range secretPatterns {
 		s = re.ReplaceAllString(s, "«redactado»")
+	}
+	for _, re := range prefixedSecrets {
+		s = re.ReplaceAllString(s, "$1«redactado»")
 	}
 	s = urlCreds.ReplaceAllString(s, "$1$2:«redactado»@")
 	s = flagSecret.ReplaceAllString(s, "$1$3«redactado»")

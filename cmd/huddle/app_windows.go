@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -38,6 +37,7 @@ var (
 	procSetForeground   = user32.NewProc("SetForegroundWindow")
 	procIsIconic        = user32.NewProc("IsIconic")
 	procGetSystemMetric = user32.NewProc("GetSystemMetrics")
+	procGetDpiForSystem = user32.NewProc("GetDpiForSystem") // Windows 10 1607+
 )
 
 // runApp is what the "Agent Huddle" shortcut starts (as huddlew.exe, so no console): the server
@@ -169,18 +169,18 @@ func (t *trayUpdates) apply(st update.Status) {
 	}
 	switch st.State {
 	case update.StateAvailable, update.StatePostponed:
-		t.install.SetTitle("Actualizar a " + st.Version)
+		t.install.SetTitle(trayT("tray.update_to", "version", st.Version))
 		t.install.Show()
 		if st.State == update.StateAvailable {
 			t.postpone.Show()
 		} else {
 			t.postpone.Hide()
 		}
-		systray.SetTooltip(appTitle + ": hay una versión nueva (" + st.Version + ")")
+		systray.SetTooltip(appTitle + ": " + trayT("tray.update_available", "version", st.Version))
 	case update.StateInstalling:
 		t.install.Hide()
 		t.postpone.Hide()
-		systray.SetTooltip(appTitle + ": instalando " + st.Version + "…")
+		systray.SetTooltip(appTitle + ": " + trayT("tray.installing", "version", st.Version))
 	default:
 		t.install.Hide()
 		t.postpone.Hide()
@@ -198,15 +198,15 @@ func trayReady(r *running, win *appWindow, tu *trayUpdates) {
 	systray.SetTitle(appTitle)
 	systray.SetTooltip(appTitle + " " + version)
 	systray.SetOnTapped(win.Show)
-	open := systray.AddMenuItem("Abrir Agent Huddle", "Mostrar la ventana")
+	open := systray.AddMenuItem(trayT("tray.open"), trayT("tray.open_tip"))
 	var phone *systray.MenuItem
 	if r.lan != nil {
-		phone = systray.AddMenuItem("Acceso desde el celular…", "Dirección y código de acceso")
+		phone = systray.AddMenuItem(trayT("tray.phone"), trayT("tray.phone_tip"))
 	}
-	upd := systray.AddMenuItem("Buscar actualizaciones", "Versión instalada: "+version)
-	install := systray.AddMenuItem("Actualizar", "Instalar la versión nueva (ya descargada y verificada)")
-	postpone := systray.AddMenuItem("Posponer la actualización", "No avisar ni instalar hasta mañana")
-	noAuto := systray.AddMenuItemCheckbox("No buscar actualizaciones", "No buscar versiones nuevas automáticamente", false)
+	upd := systray.AddMenuItem(trayT("tray.update"), trayT("tray.update_tip", "version", version))
+	install := systray.AddMenuItem(trayT("tray.update_install"), trayT("tray.update_install_tip"))
+	postpone := systray.AddMenuItem(trayT("tray.update_postpone"), trayT("tray.update_postpone_tip"))
+	noAuto := systray.AddMenuItemCheckbox(trayT("tray.update_noauto"), trayT("tray.update_noauto_tip"), false)
 	install.Hide()
 	postpone.Hide()
 	tu.mu.Lock()
@@ -214,7 +214,7 @@ func trayReady(r *running, win *appWindow, tu *trayUpdates) {
 	tu.mu.Unlock()
 	tu.apply(tu.mgr.Status())
 	systray.AddSeparator()
-	quit := systray.AddMenuItem("Salir", "Cerrar Agent Huddle (los eventos se siguen guardando y se cargan al volver a abrirlo)")
+	quit := systray.AddMenuItem(trayT("tray.quit"), trayT("tray.quit_tip"))
 	var phoneCh chan struct{}
 	if phone != nil {
 		phoneCh = phone.ClickedCh
@@ -225,7 +225,7 @@ func trayReady(r *running, win *appWindow, tu *trayUpdates) {
 			case <-open.ClickedCh:
 				win.Show()
 			case <-phoneCh:
-				guiInfo("Acceso desde el celular", phoneText(r))
+				guiInfo(trayT("phone.title"), phoneText(r))
 			case <-upd.ClickedCh:
 				go func() {
 					upd.Disable()
@@ -258,9 +258,9 @@ func checkFromTray(mgr *update.Manager) {
 	st, err := mgr.Check(context.Background())
 	switch {
 	case err != nil:
-		guiInfo(appTitle, "No se pudo buscar actualizaciones:\n\n"+err.Error())
+		guiInfo(appTitle, trayT("tray.update_failed", "error", err.Error()))
 	case st.Version == "":
-		guiInfo(appTitle, "Ya tenés la última versión ("+version+").")
+		guiInfo(appTitle, trayT("tray.up_to_date", "version", version))
 	case st.State == update.StateInstalling:
 	default:
 		msg := fmt.Sprintf("Hay una versión nueva: %s (tenés %s).\n\nYa se descargó y se verificó su firma.\n\n"+
@@ -275,19 +275,7 @@ func checkFromTray(mgr *update.Manager) {
 }
 
 func phoneText(r *running) string {
-	var b strings.Builder
-	b.WriteString("Con el celular en la misma red Wi-Fi, abrí en el navegador:\n\n")
-	urls := r.LANURLs()
-	if len(urls) == 0 {
-		b.WriteString("   (no se encontró una IP de red local: ¿la PC está conectada al Wi-Fi?)\n")
-	}
-	for _, u := range urls {
-		b.WriteString("   " + u + "\n")
-	}
-	fmt.Fprintf(&b, "\nCódigo de acceso: %s\n\n", r.lan.Code)
-	b.WriteString("Si Windows pregunta por el firewall, permití el acceso solo en redes privadas. ")
-	b.WriteString("La conexión no está cifrada: usalo solo en una red Wi-Fi de confianza.")
-	return b.String()
+	return phoneMessage(trayDict(), r.LANURLs(), r.lan.CurrentCode())
 }
 
 // appWindow owns the WebView2 window. Windows are created and run on one locked OS thread; other
@@ -376,8 +364,15 @@ const webview2Missing = "No se pudo abrir la ventana de Agent Huddle porque falt
 	"Instalalo desde Windows Update o desde la página de Microsoft «WebView2 Runtime» y volvé a abrir " +
 	"Agent Huddle. Mientras tanto sigue funcionando en la bandeja y guardando los eventos."
 
-// scaled keeps the window inside small screens: at most 90% of the screen dimension.
+// scaled converts a size in 96-DPI pixels to physical pixels (the manifest makes the process
+// DPI-aware, so a 1280 px window would otherwise shrink at 150 %) and keeps the window inside small
+// screens: at most 90% of the screen dimension.
 func scaled(want uint, metric uintptr) uint {
+	if procGetDpiForSystem.Find() == nil {
+		if dpi, _, _ := procGetDpiForSystem.Call(); dpi > 96 {
+			want = want * uint(dpi) / 96
+		}
+	}
 	if n, _, _ := procGetSystemMetric.Call(metric); n > 0 && uint(n)*9/10 < want {
 		return uint(n) * 9 / 10
 	}
