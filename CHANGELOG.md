@@ -8,13 +8,20 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 - **Registro en archivo**: `logs\huddle.log` en la carpeta de datos, con rotación (5 × 1 MB). La app de Windows no tiene consola y antes no dejaba ningún rastro. Solo mensajes del sistema, nunca prompts ni contenido.
 - **Copia de la base antes de migrar**: antes de actualizar el esquema, `huddle.db` se copia a `backups\` (se guardan las 3 últimas). Si la copia falla, no se migra.
 - **Base dañada**: al abrir se corre `PRAGMA quick_check`. Si SQLite la reporta dañada, se aparta como `huddle.corrupt-<fecha>.db` (no se borra), se crea una nueva y la app avisa.
+- **Actualizaciones firmadas**: el actualizador verifica `SHA256SUMS.txt.minisig` (minisign, Ed25519) con la clave pública embebida en el programa **antes** de leer el hash o descargar el instalador. Sin firma, con firma inválida o firmada con otra clave, no instala. Si la compilación no trae clave pública, no instala ninguna actualización. También rechaza una release cuyo instalador no lleva la versión del tag.
+- **Releases firmadas**: el workflow firma `SHA256SUMS.txt` con el secreto `MINISIGN_SECRET_KEY` (y `MINISIGN_PASSWORD` si hace falta), verifica la firma con la clave pública del repositorio y publica `SHA256SUMS.txt.minisig`. Falla cerrado: sin el secreto o sin clave pública en `internal/update/minisign.pub`, la release no se publica. Cómo generar la clave: `docs/GUIA.md`, «Firma de las releases».
+- **Canal de actualizaciones**: `"update_channel": "stable" | "beta"` en `config.json`. El canal estable también descarta las releases marcadas *prerelease* en GitHub aunque el tag no tenga sufijo. Sin la clave, el canal se deduce como antes.
+- **`logs\update.log`**: búsqueda, descarga, verificación, rechazo (con el motivo) e instalación, con la misma rotación que `huddle.log`.
 
 ### Cambiado
 - `huddle status` abre la base en solo lectura: ya no la migra ni la modifica.
 - El servidor atiende la interfaz y los hooks enseguida; el spool pendiente se carga en segundo plano.
 - Sin argumentos y sin una consola interactiva (por ejemplo, un hook que perdió sus argumentos), `huddle` termina en silencio con código 0 en vez de abrir el instalador o mostrar la ayuda.
+- **Actualizaciones con consentimiento**: la app ya no instala sola. Descarga y verifica la versión nueva en segundo plano, avisa («Hay una versión nueva», en la ventana y en la bandeja) y la instala al confirmar («Actualizar») o al salir. Se agregan «Posponer» (hasta el día siguiente, y no instala al salir) y «No buscar actualizaciones» (guarda `"auto_update": false`; en la bandeja es una casilla que se puede volver a desmarcar). «Buscar actualizaciones» en la bandeja pregunta antes de instalar. API `GET/POST /api/update`, solo desde la propia PC.
+- El actualizador ya no corta todo a los 2 minutos: cada consulta a GitHub tiene 30 s y la descarga del instalador, 15 min.
 
 ### Corregido
+- **Consentimiento de los hooks**: si respondés «No» a los hooks en el instalador, se guarda `HooksDeclined=1` en HKCU y ni las instalaciones silenciosas (`/S`) ni las actualizaciones (`/UPDATE`, `/KEEPHOOKS`) los vuelven a agregar: solo refrescan los que ya estén registrados (`install-hooks --only-existing`). Antes, `/S` los registraba sin preguntar. `install-hooks --gui` termina con código 3 cuando la respuesta es «No». Los cambios en el instalador NSIS no se pudieron compilar ni probar en esta etapa.
 - El tope del spool (50.000 eventos) ahora se respeta siempre; antes se revisaba al azar 1 de cada 50 veces.
 - Un evento del spool que falla siempre ya no frena a los demás: se saltea y, tras 3 intentos, pasa a `spool/bad/`. Una falla del almacenamiento (disco lleno, base bloqueada) no aparta nada: se reintenta después.
 
