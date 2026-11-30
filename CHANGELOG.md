@@ -5,6 +5,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 ## [Sin publicar]
 
 ### Agregado
+- **Filtro de sesiones**: **Sesiones** separa **Trabajando**, **En espera**, **Terminadas** y **Todas**, con la cantidad en cada botón; reemplaza la casilla «Mostrar cerradas» y recuerda la elección. En el detalle de una sesión, **Lo que hicieron los subagentes** muestra a los que ya terminaron (acciones, duración y último mensaje), aparte de los que siguen trabajando. La tarjeta indica cuántos subagentes terminaron.
 - **Conectar el celular con un QR**: en **Ajustes → Celular** (o desde la bandeja), «Conectar un celular» muestra un QR que abre el panel en el celular sin tipear dirección ni código. Sirve una sola vez y vence a los 5 minutos; un QR nuevo, cambiar el código o desconectar un dispositivo invalida el anterior. Solo se guarda su hash, en memoria, y nunca se escribe en los logs. Nuevos `POST /api/lan/pair` (solo desde la PC) y `GET /pair`. Dependencia nueva: `rsc.io/qr` (BSD-3).
 - **Interfaz en pantallas**: Inicio, Sesiones (con el detalle de cada sesión en su propia pantalla), Actividad y Ajustes (Proveedores, Celular, Copias de seguridad, Actualizaciones, Ayuda). Barra de navegación arriba en la PC y abajo en el celular; Atrás y Adelante funcionan.
 - **Registro en archivo**: `logs\huddle.log` en la carpeta de datos, con rotación (5 × 1 MB). La app de Windows no tiene consola y antes no dejaba ningún rastro. Solo mensajes del sistema, nunca prompts ni contenido.
