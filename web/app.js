@@ -1,15 +1,18 @@
 // Agent Huddle UI — vanilla JS, no build step. All text from agents is inserted with textContent.
 //
-// Layout: a status line that says in one sentence whether something needs you, the "Te necesitan"
-// list, one card per session (grouped by project) that explains in plain words what it is doing,
-// and an optional "Qué pasó recién" activity panel. Clicking a card opens the session detail.
+// Layout: a status line that says in one sentence whether something needs you, and screens chosen
+// with hash routes (see "router"): Inicio (summary and "Te necesitan"), Sesiones (one card per
+// session, grouped by project), the detail of one session, Actividad ("Qué pasó recién") and
+// Ajustes (providers, phone, backups, updates, help).
 
 const S = {
   projects: new Map(), sessions: new Map(), agents: new Map(), requests: new Map(),
-  recent: [], errors: [], skewMs: 0,
+  recent: [], errors: [], skewMs: 0, loaded: false,
   providers: new Map(), capKeys: null, rejects: [],
   showEnded: false, feed: 'all', conn: 'connecting',
-  drawer: null,      // {sid, aid}
+  route: null,       // {name, sid, aid, section} (see parseRoute)
+  detail: null,      // {sid, aid, built}: the session shown on the detail screen
+  pair: null,        // phone pairing QR on Ajustes → Celular (see requestPair)
   canFocus: false,   // "Ir a la sesión" works here (Windows, on this PC)
   controlEnabled: false,
   ui: null, hiddenProv: new Set(), // providers hidden from the panel (display only: still stored)
@@ -224,12 +227,35 @@ async function loadUpdate() {
   } catch { /* offline */ }
 }
 function renderUpdate(st) {
+  S.update = st;
   const show = st && st.state === 'available';
   $('update-banner').hidden = !show;
   if (show) $('update-title').textContent = t('update.title').replace('{version}', st.version);
+  renderUpdatesSection();
+}
+// Ajustes → Actualizaciones: installed version, state and the same actions as the banner.
+function renderUpdatesSection() {
+  const box = $('updates-body');
+  if (!box || settingsKind() !== 'updates') return;
+  const st = S.update;
+  // Polled every 30 s: redraw only on a change, so a focused button is not replaced.
+  const sig = JSON.stringify(st || null);
+  if (box.dataset.sig === sig && box.childElementCount) return;
+  box.dataset.sig = sig;
+  if (!st || st.state === 'unsupported') { box.replaceChildren(el('p', { class: 'hint', text: t('updates.unsupported') })); return; }
+  const btn = (action, key, cls = 'btn') => el('button', { type: 'button', class: cls, 'data-update-action': action, text: t(key), onclick: () => updateAction(action) });
+  const actions = [];
+  if (st.state === 'available') actions.push(btn('install', 'update.install', 'btn primary'), btn('postpone', 'update.postpone'));
+  if (st.state === 'disabled') actions.push(btn('enable', 'updates.enable'));
+  else if (st.state !== 'installing') actions.push(btn('disable', 'update.disable', 'btn ghost'));
+  box.replaceChildren(
+    st.current ? el('p', { text: t('updates.current', { version: st.current }) }) : null,
+    el('p', { class: 'hint', text: t('updates.state.' + st.state, { version: st.version || '' }) }),
+    actions.length ? el('div', { class: 'row-actions' }, actions) : null);
 }
 async function updateAction(action) {
-  ['update-install', 'update-postpone', 'update-disable'].forEach((id) => { $(id).disabled = true; });
+  const buttons = () => document.querySelectorAll('[data-update-action]');
+  buttons().forEach((b) => { b.disabled = true; });
   try {
     if (action === 'install') toast(t('update.installing'));
     const r = await fetch('api/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }) });
@@ -237,8 +263,9 @@ async function updateAction(action) {
     renderUpdate(await r.json());
     if (action === 'postpone') toast(t('update.postponed'));
     if (action === 'disable') toast(t('update.disabled'));
+    if (action === 'enable') toast(t('update.enabled'));
   } catch { toast(t('update.error'), true); } finally {
-    ['update-install', 'update-postpone', 'update-disable'].forEach((id) => { $(id).disabled = false; });
+    buttons().forEach((b) => { b.disabled = false; });
   }
 }
 async function loadSnapshot() {
@@ -253,6 +280,7 @@ async function loadSnapshot() {
   S.requests = new Map(snap.requests.map((q) => [q.id, q]));
   S.recent = snap.recent;
   S.errors = snap.errors;
+  S.loaded = true;
   render();
 }
 function applyUpdate(m) {
@@ -273,7 +301,7 @@ function applyUpdate(m) {
       S.errors.unshift(m.event);
       if (S.errors.length > 100) S.errors.length = 100;
     }
-    if (S.drawer && m.event.session_id === S.drawer.sid) refreshDrawerEvents();
+    if (S.detail && m.event.session_id === S.detail.sid) refreshDetailEvents();
   }
   scheduleRender();
 }
@@ -310,7 +338,7 @@ async function goToSession(sid) {
 }
 function goButton(s, primary = true) {
   if (!canGo(s)) return null;
-  return el('button', { type: 'button', class: 'btn' + (primary ? ' primary' : ''), text: t('focus.button'), title: t('focus.title'), onclick: stop(() => goToSession(s.session_id)) });
+  return el('button', { type: 'button', class: 'btn' + (primary ? ' primary' : ''), text: t('focus.button'), title: t('focus.title'), 'data-key': 'go:' + s.session_id, onclick: stop(() => goToSession(s.session_id)) });
 }
 let toastTimer = 0;
 function toast(msg, bad = false) {
@@ -345,12 +373,28 @@ function scheduleRender() {
   pending = true;
   requestAnimationFrame(() => { pending = false; render(); });
 }
+// Only the visible screen is redrawn; the status line and the nav badge are always current.
 function render() {
-  renderStatus();
-  renderAttention();
-  renderSessions();
-  renderTimeline();
-  if (S.drawer) renderDrawerLive();
+  keepFocus(() => {
+    renderStatus();
+    renderNav();
+    switch (S.route?.name) {
+      case 'home': renderAttention(); renderHome(); break;
+      case 'sessions': renderSessions(); break;
+      case 'session': renderDetailScreen(); break;
+      case 'activity': renderTimeline(); break;
+    }
+  });
+}
+// Live redraws (every second and on every event) replace cards, rows and buttons. Elements that
+// can take the focus carry a stable data-key, so the keyboard focus survives the redraw.
+function keepFocus(redraw) {
+  const key = document.activeElement?.dataset?.key;
+  redraw();
+  const cur = document.activeElement;
+  if (key && (!cur || cur === document.body || !cur.isConnected)) {
+    document.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+  }
 }
 
 // Sessions and events of a provider hidden in the providers panel are left out of every view;
@@ -460,13 +504,41 @@ function attentionCard(i) {
     el('div', { class: 'attn-actions' },
       el('div', { class: 'attn-time', text: time }),
       goButton(s),
-      el('button', { type: 'button', class: 'btn', 'data-sid': i.sid, text: t('common.detail'), onclick: () => openDrawer(i.sid, i.aid) })));
+      el('button', { type: 'button', class: 'btn', 'data-sid': i.sid, 'data-key': `attn:${i.kind}:${i.sid}:${i.aid}`, text: t('common.detail'), onclick: () => openSession(i.sid, i.aid) })));
 }
 function renderAttention() {
   const list = attentionItems();
-  $('attention-block').hidden = list.length === 0;
+  $('attention-title').classList.toggle('warn', list.length > 0);
+  $('attention-hint').hidden = list.length === 0;
   $('attn-count').textContent = list.length || '';
-  $('attention').replaceChildren(...list.map(attentionCard));
+  $('attention').replaceChildren(...(list.length ? list.map(attentionCard) : [el('p', { class: 'calm', text: t('attention.empty') })]));
+}
+// Nav badge on Inicio: how many sessions need you (S2), not how many items.
+function renderNav() {
+  const n = new Set(attentionItems().map((i) => i.sid)).size;
+  const badge = $('nav-attn');
+  badge.hidden = n === 0;
+  badge.textContent = n ? String(n) : '';
+  $('nav-attn-sr').textContent = n ? ' · ' + (n === 1 ? t('summary.attention_one') : t('summary.attention_n', { n })) : '';
+}
+// Inicio: counters that link to Sesiones, and the latest events that link to Actividad.
+function renderHome() {
+  const box = $('home-overview');
+  if (!S.sessions.size) box.replaceChildren(welcome());
+  else {
+    const live = liveSessions();
+    const sts = live.map(sessionStatus);
+    const count = (k) => sts.filter((x) => x.kind === k).length;
+    const tile = (n, key, kind) => el('a', { class: 'tile' + (kind && n ? ' k-' + kind : ''), href: ROUTE.sessions, 'data-key': 'tile:' + key },
+      el('span', { class: 'tile-n', text: String(n) }), el('span', { class: 'tile-label', text: t(key) }));
+    box.replaceChildren(el('div', { class: 'tiles' },
+      tile(live.length, 'home.open'),
+      tile(new Set(attentionItems().map((i) => i.sid)).size, 'attention.title', 'attention'),
+      tile(count('busy'), 'status.working', 'busy'),
+      tile(count('idle'), 'status.idle', 'idle')));
+  }
+  const list = S.recent.filter(shownEvent).slice(0, 6);
+  $('home-recent').replaceChildren(...(list.length ? list.map((e) => timelineItem(e)) : [el('li', { class: 'empty', text: t('activity.empty') })]));
 }
 
 const KIND_ORDER = { attention: 0, bad: 1, busy: 2, idle: 3, closed: 4 };
@@ -510,7 +582,7 @@ function sessionCard(s, st) {
   if (s.branch) chips.push(el('span', { class: 'chip', title: t('chip.branch'), text: '⎇ ' + s.branch }));
   if (s.is_worktree) chips.push(el('span', { class: 'chip', title: t('chip.worktree_hint'), text: t('chip.worktree') }));
   for (const a of agents) if (a.consecutive_failures >= 3 && !CLOSED.has(s.state)) chips.push(el('span', { class: 'chip bad', text: t('chip.failing', { tool: a.last_failed_tool, n: a.consecutive_failures }) }));
-  return el('article', { class: 'card k-' + st.kind, 'data-sid': s.session_id, onclick: () => openDrawer(s.session_id, 'main'), 'aria-label': `${st.label}: ${sessionTitle(s)}` },
+  return el('article', { class: 'card k-' + st.kind, 'data-sid': s.session_id, 'data-key': 'card:' + s.session_id, onclick: () => openSession(s.session_id, 'main'), 'aria-label': `${st.label}: ${sessionTitle(s)}` },
     el('div', { class: 'card-top' }, pill(st), el('span', { class: 'card-time', title: t('card.last_event'), text: ago(s.last_event_at) })),
     el('div', { class: 'card-title', text: sessionTitle(s), title: s.title || '' }),
     el('div', { class: 'chips' }, chips),
@@ -525,7 +597,7 @@ function sessionCard(s, st) {
       el('span', { class: 'stats' }, t(tools === 1 ? 'card.actions_one' : 'card.actions', { n: tools }), errors ? el('span', { class: 'bad', text: ' · ' + t(errors === 1 ? 'card.errors_one' : 'card.errors', { n: errors }) }) : null,
         main && s.started_at ? ' · ' + t('card.open_for', { d: dur(nowNs() - s.started_at) }) : null),
       goButton(s, st.kind === 'attention' || st.kind === 'bad'),
-      el('button', { type: 'button', class: 'btn ghost small', text: t('common.detail'), onclick: stop(() => openDrawer(s.session_id, 'main')) })));
+      el('button', { type: 'button', class: 'btn ghost small', 'data-key': 'detail:' + s.session_id, text: t('common.detail'), onclick: stop(() => openSession(s.session_id, 'main')) })));
 }
 function welcome() {
   return el('div', { class: 'welcome' },
@@ -577,7 +649,7 @@ function timelineItem(e, showWho = true) {
   const type = e.event_type || legacyType(e);
   const cls = 'tl' + (ERROR_TYPES.has(type) ? ' fail' : type === 'permission.requested' ? ' perm' : type === 'tool.completed' ? ' ok' : '');
   const txt = summary(e);
-  return el('li', { class: cls, onclick: () => openDrawer(e.session_id, e.agent_id) },
+  return el('li', { class: cls, 'data-key': 'ev:' + e.id, onclick: () => openSession(e.session_id, e.agent_id) },
     el('span', { class: 'tl-icon', 'aria-hidden': 'true', text: EV_ICON[type] || '·' }),
     el('span', { class: 'tl-txt', text: txt, title: txt }),
     el('span', { class: 'tl-t', text: clock(e.hook_ts), title: new Date(e.hook_ts / 1e6).toLocaleString('es') }),
@@ -585,7 +657,7 @@ function timelineItem(e, showWho = true) {
       e.origin !== 'live' ? el('span', { class: 'origin', title: t('origin.' + e.origin + '.hint'), text: t('origin.' + e.origin) }) : null) : null);
 }
 function renderTimeline() {
-  if ($('activity').hidden) return;
+  if (S.route?.name !== 'activity') return;
   const box = $('timeline');
   if (S.feed === 'errors') {
     const items = S.errors.filter((e) => shownEvent(e) && ERROR_TYPES.has(e.event_type || legacyType(e))).map((e) => timelineItem(e));
@@ -599,83 +671,58 @@ function renderTimeline() {
   const list = S.recent.filter(shownEvent).slice(0, 200);
   box.replaceChildren(...(list.length ? list.map((e) => timelineItem(e)) : [el('li', { class: 'empty', text: t('activity.empty') })]));
 }
-function setActivity(open) {
-  $('activity').hidden = !open;
-  $('layout').classList.toggle('with-activity', open);
-  $('activity-btn').setAttribute('aria-expanded', String(open));
-  try { localStorage.setItem('huddle.activity', open ? '1' : '0'); } catch { /* storage unavailable */ }
-  if (open) renderTimeline();
-}
 
-// ---------- modal panels ----------
-// The session drawer and the providers panel are modal dialogs, one at a time: Tab stays inside
-// the open one, and closing it returns the focus to what opened it (the card or button may have
-// been redrawn meanwhile: then it is found again by session id).
-let modal = null; // {id, backdrop, opener: {el, sid}}
-function modalFocusables(box) {
-  return [...box.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
-    .filter((n) => n.getClientRects().length > 0);
+// ---------- session detail (#/sesiones/<session_id>[/<agent_id>]) ----------
+function sessionRoute(sid, aid) {
+  return ROUTE.sessions + '/' + encodeURIComponent(sid) + (aid && aid !== 'main' ? '/' + encodeURIComponent(aid) : '');
 }
-function trapFocus(e) {
-  if (e.key !== 'Tab' || !modal) return;
-  const box = $(modal.id);
-  const f = modalFocusables(box); // computed now: the panels re-render with live data
-  if (!f.length) { e.preventDefault(); return; }
-  const first = f[0], last = f[f.length - 1], cur = document.activeElement;
-  if (!box.contains(cur)) { e.preventDefault(); first.focus(); }
-  else if (e.shiftKey && cur === first) { e.preventDefault(); last.focus(); }
-  else if (!e.shiftKey && cur === last) { e.preventDefault(); first.focus(); }
-}
-function restoreFocus(o) {
-  let target = o?.el?.isConnected ? o.el : null;
-  if (!target && o?.sid) target = document.querySelector(`[data-sid="${CSS.escape(o.sid)}"]`);
-  if (!target) { target = $('main'); target.tabIndex = -1; }
-  target.focus();
-}
-function openModal(id, backdrop, sid) {
-  if (!modal) modal = { id, backdrop, opener: { el: document.activeElement, sid } };
-  $(id).hidden = false;
-  $(backdrop).hidden = false;
-}
-function closeModal() {
-  const m = modal;
-  modal = null;
-  $(m.id).hidden = true;
-  $(m.backdrop).hidden = true;
-  restoreFocus(m.opener);
-}
-
-// ---------- session detail ----------
-function openDrawer(sid, aid = 'main') {
-  if (!S.sessions.has(sid)) return;
+function openSession(sid, aid = 'main') { location.hash = sessionRoute(sid, aid); }
+// The detail is built once per session and agent (so the label form is not redrawn while typing);
+// its live parts follow every render. A deep link can arrive before the snapshot: it says
+// "loading" until the data is there. A session of a hidden provider counts as not found.
+function renderDetailScreen() {
+  const { sid } = S.route;
+  const s = S.sessions.get(sid);
+  if (!shownSession(s)) {
+    S.detail = null;
+    $('detail-title').textContent = t(S.loaded ? 'detail.not_found_title' : 'detail.loading');
+    $('detail-body').replaceChildren(...(S.loaded ? [el('p', { class: 'empty', text: t('detail.not_found') })] : []));
+    return;
+  }
+  let aid = S.route.aid || 'main';
   if (!S.agents.has(`${sid}|${aid}`)) aid = mainAgent(sid) ? 'main' : (sessionAgents(sid)[0]?.agent_id || 'main');
-  closeProviders();
-  S.drawer = { sid, aid };
-  openModal('drawer', 'drawer-backdrop', sid);
-  renderDrawer();
-  refreshDrawerEvents();
-  $('drawer-close').focus();
+  const hasAgent = S.agents.has(`${sid}|${aid}`);
+  const d = S.detail;
+  if (!d || d.sid !== sid || d.aid !== aid || (!d.hasAgent && hasAgent)) {
+    S.detail = { sid, aid, hasAgent };
+    renderDetail();
+    refreshDetailEvents();
+  } else {
+    renderDetailLive();
+  }
 }
-function closeDrawer() {
-  if (!S.drawer) return;
-  S.drawer = null;
-  closeModal();
+// Choosing another agent of the same session replaces the history entry (Back returns to the
+// list, not to every agent visited) and keeps the focus on the chosen row.
+function selectAgent(aid) {
+  history.replaceState(null, '', sessionRoute(S.route.sid, aid));
+  S.route.aid = aid;
+  renderDetailScreen();
+  document.querySelector('.agent-row.sel')?.focus();
 }
-// Parts of the drawer that change with live data (the rest, like the label form, is not redrawn
-// so typing is not interrupted).
-function renderDrawerLive() {
-  const s = S.sessions.get(S.drawer.sid);
+// Parts of the detail that change with live data.
+function renderDetailLive() {
+  const s = S.sessions.get(S.detail.sid);
   if (!s) return;
   const st = sessionStatus(s);
-  $('drawer-title').replaceChildren(providerBadge(s.provider), el('span', { text: sessionTitle(s, 70) }));
-  const live = $('drawer-live');
+  $('detail-title').replaceChildren(providerBadge(s.provider), el('span', { text: sessionTitle(s, 120) }));
+  const live = $('detail-live');
   if (!live) return;
   const agents = sessionAgents(s.session_id).sort((a, b) => (a.agent_id === 'main' ? -1 : b.agent_id === 'main' ? 1 : a.started_at - b.started_at));
   live.replaceChildren(
-    el('div', { class: 'drawer-actions' }, pill(st), el('span', { class: 'meta', text: t('detail.since_last', { d: ago(s.last_event_at) }) }), el('span', { class: 'spacer' }), goButton(s)),
+    el('div', { class: 'detail-actions' }, pill(st), el('span', { class: 'meta', text: t('detail.since_last', { d: ago(s.last_event_at) }) }), el('span', { class: 'spacer' }), goButton(s)),
     nowBox(s),
-    el('section', {}, el('h3', { text: t('detail.agents', { n: agents.length }) }),
-      el('div', { class: 'agent-list' }, agents.map((a) => el('div', { class: 'agent-row' + (a.agent_id === S.drawer.aid ? ' sel' : ''), onclick: () => { S.drawer.aid = a.agent_id; renderDrawer(); refreshDrawerEvents(); } },
+    el('section', {}, el('h2', { text: t('detail.agents', { n: agents.length }) }),
+      el('div', { class: 'agent-list' }, agents.map((a) => el('div', { class: 'agent-row' + (a.agent_id === S.detail.aid ? ' sel' : ''), 'data-key': 'agent:' + a.agent_id, 'aria-current': a.agent_id === S.detail.aid ? 'true' : null, onclick: () => selectAgent(a.agent_id) },
         el('span', { class: 'pill k-' + agentKind(a), text: t('state.' + a.state) }),
         el('span', {}, el('b', { text: agentName(a) }), a.role ? el('span', { class: 'tag', text: ' ' + a.role }) : null),
         el('span', { class: 'sub', text: a.description || (a.agent_id === 'main' ? t('detail.main_hint') : '') }))))));
@@ -687,13 +734,13 @@ function agentKind(a) {
   if (a.state === 'idle') return 'idle';
   return 'closed';
 }
-function renderDrawer() {
-  const { sid, aid } = S.drawer;
+function renderDetail() {
+  const { sid, aid } = S.detail;
   const s = S.sessions.get(sid);
   const a = S.agents.get(`${sid}|${aid}`);
   const p = S.projects.get(s?.project_id);
   const kv = (k, v, mono) => [el('dt', { text: t(k) }), el('dd', { class: mono ? 'mono' : '', text: v || t('common.none') })];
-  const sections = [el('div', { id: 'drawer-live', class: 'drawer-body-live' })];
+  const sections = [el('div', { id: 'detail-live', class: 'detail-live' })];
   if (a) {
     const alias = el('input', { type: 'text', value: a.alias || '', maxlength: 60, placeholder: agentName({ ...a, alias: '' }) });
     const role = el('input', { type: 'text', value: a.role || '', maxlength: 60 });
@@ -704,9 +751,9 @@ function renderDrawer() {
       saved.textContent = r.ok ? t('common.saved') : 'error ' + r.status;
     } });
     sections.push(
-      a.last_message ? el('section', {}, el('h3', { text: t('detail.last_message', { name: agentName(a) }) }), el('div', { class: 'msg', text: a.last_message })) : null,
-      el('section', {}, el('h3', { text: t('detail.events', { name: agentName(a) }) }), el('ol', { class: 'timeline', id: 'drawer-events' })),
-      el('section', {}, el('h3', { text: t('detail.labels') }), el('p', { class: 'hint', text: t('detail.labels_hint') }),
+      a.last_message ? el('section', {}, el('h2', { text: t('detail.last_message', { name: agentName(a) }) }), el('div', { class: 'msg', text: a.last_message })) : null,
+      el('section', {}, el('h2', { text: t('detail.events', { name: agentName(a) }) }), el('ol', { class: 'timeline flat', id: 'detail-events' })),
+      el('section', {}, el('h2', { text: t('detail.labels') }), el('p', { class: 'hint', text: t('detail.labels_hint') }),
         el('div', { class: 'form-row' }, el('label', {}, t('detail.alias'), alias), el('label', {}, t('detail.role'), role), save, saved)));
   }
   const parent = a?.parent_agent_id ? S.agents.get(`${sid}|${a.parent_agent_id}`) : null;
@@ -723,8 +770,8 @@ function renderDrawer() {
       kv('detail.pid', s?.claude_pid ? String(s.claude_pid) : '', true),
       kv('detail.transcript', a?.transcript_path || s?.transcript_path, true)),
     providerSection(s)));
-  $('drawer-body').replaceChildren(...sections.filter(Boolean));
-  renderDrawerLive();
+  $('detail-body').replaceChildren(...sections.filter(Boolean));
+  renderDetailLive();
 }
 // Capabilities a provider declares, as the adapter states them: state, note and where it was
 // verified. Control functions are shown as disabled while this build keeps them off.
@@ -744,18 +791,19 @@ function capabilityList(p) {
 function providerSection(s) {
   if (!s) return null;
   const p = providerInfo(s.provider);
-  return el('section', {}, el('h3', {}, providerBadge(s.provider), t('detail.provider', { name: p.name })),
+  return el('section', {}, el('h2', {}, providerBadge(s.provider), t('detail.provider', { name: p.name })),
     s.identity === 'legacy' ? el('div', { class: 'note', text: t('identity.legacy.hint') }) : null,
     capabilityList(p));
 }
-async function refreshDrawerEvents() {
-  if (!S.drawer) return;
-  const { sid, aid } = S.drawer;
+async function refreshDetailEvents() {
+  if (!S.detail) return;
+  const { sid, aid } = S.detail;
   const r = await fetch(`api/events?session=${encodeURIComponent(sid)}&agent=${encodeURIComponent(aid)}&limit=300`, { cache: 'no-store' });
   if (!r.ok) return;
   const rows = await r.json();
-  const box = document.getElementById('drawer-events');
-  if (box) box.replaceChildren(...(rows.length ? rows.map((e) => timelineItem(e, false)) : [el('li', { class: 'empty', text: t('activity.empty') })]));
+  if (S.detail?.sid !== sid || S.detail?.aid !== aid) return; // another session or agent was opened meanwhile
+  const box = document.getElementById('detail-events');
+  if (box) keepFocus(() => box.replaceChildren(...(rows.length ? rows.map((e) => timelineItem(e, false)) : [el('li', { class: 'empty', text: t('activity.empty') })])));
 }
 
 // ---------- chrome ----------
@@ -885,71 +933,62 @@ function renderProviders() {
   const list = [...S.providers.values()];
   $('providers-list').replaceChildren(...(list.length ? list.map(providerCard) : [el('p', { class: 'empty', text: t('providers.none') })]));
 }
-async function openProviders() {
-  if (modal?.id === 'providers') return;
-  closeDrawer();
-  await Promise.all([loadHooks(), loadUI()]);
-  if (modal) return; // something else opened meanwhile
-  renderProviders();
-  openModal('providers', 'providers-backdrop');
-  $('providers-close').focus();
-}
-function closeProviders() {
-  if (modal?.id !== 'providers') return;
-  closeModal();
-  // The tray opens this panel with #providers: clear it so the next click works again.
-  if (location.hash === '#providers') history.replaceState(null, '', location.pathname + location.search);
-}
 
-// Phone access (only on this PC, when Huddle runs with --lan): the access code, linked devices
-// and a way to disconnect one or change the code. The server refuses these calls from the LAN.
+// Phone access (Ajustes → Celular; only on this PC, when Huddle runs with --lan): pairing with a
+// QR, the access code, linked devices and a way to disconnect one or change the code. The server
+// refuses these calls from the LAN.
 async function lanCall(method, path, body) {
   const r = await fetch(path, method === 'GET' ? { cache: 'no-store' }
     : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
-  if (!r.ok) throw new Error(path + ' ' + r.status);
+  if (!r.ok) {
+    const err = new Error(path + ' ' + r.status);
+    err.status = r.status;
+    throw err;
+  }
   return r.json();
 }
 async function loadLAN() {
   try { S.lan = await lanCall('GET', 'api/lan'); } catch { S.lan = null; }
-  if (!S.lan?.enabled) return;
-  if (!$('lan-btn')) {
-    const b = el('button', { class: 'btn ghost', id: 'lan-btn', type: 'button', text: t('lan.button'), onclick: openLAN });
-    $('help-btn').before(b);
-  }
+}
+function lanOff() {
+  return el('div', { class: 'note' },
+    el('p', { text: t('lan.off') }),
+    el('p', { text: t('lan.off_how') }),
+    el('pre', { text: 'huddlew.exe app --lan' }));
 }
 function renderLAN() {
-  const d = $('lan-dialog');
-  if (!d || !S.lan) return;
+  const box = $('lan-body');
+  if (!box || settingsKind() !== 'phone') return;
+  // On a phone the section only explains: pairing another phone is done from the PC.
+  if (!S.local) { box.replaceChildren(el('p', { class: 'note', text: t('lan.phone_view') })); return; }
+  if (!S.lan) { box.replaceChildren(el('p', { class: 'hint', text: t('lan.load_error') })); return; }
+  if (!S.lan.enabled) { box.replaceChildren(lanOff()); return; }
   const devs = S.lan.devices || [];
   const rows = devs.length ? devs.map((v) => el('li', { class: 'lan-dev' },
     el('span', { text: t('lan.device', { agent: v.agent || t('lan.unknown_device'), ip: v.ip, d: ago(v.created * 1e9) }) }),
     el('button', { type: 'button', class: 'btn ghost small', text: t('lan.revoke'), onclick: () => revokeLAN(v.id) })))
     : [el('li', { class: 'empty', text: t('lan.none') })];
-  d.querySelector('.lan-body').replaceChildren(
-    el('p', {}, t('lan.code_label'), ' ', el('strong', { class: 'lan-code', text: S.lan.code })),
-    el('p', { class: 'hint', text: t('lan.rotate_hint') }),
-    el('div', {}, el('button', { type: 'button', class: 'btn', text: t('lan.rotate'), onclick: rotateLAN })),
-    el('h3', { text: t('lan.devices', { n: devs.length }) }),
-    el('ul', { class: 'lan-devs' }, rows));
+  box.replaceChildren(
+    el('section', { class: 'lan-part' },
+      el('h3', { text: t('pair.title') }),
+      el('p', { class: 'hint', text: t('pair.intro') }),
+      el('div', { id: 'pair-box', class: 'pair-box' })),
+    el('section', { class: 'lan-part' },
+      el('h3', { text: t('lan.code_title') }),
+      el('p', {}, el('strong', { class: 'lan-code', text: S.lan.code })),
+      el('p', { class: 'hint', text: t('lan.rotate_hint') }),
+      el('div', {}, el('button', { type: 'button', class: 'btn', text: t('lan.rotate'), onclick: rotateLAN }))),
+    el('section', { class: 'lan-part' },
+      el('h3', { text: t('lan.devices', { n: devs.length }) }),
+      el('ul', { class: 'lan-devs' }, rows)));
+  renderPair();
 }
-async function openLAN() {
-  let d = $('lan-dialog');
-  if (!d) {
-    d = el('dialog', { id: 'lan-dialog', class: 'help', 'aria-labelledby': 'lan-title' },
-      el('form', { method: 'dialog' },
-        el('h2', { id: 'lan-title', text: t('lan.title') }),
-        el('div', { class: 'lan-body' }),
-        el('div', { class: 'dialog-actions' }, el('button', { class: 'btn primary', value: 'ok', text: t('common.close') }))));
-    document.body.append(d);
-  }
-  await loadLAN();
-  renderLAN();
-  d.showModal();
-}
+// Changing the code or disconnecting a device also invalidates the QR on screen (S4).
 async function rotateLAN() {
   try {
     const r = await lanCall('POST', 'api/lan/rotate');
     S.lan.code = r.code;
+    stopPair();
     renderLAN();
     toast(t('lan.rotated', { code: r.code }));
   } catch { toast(t('lan.error'), true); }
@@ -957,10 +996,209 @@ async function rotateLAN() {
 async function revokeLAN(id) {
   try {
     await lanCall('POST', 'api/lan/revoke', { id });
+    stopPair();
     await loadLAN();
     renderLAN();
     toast(t('lan.revoked'));
   } catch { toast(t('lan.error'), true); }
+}
+
+// ---------- "Conectar un celular": one-time QR ----------
+// POST api/lan/pair returns {expires_at, options: [{addr, url, modules}]}: one option per private
+// address of this PC, all with the same one-time token. modules are the rows of the QR matrix
+// ('1' = dark module, no quiet zone); the QR is drawn here with DOM APIs, never from server HTML.
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const QR_QUIET = 4; // modules of white border required around a QR code
+function validQR(o) {
+  const m = o?.modules;
+  return typeof o?.url === 'string' && Array.isArray(m) && m.length >= 21 && m.length <= 177 &&
+    m.every((row) => typeof row === 'string' && row.length === m.length && /^[01]+$/.test(row));
+}
+function svgEl(tag, attrs) {
+  const e = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+  return e;
+}
+function qrSVG(modules, label) {
+  const n = modules.length, size = n + 2 * QR_QUIET;
+  let d = '';
+  modules.forEach((row, y) => {
+    for (let x = 0; x < n;) {
+      if (row[x] !== '1') { x++; continue; }
+      let w = 1;
+      while (x + w < n && row[x + w] === '1') w++;
+      d += `M${x + QR_QUIET} ${y + QR_QUIET}h${w}v1h-${w}z`;
+      x += w;
+    }
+  });
+  const svg = svgEl('svg', { viewBox: `0 0 ${size} ${size}`, width: 240, height: 240, 'shape-rendering': 'crispEdges', role: 'img', 'aria-label': label, class: 'qr' });
+  // Black on white in every theme: scanners need the contrast, and the white border is the quiet zone.
+  svg.append(svgEl('rect', { x: 0, y: 0, width: size, height: size, fill: '#ffffff' }), svgEl('path', { d, fill: '#000000' }));
+  return svg;
+}
+const pairLeftMs = (p) => p.expires * 1000 - (Date.now() + S.skewMs);
+function countdownText(p) {
+  const s = Math.max(0, Math.ceil(pairLeftMs(p) / 1000));
+  return t('pair.expires_in', { time: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` });
+}
+function renderPair() {
+  const box = $('pair-box');
+  if (!box) return;
+  const p = S.pair;
+  const ready = !!p?.options;
+  const button = (primary) => el('button', { type: 'button', class: 'btn' + (primary ? ' primary' : ''), disabled: !!p?.loading, text: t(ready ? 'pair.again' : 'pair.button'), onclick: requestPair });
+  if (!p) { box.replaceChildren(button(true)); return; }
+  if (p.loading) { box.replaceChildren(el('p', { class: 'hint', role: 'status', text: t('pair.loading') }), button(true)); return; }
+  if (p.error) {
+    box.replaceChildren(p.error === 'off' ? lanOff() : el('p', { class: 'note', role: 'status', text: t(p.error === 'empty' ? 'pair.empty' : 'pair.error') }), button(true));
+    return;
+  }
+  const opt = p.options[p.sel] || p.options[0];
+  const parts = [];
+  if (p.options.length > 1) {
+    const select = el('select', { id: 'pair-addr', onchange: (e) => { p.sel = Number(e.target.value) || 0; renderPair(); $('pair-addr')?.focus(); } },
+      p.options.map((o, i) => el('option', { value: String(i), selected: i === p.sel, text: o.addr || o.url })));
+    parts.push(el('label', { class: 'field' }, el('span', { text: t('pair.address') }), select));
+  }
+  if (p.expired) {
+    parts.push(el('p', { class: 'note', role: 'status', text: t('pair.expired') }));
+  } else {
+    parts.push(
+      el('figure', { class: 'qr-wrap' }, qrSVG(opt.modules, t('pair.qr_label')),
+        el('figcaption', {}, el('span', { class: 'hint', text: t('pair.url_hint') }), el('code', { class: 'qr-url', text: opt.url }))),
+      el('p', { class: 'meta', id: 'pair-countdown', text: countdownText(p) }));
+  }
+  parts.push(el('div', { class: 'row-actions' }, button(p.expired)));
+  box.replaceChildren(...parts);
+}
+async function requestPair() {
+  stopPairTimer();
+  S.pair = { loading: true };
+  renderPair();
+  let next;
+  try {
+    const d = await lanCall('POST', 'api/lan/pair');
+    const options = (Array.isArray(d?.options) ? d.options : []).filter(validQR);
+    next = options.length
+      ? { expires: Number(d.expires_at) || 0, options, sel: 0, known: new Set((S.lan?.devices || []).map((v) => v.id)) }
+      : { error: 'empty' };
+  } catch (e) {
+    next = { error: e.status === 409 ? 'off' : 'fail' };
+  }
+  if (settingsKind() !== 'phone') return; // the user left Ajustes → Celular meanwhile
+  S.pair = next;
+  renderPair();
+  if (next.options) startPairTimer();
+  $('pair-box')?.querySelector('.row-actions button, button')?.focus();
+}
+// Every second: the countdown (and "expired" at zero; no new QR is made on its own). Every 3 s
+// the device list is read again, so a phone that used the QR shows up and the QR goes away.
+let pairTimer = 0;
+function startPairTimer() {
+  stopPairTimer();
+  let tick = 0;
+  pairTimer = setInterval(async () => {
+    const p = S.pair;
+    if (!p?.options || p.expired) { stopPairTimer(); return; }
+    if (pairLeftMs(p) <= 0) { p.expired = true; stopPairTimer(); renderPair(); return; }
+    const c = $('pair-countdown');
+    if (c) c.textContent = countdownText(p);
+    if (++tick % 3) return;
+    await loadLAN();
+    if (S.pair !== p) return;
+    if ((S.lan?.devices || []).some((v) => !p.known.has(v.id))) {
+      stopPair();
+      renderLAN();
+      toast(t('pair.done'));
+    }
+  }, 1000);
+}
+function stopPairTimer() { clearInterval(pairTimer); pairTimer = 0; }
+function stopPair() { stopPairTimer(); S.pair = null; }
+
+// ---------- router ----------
+// Screens are chosen by the URL hash, so Back/Forward and links work: #/inicio, #/sesiones,
+// #/sesiones/<session_id>[/<agent_id>], #/actividad, #/ajustes, #/ajustes/<section>. The old
+// #providers (used by the tray) opens Ajustes → Proveedores; anything unknown goes to Inicio.
+const ROUTE = { home: '#/inicio', sessions: '#/sesiones', activity: '#/actividad', settings: '#/ajustes' };
+const LEGACY_PROVIDERS = '#providers';
+const PROVIDERS_ROUTE = '#/ajustes/proveedores';
+const sectionEl = (slug) => document.querySelector(`[data-section="${CSS.escape(slug)}"]`);
+// settingsKind is the open Ajustes section by its stable kind (providers, phone, backup, updates,
+// help), or null when another screen is shown.
+function settingsKind() {
+  return S.route?.name === 'settings' && S.route.section ? sectionEl(S.route.section)?.dataset.kind || null : null;
+}
+function parseRoute(hash) {
+  if (hash === '' || hash === '#' || hash === '#/') return { name: 'home' };
+  if (!hash.startsWith('#/')) return null;
+  let parts;
+  try { parts = hash.slice(2).split('/').map(decodeURIComponent); } catch { return null; }
+  for (const [name, prefix] of Object.entries(ROUTE)) {
+    if (hash === prefix) return { name };
+    if (!hash.startsWith(prefix + '/')) continue;
+    const rest = parts.slice(1);
+    if (name === 'sessions' && rest[0] && rest.length <= 2) return { name: 'session', sid: rest[0], aid: rest[1] || '' };
+    if (name === 'settings' && rest.length === 1 && rest[0] && sectionEl(rest[0])) return { name: 'settings', section: rest[0] };
+  }
+  return null;
+}
+function setCurrent(nodes, isCurrent) {
+  nodes.forEach((n) => { if (isCurrent(n)) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); });
+}
+function applyRoute(focus) {
+  if (location.hash === LEGACY_PROVIDERS) history.replaceState(null, '', PROVIDERS_ROUTE);
+  let r = parseRoute(location.hash);
+  if (!r) { history.replaceState(null, '', ROUTE.home); r = { name: 'home' }; }
+  const wasPhone = settingsKind() === 'phone';
+  S.route = r;
+  if (wasPhone && settingsKind() !== 'phone') stopPair();
+  if (r.name !== 'session') S.detail = null;
+  document.querySelectorAll('[data-screen]').forEach((sc) => { sc.hidden = sc.dataset.screen !== r.name; });
+  const navName = r.name === 'session' ? 'sessions' : r.name;
+  setCurrent(document.querySelectorAll('[data-route]'), (a) => a.dataset.route === navName);
+  if (r.name === 'settings') showSettings();
+  render();
+  $('main').scrollTop = 0;
+  if (focus) {
+    const h = r.name === 'settings' && r.section
+      ? sectionEl(r.section)?.querySelector('.section-title')
+      : document.querySelector(`[data-screen="${r.name}"] .screen-title`);
+    h?.focus();
+  }
+}
+// Ajustes: without a section it is the list of sections; with one, the list stays beside it on
+// a wide screen and gives way to a "back" link on a phone.
+function showSettings() {
+  const slug = S.route.section || '';
+  $('settings').classList.toggle('has-section', !!slug);
+  document.querySelectorAll('[data-section]').forEach((sec) => { sec.hidden = sec.dataset.section !== slug; });
+  setCurrent(document.querySelectorAll('[data-section-link]'), (a) => a.dataset.sectionLink === slug);
+  enterSection(settingsKind());
+}
+async function enterSection(kind) {
+  switch (kind) {
+    case 'providers':
+      renderProviders();
+      await Promise.all([loadHooks(), loadUI()]);
+      if (settingsKind() === 'providers') renderProviders();
+      break;
+    case 'phone':
+      renderLAN();
+      if (S.local) { await loadLAN(); renderLAN(); }
+      break;
+    case 'backup':
+      $('maint').hidden = !S.local;
+      $('maint-pc-only').hidden = S.local;
+      break;
+    case 'updates':
+      renderUpdatesSection();
+      await loadUpdate();
+      break;
+    case 'help':
+      renderHelp();
+      break;
+  }
 }
 
 async function init() {
@@ -968,41 +1206,30 @@ async function init() {
   try { dict = await (await fetch(`i18n/${lang}.json`)).json(); } catch { dict = await (await fetch('i18n/es.json')).json(); }
   document.documentElement.lang = lang;
   applyI18n();
-  document.addEventListener('keydown', trapFocus);
 
   let th = 'dark';
   try { th = localStorage.getItem('huddle.theme') || 'dark'; } catch { /* default */ }
   applyTheme(THEMES.includes(th) ? th : 'dark');
   $('theme-btn').addEventListener('click', () => applyTheme(THEMES[(THEMES.indexOf(document.documentElement.dataset.theme) + 1) % 3]));
-  $('help-btn').addEventListener('click', () => { renderHelp(); $('maint').hidden = !S.local; $('help').showModal(); });
   $('backup-btn').addEventListener('click', backupNow);
   $('show-ended').addEventListener('change', (e) => { S.showEnded = e.target.checked; render(); });
-  $('activity-btn').addEventListener('click', () => setActivity($('activity').hidden));
-  $('activity-close').addEventListener('click', () => setActivity(false));
   document.querySelectorAll('[data-feed]').forEach((b) => b.addEventListener('click', () => {
     S.feed = b.dataset.feed;
-    document.querySelectorAll('[data-feed]').forEach((x) => x.classList.toggle('active', x === b));
+    document.querySelectorAll('[data-feed]').forEach((x) => {
+      x.classList.toggle('active', x === b);
+      x.setAttribute('aria-pressed', String(x === b));
+    });
     renderTimeline();
   }));
-  $('drawer-close').addEventListener('click', closeDrawer);
-  $('drawer-backdrop').addEventListener('click', closeDrawer);
-  $('providers-btn').addEventListener('click', openProviders);
-  $('providers-close').addEventListener('click', closeProviders);
-  $('providers-backdrop').addEventListener('click', closeProviders);
-  window.addEventListener('hashchange', () => { if (location.hash === '#providers') openProviders(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrawer(); closeProviders(); } });
-  let act = window.innerWidth > 1100 ? '1' : '0';
-  try { act = localStorage.getItem('huddle.activity') ?? act; } catch { /* default */ }
-  setActivity(act === '1');
+  document.querySelectorAll('#update-banner [data-update-action]').forEach((b) => b.addEventListener('click', () => updateAction(b.dataset.updateAction)));
+  await loadHealth(); // first: Ajustes shows different things on this PC and on a phone
+  window.addEventListener('hashchange', () => applyRoute(true));
+  applyRoute(false);
 
-  $('update-install').addEventListener('click', () => updateAction('install'));
-  $('update-postpone').addEventListener('click', () => updateAction('postpone'));
-  $('update-disable').addEventListener('click', () => updateAction('disable'));
-
-  await Promise.all([loadProviders().catch(console.error), loadHealth(), loadDiagnostics(), loadHooks(), loadLAN(), loadUI(), loadUpdate()]);
+  await Promise.all([loadProviders().catch(console.error), loadDiagnostics(), loadHooks(), loadUI(), loadUpdate()]);
   try { await loadSnapshot(); } catch (e) { console.error(e); }
   connect();
-  if (location.hash === '#providers') openProviders();
+  if (S.route.name === 'settings') showSettings(); // again, now that the providers are loaded
   setInterval(() => { if (!document.hidden) scheduleRender(); }, 1000);
   setInterval(async () => { if (!document.hidden) { await Promise.all([loadDiagnostics(), loadUpdate()]); scheduleRender(); } }, 30000);
   setInterval(() => { if (!document.hidden) loadHooks(); }, 60000);

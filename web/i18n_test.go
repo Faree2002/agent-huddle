@@ -180,6 +180,9 @@ func TestJSHasNoHardcodedSpanish(t *testing.T) {
 	for _, s := range lit.FindAllString(src, -1) {
 		n++
 		body := s[1 : len(s)-1]
+		if routeLiteral.MatchString(body) {
+			continue // a hash route such as '#/sesiones' is part of the URL, not UI text
+		}
 		body = regexp.MustCompile(`\$\{[^}]*\}`).ReplaceAllString(body, " ")
 		if spanishHint.MatchString(body) {
 			t.Errorf("app.js: string literal looks like Spanish UI text, use t('key'): %s", s)
@@ -190,26 +193,85 @@ func TestJSHasNoHardcodedSpanish(t *testing.T) {
 	}
 }
 
-// Accessibility of the session drawer: it is a modal dialog with a name.
-// The providers panel follows the same pattern and shares the focus code.
-func TestDrawerIsAccessibleModal(t *testing.T) {
+// routeLiteral matches a hash route written in app.js ('#/sesiones', '#/ajustes/proveedores').
+var routeLiteral = regexp.MustCompile(`^#/[a-z0-9/_-]*$`)
+
+func TestRouteLiteralIsNarrow(t *testing.T) {
+	for _, s := range []string{"#/sesiones", "#/ajustes/proveedores", "#/inicio"} {
+		if !routeLiteral.MatchString(s) {
+			t.Errorf("route %q not recognized", s)
+		}
+	}
+	for _, s := range []string{"Ver las sesiones", "#/sesiones abiertas", "#Sesiones", "sesiones"} {
+		if routeLiteral.MatchString(s) {
+			t.Errorf("%q must not count as a route", s)
+		}
+	}
+}
+
+// Screens and navigation (S2): every screen has a heading that can take the focus when the route
+// changes, every nav link is a real hash link, and app.js routes on hashchange and marks the
+// current item with aria-current.
+func TestScreensAndNavigation(t *testing.T) {
 	b, _ := fs.ReadFile(Files, "index.html")
-	for _, id := range []string{"drawer", "providers"} {
-		m := regexp.MustCompile(`<aside[^>]*id="` + id + `"[^>]*>`).FindString(string(b))
-		if m == "" {
-			t.Errorf("no <aside id=%q>", id)
+	html := string(b)
+	screens := regexp.MustCompile(`(?s)<section class="screen" data-screen="([a-z]+)"(.*?)</h1>`).FindAllStringSubmatch(html, -1)
+	want := map[string]bool{"home": false, "sessions": false, "session": false, "activity": false, "settings": false}
+	for _, m := range screens {
+		if _, ok := want[m[1]]; !ok {
+			t.Errorf("unexpected screen %q", m[1])
 			continue
 		}
-		for _, want := range []string{`role="dialog"`, `aria-modal="true"`, `aria-labelledby="` + id + `-title"`} {
-			if !strings.Contains(m, want) {
-				t.Errorf("%s tag %q lacks %s", id, m, want)
-			}
+		want[m[1]] = true
+		if !regexp.MustCompile(`<h1 class="screen-title[^"]*" id="[a-z-]+" tabindex="-1"`).MatchString(m[2]) {
+			t.Errorf("screen %q: its <h1> needs class screen-title, an id and tabindex=\"-1\"", m[1])
+		}
+	}
+	for name, seen := range want {
+		if !seen {
+			t.Errorf("index.html lacks the %q screen", name)
+		}
+	}
+	nav := regexp.MustCompile(`(?s)<nav class="nav"[^>]*>(.*?)</nav>`).FindStringSubmatch(html)
+	if nav == nil {
+		t.Fatal("index.html lacks <nav class=\"nav\">")
+	}
+	links := regexp.MustCompile(`<a class="nav-item" href="([^"]+)" data-route="([a-z]+)"`).FindAllStringSubmatch(nav[1], -1)
+	if len(links) != 4 {
+		t.Errorf("nav has %d items, want 4 (Inicio, Sesiones, Actividad, Ajustes)", len(links))
+	}
+	for _, l := range links {
+		if !routeLiteral.MatchString(l[1]) {
+			t.Errorf("nav item %q: href %q is not a hash route", l[2], l[1])
+		}
+	}
+	sections := regexp.MustCompile(`<section class="settings-section" data-section="([a-z]+)" data-kind="([a-z]+)"[^>]*>\s*<h2 class="section-title" id="[a-z-]+" tabindex="-1"`).FindAllStringSubmatch(html, -1)
+	if len(sections) != 5 {
+		t.Errorf("Ajustes has %d well-formed sections, want 5 (each with data-kind and a focusable h2)", len(sections))
+	}
+	for _, s := range sections {
+		if !strings.Contains(html, `href="#/ajustes/`+s[1]+`" data-section-link="`+s[1]+`"`) {
+			t.Errorf("Ajustes section %q has no link in the section list", s[1])
 		}
 	}
 	js, _ := fs.ReadFile(Files, "app.js")
-	for _, want := range []string{"trapFocus", "restoreFocus", "openModal('drawer'", "openModal('providers'"} {
-		if !strings.Contains(string(js), want) {
-			t.Errorf("app.js lacks %s (focus trap / focus return for the modal panels)", want)
+	for _, w := range []string{"'hashchange'", "'aria-current'", "'#providers'", "'#/ajustes/proveedores'"} {
+		if !strings.Contains(string(js), w) {
+			t.Errorf("app.js lacks %s (hash routing)", w)
 		}
+	}
+}
+
+// The phone QR is drawn with DOM APIs from the module matrix, never from server HTML (S4).
+func TestQRIsDrawnWithDOM(t *testing.T) {
+	js, _ := fs.ReadFile(Files, "app.js")
+	src := string(js)
+	for _, w := range []string{"createElementNS", "'api/lan/pair'", "crispEdges"} {
+		if !strings.Contains(src, w) {
+			t.Errorf("app.js lacks %s", w)
+		}
+	}
+	if strings.Contains(src, "innerHTML") || strings.Contains(src, "insertAdjacentHTML") {
+		t.Error("app.js must not build markup from strings (innerHTML / insertAdjacentHTML)")
 	}
 }
