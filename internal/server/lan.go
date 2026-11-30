@@ -46,6 +46,11 @@ type LAN struct {
 	devices []*device
 	changed chan struct{} // closed and replaced whenever a device is revoked
 	fails   map[string]*failRec
+
+	// One-time pairing QR (lan_pair.go): SHA-256 of the current token and when it expires. Only in
+	// memory; nil when there is no usable QR.
+	pairHash []byte
+	pairExp  time.Time
 }
 
 type failRec struct {
@@ -99,6 +104,7 @@ func (l *LAN) RotateCode() (string, error) {
 		return "", err
 	}
 	l.code = c // Code keeps the starting value: it is read without the lock
+	l.clearPairLocked()
 	return c, nil
 }
 
@@ -204,7 +210,7 @@ func (s *Server) lanGate(w http.ResponseWriter, r *http.Request) bool {
 	case p == "/api/ingest":
 		http.Error(w, "no disponible por red", http.StatusForbidden)
 		return false
-	case p == "/login" || p == "/api/login" || p == "/style.css" || publicAsset[p]:
+	case p == "/login" || p == "/api/login" || p == "/pair" || p == "/style.css" || publicAsset[p]:
 		return true
 	case s.LAN.authed(r):
 		return true
@@ -227,6 +233,8 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 		msg = tr("login.err_code")
 	case "2":
 		msg = tr("login.err_locked")
+	case "3":
+		msg = tr("login.err_qr")
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -272,9 +280,14 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Log.Printf("acceso por red: dispositivo %s autorizado", ip)
+	setDeviceCookie(w, token)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// setDeviceCookie gives a newly linked device its session cookie (code login and QR pairing).
+func setDeviceCookie(w http.ResponseWriter, token string) {
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: token, Path: "/", HttpOnly: true,
 		SameSite: http.SameSiteStrictMode, MaxAge: int(deviceTTL / time.Second)})
-	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 // LANAddrs lists this machine's private IPv4 addresses (what to type on the phone).

@@ -229,7 +229,7 @@ func trayReady(r *running, win *appWindow, tu *trayUpdates) {
 			case <-provs.ClickedCh:
 				win.ShowPanel(providersPanel)
 			case <-phoneCh:
-				guiInfo(trayT("phone.title"), phoneText(r))
+				win.ShowPanel(phonePanel)
 			case <-upd.ClickedCh:
 				go func() {
 					upd.Disable()
@@ -278,10 +278,6 @@ func checkFromTray(mgr *update.Manager) {
 	}
 }
 
-func phoneText(r *running) string {
-	return phoneMessage(trayDict(), r.LANURLs(), r.lan.CurrentCode())
-}
-
 // appWindow owns the WebView2 window. Windows are created and run on one locked OS thread; other
 // goroutines ask for it with Show and Close.
 type appWindow struct {
@@ -296,6 +292,9 @@ type appWindow struct {
 
 // providersPanel is the URL fragment the UI answers by opening the providers panel.
 const providersPanel = "providers"
+
+// phonePanel is the route of Settings → Phone, where the pairing QR is shown.
+const phonePanel = "/ajustes/celular"
 
 func (a *appWindow) Show() { a.ShowPanel("") }
 
