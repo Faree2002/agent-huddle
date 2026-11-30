@@ -5,6 +5,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 ## [Sin publicar]
 
 ### Agregado
+- **Conectar el celular con un QR**: en **Ajustes → Celular** (o desde la bandeja), «Conectar un celular» muestra un QR que abre el panel en el celular sin tipear dirección ni código. Sirve una sola vez y vence a los 5 minutos; un QR nuevo, cambiar el código o desconectar un dispositivo invalida el anterior. Solo se guarda su hash, en memoria, y nunca se escribe en los logs. Nuevos `POST /api/lan/pair` (solo desde la PC) y `GET /pair`. Dependencia nueva: `rsc.io/qr` (BSD-3).
+- **Interfaz en pantallas**: Inicio, Sesiones (con el detalle de cada sesión en su propia pantalla), Actividad y Ajustes (Proveedores, Celular, Copias de seguridad, Actualizaciones, Ayuda). Barra de navegación arriba en la PC y abajo en el celular; Atrás y Adelante funcionan.
 - **Registro en archivo**: `logs\huddle.log` en la carpeta de datos, con rotación (5 × 1 MB). La app de Windows no tiene consola y antes no dejaba ningún rastro. Solo mensajes del sistema, nunca prompts ni contenido.
 - **Copia de la base antes de migrar**: antes de actualizar el esquema, `huddle.db` se copia a `backups\` (se guardan las 3 últimas). Si la copia falla, no se migra.
 - **Base dañada**: al abrir se corre `PRAGMA quick_check`. Si SQLite la reporta dañada, se aparta como `huddle.corrupt-<fecha>.db` (no se borra), se crea una nueva y la app avisa.

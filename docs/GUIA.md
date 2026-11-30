@@ -145,6 +145,8 @@ Si movés el programa, repetí `setup` o `install-hooks`: los hooks guardan la r
 
 Windows: abrí el acceso directo **Agent Huddle** (ventana propia + ícono en la bandeja), o `huddlew.exe app`. Linux y macOS: `huddle serve --open` (en el navegador).
 
+**Pantallas:** **Inicio** (el resumen y lo que te necesita), **Sesiones** (las tarjetas; tocá una para ver su detalle en su propia pantalla), **Actividad** (lo que pasó recién) y **Ajustes** (Proveedores, Celular, Copias de seguridad, Actualizaciones y Ayuda). En la PC la barra está arriba; en el celular, abajo. Los botones Atrás y Adelante funcionan, y cada pantalla tiene su dirección (por ejemplo `#/ajustes/celular`).
+
 Usá Claude Code como siempre: las sesiones aparecen solas. Diagnóstico: `huddle.exe status`. Si los hooks de Claude Code faltan, están incompletos o desactivados (`disableAllHooks`), la interfaz lo avisa arriba con el comando para arreglarlo.
 
 **Idioma:** la interfaz, la página de acceso del celular y el menú de la bandeja están en español e inglés. Se usa inglés cuando el idioma del navegador (o de Windows, para la bandeja) empieza con `en`; en cualquier otro caso, español. Para forzar uno en la interfaz, guardá `huddle.lang` = `es` o `en` en el `localStorage` del navegador.
@@ -179,7 +181,11 @@ Si la copia es de un esquema anterior, se actualiza (con su copia previa) al abr
 
 ### Verlo desde el celular (opcional, misma red Wi-Fi)
 
-En Windows, elegí «Permitir verlo desde el celular» en el instalador: la dirección y el código aparecen en el menú del ícono de la bandeja («Acceso desde el celular…»). Desde una consola, o en Linux y macOS:
+En Windows, elegí «Permitir verlo desde el celular» en el instalador. Después, en la app de la PC, andá a **Ajustes → Celular** (o «Acceso desde el celular…» en el menú del ícono de la bandeja) y tocá **Conectar un celular**: aparece un **QR**. Escanealo con la cámara del celular, conectado al mismo Wi-Fi, y entrás directo, sin tipear la dirección ni el código.
+
+El QR sirve **una sola vez** y **vence a los 5 minutos**: una foto vieja del QR no sirve para entrar. Generar otro, cambiar el código o desconectar un dispositivo invalida el QR anterior. Si la cámara no lo lee, debajo del QR está la dirección para abrirla a mano.
+
+También podés entrar con el código de acceso. Desde una consola, o en Linux y macOS:
 
 ```powershell
 huddle.exe serve --lan
@@ -192,9 +198,10 @@ Garantías del modo `--lan`:
 - solo acepta direcciones de red privada;
 - los hooks se siguen aceptando únicamente desde la propia PC;
 - 5 códigos incorrectos bloquean esa IP 5 minutos; las demás IP no se ven afectadas (así nadie en la red puede dejar afuera al celular real);
-- en la app de la PC, el botón **Celular** muestra el código, los dispositivos vinculados y permite **desconectar** uno (los demás siguen conectados) o **cambiar el código** (los ya vinculados siguen conectados; los nuevos necesitan el código nuevo). Esto solo funciona desde la PC, nunca desde el celular.
+- un QR usado, vencido o inválido cuenta como intento fallido para ese bloqueo;
+- en la app de la PC, **Ajustes → Celular** muestra el código, los dispositivos vinculados y permite **desconectar** uno (los demás siguen conectados) o **cambiar el código** (los ya vinculados siguen conectados; los nuevos necesitan el código nuevo). Esto solo funciona desde la PC, nunca desde el celular.
 
-La conexión es **HTTP sin cifrar**: usalo solo en un Wi-Fi de confianza. Para cambiar el código usá el botón **Celular** de la app.
+La conexión es **HTTP sin cifrar**: usalo solo en un Wi-Fi de confianza. Para cambiar el código usá **Ajustes → Celular** en la app.
 
 ## Configuración
 

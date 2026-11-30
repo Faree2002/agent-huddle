@@ -2,7 +2,7 @@
 <html lang="es" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
 <title>Agent Huddle</title>
 <link rel="stylesheet" href="style.css">
@@ -22,91 +22,142 @@
   </div>
   <div class="tools">
     <span class="conn" id="conn"><span class="dot"></span><span class="label"></span></span>
-    <button class="btn ghost" id="providers-btn" type="button" aria-controls="providers" data-i18n="providers.button">Proveedores</button>
-    <button class="btn ghost" id="activity-btn" type="button" aria-controls="activity" aria-expanded="false" data-i18n="activity.toggle">Actividad</button>
     <button class="btn ghost icon" id="theme-btn" type="button"></button>
-    <button class="btn ghost icon" id="help-btn" type="button" aria-label="Ayuda" title="Ayuda" data-i18n-aria-label="help.button" data-i18n-title="help.button">?</button>
+    <a class="btn ghost icon" id="help-btn" href="#/ajustes/ayuda" aria-label="Ayuda" title="Ayuda" data-i18n-aria-label="help.button" data-i18n-title="help.button">?</a>
   </div>
 </header>
+
+<nav class="nav" id="nav" aria-label="Secciones" data-i18n-aria-label="nav.label">
+  <a class="nav-item" href="#/inicio" data-route="home">
+    <span class="nav-icon" aria-hidden="true">⌂</span><span class="nav-text" data-i18n="nav.home">Inicio</span>
+    <span class="nav-badge" id="nav-attn" aria-hidden="true" hidden></span><span class="sr-only" id="nav-attn-sr"></span>
+  </a>
+  <a class="nav-item" href="#/sesiones" data-route="sessions">
+    <span class="nav-icon" aria-hidden="true">▦</span><span class="nav-text" data-i18n="nav.sessions">Sesiones</span>
+  </a>
+  <a class="nav-item" href="#/actividad" data-route="activity">
+    <span class="nav-icon" aria-hidden="true">≡</span><span class="nav-text" data-i18n="nav.activity">Actividad</span>
+  </a>
+  <a class="nav-item" href="#/ajustes" data-route="settings">
+    <span class="nav-icon" aria-hidden="true">⚙</span><span class="nav-text" data-i18n="nav.settings">Ajustes</span>
+  </a>
+</nav>
 
 <div class="update-banner" id="update-banner" role="status" aria-live="polite" hidden>
   <p class="update-text"><strong id="update-title"></strong> <span id="update-sub" data-i18n="update.sub">Ya se descargó y se verificó su firma. Se instala cuando lo confirmes o al salir de Agent Huddle.</span></p>
   <div class="update-actions">
-    <button class="btn primary small" id="update-install" type="button" data-i18n="update.install">Actualizar</button>
-    <button class="btn small" id="update-postpone" type="button" data-i18n="update.postpone">Posponer</button>
-    <button class="btn ghost small" id="update-disable" type="button" data-i18n="update.disable">No buscar actualizaciones</button>
+    <button class="btn primary small" id="update-install" type="button" data-update-action="install" data-i18n="update.install">Actualizar</button>
+    <button class="btn small" id="update-postpone" type="button" data-update-action="postpone" data-i18n="update.postpone">Posponer</button>
+    <button class="btn ghost small" id="update-disable" type="button" data-update-action="disable" data-i18n="update.disable">No buscar actualizaciones</button>
   </div>
 </div>
 
-<div class="layout" id="layout">
-  <main class="main" id="main">
-    <section class="block" id="attention-block" aria-labelledby="attention-title" hidden>
+<main class="main" id="main">
+  <!-- Inicio: summary and "Te necesitan" -->
+  <section class="screen" data-screen="home" aria-labelledby="home-title">
+    <h1 class="screen-title" id="home-title" tabindex="-1" data-i18n="nav.home">Inicio</h1>
+    <section class="block" id="attention-block" aria-labelledby="attention-title">
       <h2 class="block-title warn" id="attention-title"><span data-i18n="attention.title">Te necesitan</span> <span class="count" id="attn-count"></span></h2>
-      <p class="block-hint" data-i18n="attention.hint">Agent Huddle solo observa: para responder, andá a la sesión de Claude.</p>
+      <p class="block-hint" id="attention-hint" data-i18n="attention.hint">Agent Huddle solo observa: para responder, andá a la sesión de Claude.</p>
       <div id="attention" class="attn-list"></div>
     </section>
-
-    <section class="block" aria-labelledby="sessions-title">
+    <section class="block" aria-labelledby="overview-title">
       <div class="block-head">
-        <h2 class="block-title" id="sessions-title"><span data-i18n="sessions.title">Sesiones</span> <span class="count" id="session-count"></span></h2>
-        <label class="check"><input type="checkbox" id="show-ended"> <span id="show-ended-label" data-i18n="sessions.show_ended">Mostrar cerradas</span></label>
+        <h2 class="block-title" id="overview-title" data-i18n="home.overview">Resumen</h2>
+        <a class="btn ghost small push" href="#/sesiones" data-i18n="home.all_sessions">Ver todas las sesiones</a>
       </div>
-      <div id="sessions"></div>
+      <div id="home-overview"></div>
     </section>
-  </main>
-
-  <aside class="activity" id="activity" aria-label="Actividad reciente" data-i18n-aria-label="activity.label" hidden>
-    <div class="activity-head">
-      <h2 data-i18n="activity.title">Qué pasó recién</h2>
-      <div class="seg" role="group" aria-label="Filtro" data-i18n-aria-label="activity.filter">
-        <button type="button" class="seg-btn active" data-feed="all" data-i18n="activity.all">Todo</button>
-        <button type="button" class="seg-btn" data-feed="errors" data-i18n="activity.errors">Errores</button>
+    <section class="block" aria-labelledby="home-recent-title">
+      <div class="block-head">
+        <h2 class="block-title" id="home-recent-title" data-i18n="home.recent">Último movimiento</h2>
+        <a class="btn ghost small push" href="#/actividad" data-i18n="home.all_activity">Ver toda la actividad</a>
       </div>
-      <button class="btn ghost small" id="activity-close" type="button" data-i18n="common.close">Cerrar</button>
+      <ol id="home-recent" class="timeline flat"></ol>
+    </section>
+  </section>
+
+  <!-- Sesiones: one card per session, grouped by project -->
+  <section class="screen" data-screen="sessions" aria-labelledby="sessions-title" hidden>
+    <div class="screen-head">
+      <h1 class="screen-title" id="sessions-title" tabindex="-1"><span data-i18n="sessions.title">Sesiones</span> <span class="count" id="session-count"></span></h1>
+      <label class="check push"><input type="checkbox" id="show-ended"> <span id="show-ended-label" data-i18n="sessions.show_ended">Mostrar cerradas</span></label>
     </div>
-    <ol id="timeline" class="timeline"></ol>
-  </aside>
-</div>
+    <div id="sessions"></div>
+  </section>
+
+  <!-- Session detail (#/sesiones/<session_id>[/<agent_id>]) -->
+  <section class="screen" data-screen="session" aria-labelledby="detail-title" hidden>
+    <a class="btn ghost back" href="#/sesiones"><span aria-hidden="true">←</span> <span data-i18n="nav.sessions">Sesiones</span></a>
+    <h1 class="screen-title detail-title" id="detail-title" tabindex="-1"></h1>
+    <div id="detail-body" class="detail-body"></div>
+  </section>
+
+  <!-- Actividad -->
+  <section class="screen" data-screen="activity" aria-labelledby="activity-title" hidden>
+    <div class="screen-head">
+      <h1 class="screen-title" id="activity-title" tabindex="-1" data-i18n="activity.title">Qué pasó recién</h1>
+      <div class="seg push" role="group" aria-label="Filtro" data-i18n-aria-label="activity.filter">
+        <button type="button" class="seg-btn active" data-feed="all" aria-pressed="true" data-i18n="activity.all">Todo</button>
+        <button type="button" class="seg-btn" data-feed="errors" aria-pressed="false" data-i18n="activity.errors">Errores</button>
+      </div>
+    </div>
+    <ol id="timeline" class="timeline flat"></ol>
+  </section>
+
+  <!-- Ajustes -->
+  <section class="screen" data-screen="settings" aria-labelledby="settings-title" hidden>
+    <h1 class="screen-title" id="settings-title" tabindex="-1" data-i18n="nav.settings">Ajustes</h1>
+    <div class="settings" id="settings">
+      <nav class="subnav" aria-label="Secciones de Ajustes" data-i18n-aria-label="settings.nav">
+        <a class="subnav-item" href="#/ajustes/proveedores" data-section-link="proveedores"><span class="subnav-title" data-i18n="providers.button">Proveedores</span><span class="subnav-hint" data-i18n="settings.providers_hint">Qué agentes lee Agent Huddle y cuáles se muestran.</span></a>
+        <a class="subnav-item" href="#/ajustes/celular" data-section-link="celular"><span class="subnav-title" data-i18n="lan.button">Celular</span><span class="subnav-hint" data-i18n="settings.phone_hint">Conectar un celular con un QR.</span></a>
+        <a class="subnav-item" href="#/ajustes/copias" data-section-link="copias"><span class="subnav-title" data-i18n="settings.backup">Copias de seguridad</span><span class="subnav-hint" data-i18n="settings.backup_hint">Guardar una copia del historial.</span></a>
+        <a class="subnav-item" href="#/ajustes/actualizaciones" data-section-link="actualizaciones"><span class="subnav-title" data-i18n="settings.updates">Actualizaciones</span><span class="subnav-hint" data-i18n="settings.updates_hint">Versión instalada y búsqueda automática.</span></a>
+        <a class="subnav-item" href="#/ajustes/ayuda" data-section-link="ayuda"><span class="subnav-title" data-i18n="help.button">Ayuda</span><span class="subnav-hint" data-i18n="settings.help_hint">Cómo leer los estados y las tarjetas.</span></a>
+      </nav>
+      <div class="settings-body">
+        <a class="btn ghost back settings-back" href="#/ajustes"><span aria-hidden="true">←</span> <span data-i18n="nav.settings">Ajustes</span></a>
+
+        <section class="settings-section" data-section="proveedores" data-kind="providers" aria-labelledby="providers-title" hidden>
+          <h2 class="section-title" id="providers-title" tabindex="-1" data-i18n="providers.title">Proveedores de agentes</h2>
+          <p class="hint" data-i18n="providers.intro">Los agentes que Agent Huddle sabe leer en esta versión.</p>
+          <div id="providers-list" class="providers-list"></div>
+          <p class="hint"><span data-i18n="providers.add_hint">Cada proveedor nuevo se agrega con un adaptador en el código.</span> <a href="https://github.com/Faree2002/agent-huddle/blob/main/docs/ARQUITECTURA.md" target="_blank" rel="noopener" data-i18n="providers.add_link">Cómo se escribe un adaptador</a></p>
+        </section>
+
+        <section class="settings-section" data-section="celular" data-kind="phone" aria-labelledby="lan-title" hidden>
+          <h2 class="section-title" id="lan-title" tabindex="-1" data-i18n="lan.title">Acceso desde el celular</h2>
+          <div id="lan-body" class="lan-body"></div>
+        </section>
+
+        <section class="settings-section" data-section="copias" data-kind="backup" aria-labelledby="maint-title" hidden>
+          <h2 class="section-title" id="maint-title" tabindex="-1" data-i18n="maint.title">Copia de seguridad</h2>
+          <p data-i18n="maint.text">Guarda una copia del historial en la carpeta backups. Para volver a una copia, cerrá Agent Huddle y ejecutá: huddle restore &lt;archivo&gt;.</p>
+          <div id="maint" class="maint" hidden>
+            <button class="btn" id="backup-btn" type="button" data-i18n="maint.button">Hacer una copia ahora</button>
+          </div>
+          <p class="hint" id="maint-pc-only" data-i18n="maint.pc_only" hidden>La copia de seguridad se hace desde la PC donde corre Agent Huddle.</p>
+        </section>
+
+        <section class="settings-section" data-section="actualizaciones" data-kind="updates" aria-labelledby="updates-title" hidden>
+          <h2 class="section-title" id="updates-title" tabindex="-1" data-i18n="settings.updates">Actualizaciones</h2>
+          <div id="updates-body" class="updates-body"></div>
+        </section>
+
+        <section class="settings-section" data-section="ayuda" data-kind="help" aria-labelledby="help-title" hidden>
+          <h2 class="section-title" id="help-title" tabindex="-1" data-i18n="help.title">Cómo leer Agent Huddle</h2>
+          <p data-i18n="help.intro">Cada tarjeta es una sesión de Claude Code abierta en tu PC.</p>
+          <ul class="legend" id="help-legend"></ul>
+          <p data-i18n="help.go">«Ir a la sesión» trae al frente la ventana donde corre esa sesión.</p>
+          <p class="hint" data-i18n="help.observe">Agent Huddle solo observa: no aprueba permisos ni escribe en Claude.</p>
+        </section>
+      </div>
+    </div>
+  </section>
+</main>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-
-<div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
-<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" hidden>
-  <div class="drawer-head">
-    <h2 id="drawer-title"></h2>
-    <button class="btn ghost" id="drawer-close" type="button" data-i18n="common.close">Cerrar</button>
-  </div>
-  <div id="drawer-body" class="drawer-body"></div>
-</aside>
-
-<div class="drawer-backdrop" id="providers-backdrop" hidden></div>
-<aside class="drawer" id="providers" role="dialog" aria-modal="true" aria-labelledby="providers-title" hidden>
-  <div class="drawer-head">
-    <h2 id="providers-title" data-i18n="providers.title">Proveedores de agentes</h2>
-    <button class="btn ghost" id="providers-close" type="button" data-i18n="common.close">Cerrar</button>
-  </div>
-  <div class="drawer-body">
-    <p class="hint" data-i18n="providers.intro">Los agentes que Agent Huddle sabe leer en esta versión.</p>
-    <div id="providers-list" class="providers-list"></div>
-    <p class="hint"><span data-i18n="providers.add_hint">Cada proveedor nuevo se agrega con un adaptador en el código.</span> <a href="https://github.com/Faree2002/agent-huddle/blob/main/docs/ARQUITECTURA.md" target="_blank" rel="noopener" data-i18n="providers.add_link">Cómo se escribe un adaptador</a></p>
-  </div>
-</aside>
-
-<dialog id="help" class="help" aria-labelledby="help-title">
-  <form method="dialog">
-    <h2 id="help-title" data-i18n="help.title">Cómo leer Agent Huddle</h2>
-    <p data-i18n="help.intro">Cada tarjeta es una sesión de Claude Code abierta en tu PC. Agent Huddle escucha lo que hace cada una (sin gastar tokens) y te avisa cuando algo necesita tu atención.</p>
-    <ul class="legend" id="help-legend"></ul>
-    <p data-i18n="help.go">«Ir a la sesión» trae al frente la ventana donde corre esa sesión (la terminal o VS Code) para que respondas ahí.</p>
-    <p class="hint" data-i18n="help.observe">Agent Huddle solo observa: no aprueba permisos ni escribe en Claude.</p>
-    <section id="maint" class="maint" hidden>
-      <h3 data-i18n="maint.title">Copia de seguridad</h3>
-      <p data-i18n="maint.text">Guarda una copia del historial en la carpeta backups. Para volver a una copia, cerrá Agent Huddle y ejecutá: huddle restore &lt;archivo&gt;.</p>
-      <button class="btn" id="backup-btn" type="button" data-i18n="maint.button">Hacer una copia ahora</button>
-    </section>
-    <div class="dialog-actions"><button class="btn primary" value="ok" data-i18n="common.understood">Entendido</button></div>
-  </form>
-</dialog>
 
 <script type="module" src="app.js"></script>
 </body>

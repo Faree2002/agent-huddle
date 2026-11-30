@@ -188,6 +188,7 @@ func (l *LAN) Revoke(id string) (bool, error) {
 		}
 		close(l.changed) // wake open streams so they re-check their cookie
 		l.changed = make(chan struct{})
+		l.clearPairLocked()
 		return true, nil
 	}
 	return false, nil
