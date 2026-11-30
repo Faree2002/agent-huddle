@@ -326,3 +326,22 @@ func TestLoginPageQRError(t *testing.T) {
 		t.Errorf("login page without the QR error:\n%s", w.Body)
 	}
 }
+
+// A QR scanner app may prefetch the link with HEAD: that must not use up the token.
+func TestLANPairHeadDoesNotConsume(t *testing.T) {
+	_, h := pairServer(t, "192.168.1.10")
+	_, tok := newPair(t, h)
+	w := do(h, http.MethodHead, "/pair?t="+url.QueryEscape(tok), phone, lanHost, "", nil)
+	if w.Code != http.StatusOK || len(w.Result().Cookies()) != 0 {
+		t.Fatalf("HEAD: %d %v", w.Code, w.Result().Cookies())
+	}
+	if got := w.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("HEAD Cache-Control %q", got)
+	}
+	if devs := lanState(t, h).Devices; len(devs) != 0 {
+		t.Errorf("HEAD linked a device: %+v", devs)
+	}
+	if w := pairGet(h, phone, tok); w.Header().Get("Location") != "/" {
+		t.Errorf("GET after HEAD: %s", w.Header().Get("Location"))
+	}
+}

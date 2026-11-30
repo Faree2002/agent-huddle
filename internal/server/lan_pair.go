@@ -136,6 +136,12 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("Cache-Control", "no-store")
+	// GET patterns also match HEAD. Link previews and QR scanner apps prefetch with HEAD, so it
+	// must not use up the one-time token.
+	if r.Method == http.MethodHead {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 	ip := "?"
 	if p := remoteIP(r); p != nil {
 		ip = p.String()
