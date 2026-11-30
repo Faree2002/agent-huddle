@@ -4,62 +4,79 @@ package main
 
 import (
 	"context"
-	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"syscall"
-	"time"
 
-	"github.com/Faree2002/agent-huddle/internal/config"
-	"github.com/Faree2002/agent-huddle/internal/update"
+	"golang.org/x/sys/windows/registry"
 )
 
-// startInstaller runs the downloaded Setup.exe in update mode: silent, keeps the user's choices,
-// closes this app, replaces the files and opens the new version.
-func startInstaller(path string) error {
-	cmd := exec.Command(path, "/S", "/UPDATE")
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000008 | 0x00000200} // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-	return cmd.Start()
+// uninstKey is where Setup.exe records the installation (installer/agent-huddle.nsi UNINSTKEY).
+const uninstKey = `Software\Microsoft\Windows\CurrentVersion\Uninstall\AgentHuddle`
+
+const (
+	createNoWindow        = 0x08000000
+	detachedProcess       = 0x00000008
+	createNewProcessGroup = 0x00000200
+)
+
+// runWait runs a program without a console window and waits for it (a non-zero exit is an
+// error). ctx ends it when its time is up.
+func runWait(ctx context.Context, exe string, args ...string) error {
+	cmd := exec.CommandContext(ctx, exe, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
+	return cmd.Run()
 }
 
-// checkAndInstall looks for a newer release and, when there is one, downloads it, verifies it
-// and starts the installer. It returns the version being installed.
-func checkAndInstall(cfg *config.Config) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
-	c := &update.Client{}
-	rel, err := c.Latest(ctx, version)
-	if err != nil {
-		return "", err
+// launchDetached starts a program that outlives this process (the app, update-apply).
+func launchDetached(exe string, args ...string) error {
+	cmd := exec.Command(exe, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: detachedProcess | createNewProcessGroup}
+	if err := cmd.Start(); err != nil {
+		return err
 	}
-	if rel == nil {
-		return "", errUpToDate
-	}
-	path, err := c.Download(ctx, rel, cfg.UpdatesDir())
-	if err != nil {
-		return "", err
-	}
-	return rel.Version, startInstaller(path)
+	return cmd.Process.Release()
 }
 
-// autoUpdate checks 30 s after start and then every 6 h. When an update starts, onInstall is
-// called so the app can close and let the installer replace it. Errors (offline, private
-// repository…) are ignored: the next check tries again.
-func autoUpdate(cfg *config.Config, onInstall func(ver string)) {
-	cleanUpdates(cfg.UpdatesDir())
-	if !cfg.AutoUpdateEnabled() {
-		return
-	}
-	wait := 30 * time.Second
-	for {
-		time.Sleep(wait)
-		wait = 6 * time.Hour
-		ver, err := checkAndInstall(cfg)
-		if err == nil {
-			onInstall(ver)
-			return
-		}
-		if errors.Is(err, update.ErrDevBuild) {
-			return
+// installDir is the folder Setup.exe installs to: the one it recorded, or its default.
+func installDir() string {
+	if k, err := registry.OpenKey(registry.CURRENT_USER, uninstKey, registry.QUERY_VALUE); err == nil {
+		defer k.Close()
+		if v, _, err := k.GetStringValue("InstallLocation"); err == nil && v != "" {
+			return v
 		}
 	}
+	if v := os.Getenv("LOCALAPPDATA"); v != "" {
+		return filepath.Join(v, "Programs", "AgentHuddle")
+	}
+	exe, _ := os.Executable()
+	return filepath.Dir(exe)
+}
+
+// installedAppArgs opens the app the way its shortcut does (with --lan if phone access is on).
+func installedAppArgs() []string {
+	if k, err := registry.OpenKey(registry.CURRENT_USER, uninstKey, registry.QUERY_VALUE); err == nil {
+		defer k.Close()
+		if v, _, err := k.GetStringValue("LanAccess"); err == nil && v == "1" {
+			return []string{"app", "--lan"}
+		}
+	}
+	return []string{"app"}
+}
+
+// restoreInstalledVersion writes back the version shown in "Aplicaciones instaladas" after a
+// rollback, so it matches the program in place. Only for the installation in dir.
+func restoreInstalledVersion(dir, ver string) error {
+	k, err := registry.OpenKey(registry.CURRENT_USER, uninstKey, registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		return nil // not installed with Setup.exe: nothing recorded
+	}
+	defer k.Close()
+	loc, _, err := k.GetStringValue("InstallLocation")
+	if err != nil || !strings.EqualFold(filepath.Clean(longPath(loc)), filepath.Clean(longPath(dir))) {
+		return nil
+	}
+	return k.SetStringValue("DisplayVersion", ver)
 }

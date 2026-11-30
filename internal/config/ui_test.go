@@ -10,7 +10,7 @@ import (
 
 func TestUINormalize(t *testing.T) {
 	got := UIPrefs{Order: []string{"alerts", "bogus", "alerts"}, Hidden: []string{"activity", "x", "activity"}}.Normalize()
-	want := UIPrefs{Order: []string{"alerts", "attention", "agents"}, Hidden: []string{"activity"}}
+	want := UIPrefs{Order: []string{"alerts", "attention", "agents"}, Hidden: []string{"activity"}, HiddenProviders: []string{}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v want %+v", got, want)
 	}
@@ -62,7 +62,7 @@ func TestSaveUIKeepsOtherKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := UIPrefs{Order: []string{"agents", "attention", "alerts"}, Hidden: []string{"activity"}}
+	want := UIPrefs{Order: []string{"agents", "attention", "alerts"}, Hidden: []string{"activity"}, HiddenProviders: []string{}}
 	if !reflect.DeepEqual(c2.UIPrefs(), want) || c2.Port != 7400 {
 		t.Fatalf("reload: %+v port %d", c2.UIPrefs(), c2.Port)
 	}

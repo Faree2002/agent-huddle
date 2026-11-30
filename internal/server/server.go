@@ -49,6 +49,8 @@ type Server struct {
 	stop       chan struct{}
 	// LAN is nil unless network access was explicitly enabled (serve --lan).
 	LAN *LAN
+	// Updates is set by the Windows app before Run; nil = no update notice in the UI.
+	Updates Updates
 	// LostGrace: a session is only marked lost if its process is gone AND it was quiet this long.
 	LostGrace time.Duration
 
@@ -93,8 +95,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/ui", s.handleUISet)
 	mux.HandleFunc("GET /api/providers", s.handleProviders)
 	mux.HandleFunc("GET /api/diagnostics", s.handleDiagnostics)
+	mux.HandleFunc("GET /api/hooks", s.handleHooks)
+	mux.HandleFunc("POST /api/backup", s.handleBackup)
+	mux.HandleFunc("GET /api/update", s.handleUpdateGet)
+	mux.HandleFunc("POST /api/update", s.handleUpdatePost)
 	mux.HandleFunc("GET /login", s.handleLoginPage)
 	mux.HandleFunc("POST /api/login", s.handleLogin)
+	mux.HandleFunc("GET /api/lan", s.handleLANState)
+	mux.HandleFunc("POST /api/lan/rotate", s.handleLANRotate)
+	mux.HandleFunc("POST /api/lan/revoke", s.handleLANRevoke)
 	if s.Static != nil {
 		static, err := newStaticFS(s.Static)
 		if err != nil {
@@ -151,7 +160,9 @@ func (s *Server) hostAllowed(host string) bool {
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, map[string]any{"ok": true, "app": "agent-huddle", "version": s.Version,
 		// The UI shows "Ir a la sesión" only where it can work: on this PC (not a phone) on Windows.
-		"can_focus": proc.FocusSupported && isLoopback(r)})
+		"can_focus": proc.FocusSupported && isLoopback(r),
+		// local: this PC, not a phone; PC-only actions such as the backup button depend on it.
+		"local": isLoopback(r)})
 }
 
 func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
@@ -355,9 +366,42 @@ func (s *Server) handleFocus(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// uiPrefs returns the saved interface preferences without provider ids this build does not
+// register (a typo in config.json, or a provider removed in a later version), so a stale id can
+// never make a later POST fail. The caller holds uiMu.
+func (s *Server) uiPrefs() config.UIPrefs {
+	u := s.Cfg.UIPrefs()
+	known := make([]string, 0, len(u.HiddenProviders))
+	for _, id := range u.HiddenProviders {
+		if _, ok := providers.Get(id); ok {
+			known = append(known, id)
+		}
+	}
+	u.HiddenProviders = known
+	return u
+}
+
+// handleBackup copies the database to backups\ (the "Copia de seguridad" button). Only from this
+// PC: a phone on the LAN must not write files on it. Restoring needs the app closed, so it is a
+// command (huddle restore), not a button.
+func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
+	if !isLoopback(r) || !s.sameOrigin(r) || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		http.Error(w, "origen no permitido", http.StatusForbidden)
+		return
+	}
+	p, err := s.Store.BackupTo(s.Cfg.BackupDir())
+	if err != nil {
+		s.Log.Printf("copia de seguridad: %v", err)
+		http.Error(w, "no se pudo hacer la copia de seguridad", http.StatusInternalServerError)
+		return
+	}
+	s.Log.Printf("copia de seguridad de la base en %s", p)
+	writeJSON(w, r, map[string]string{"path": p, "name": filepath.Base(p)})
+}
+
 func (s *Server) handleUIGet(w http.ResponseWriter, r *http.Request) {
 	s.uiMu.Lock()
-	u := s.Cfg.UIPrefs()
+	u := s.uiPrefs()
 	s.uiMu.Unlock()
 	writeJSON(w, r, u)
 }
@@ -379,9 +423,19 @@ func (s *Server) handleUISet(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	for _, id := range in.HiddenProviders {
+		if _, ok := providers.Get(id); !ok {
+			http.Error(w, "proveedor desconocido", http.StatusBadRequest)
+			return
+		}
+	}
 	s.uiMu.Lock()
+	if in.HiddenProviders == nil {
+		// A client that predates hidden_providers did not send it: keep what was saved.
+		in.HiddenProviders = s.uiPrefs().HiddenProviders
+	}
 	err := s.Cfg.SaveUI(in)
-	u := s.Cfg.UIPrefs()
+	u := s.uiPrefs()
 	s.uiMu.Unlock()
 	if err != nil {
 		s.Log.Printf("no se pudo guardar la configuración de la interfaz: %v", err)
@@ -410,6 +464,14 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-cache")
 	h.Set("Connection", "keep-alive")
+	// A LAN device whose access is revoked loses its live stream at once.
+	var revoked <-chan struct{}
+	if s.LAN != nil && !isLoopback(r) {
+		revoked = s.LAN.revoked()
+		if !s.LAN.authed(r) {
+			return
+		}
+	}
 	ch := s.hub.subscribe()
 	defer s.hub.unsubscribe(ch)
 	fmt.Fprintf(w, "retry: 2000\nevent: hello\ndata: {\"version\":%q}\n\n", s.Version)
@@ -422,7 +484,15 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-s.stop:
 			return
+		case <-revoked:
+			revoked = s.LAN.revoked() // before the check, so a revocation right after it is not missed
+			if !s.LAN.authed(r) {
+				return
+			}
 		case <-ping.C:
+			if revoked != nil && !s.LAN.authed(r) { // safety net for non-loopback streams
+				return
+			}
 			fmt.Fprint(w, ": ping\n\n")
 			fl.Flush()
 		case msg, ok := <-ch:
@@ -494,7 +564,7 @@ func (s *Server) drainSpool() {
 			continue
 		}
 		var env core.Envelope
-		if err := json.Unmarshal(b, &env); err != nil {
+		if err := json.Unmarshal(b, &env); err != nil { // same rule as SpoolEntryValid
 			s.quarantine(p, n)
 			continue
 		}
@@ -543,10 +613,23 @@ func (s *Server) prune() {
 	}
 }
 
-func (s *Server) quarantine(p, n string) {
-	bad := filepath.Join(s.Cfg.SpoolDir(), "bad")
-	_ = os.MkdirAll(bad, 0o700)
-	_ = os.Rename(p, filepath.Join(bad, n))
+func (s *Server) quarantine(p, n string) { _ = QuarantineSpool(filepath.Dir(p), n) }
+
+// SpoolEntryValid reports whether b is a spool file the drain can read. A file that is not is
+// moved to spool/bad on the next drain (and by huddle doctor --fix).
+func SpoolEntryValid(b []byte) bool {
+	var env core.Envelope
+	return json.Unmarshal(b, &env) == nil
+}
+
+// QuarantineSpool moves spoolDir/name to spoolDir/bad/name. It never deletes the file: prune
+// removes quarantined files only after the retention period.
+func QuarantineSpool(spoolDir, name string) error {
+	bad := filepath.Join(spoolDir, "bad")
+	if err := os.MkdirAll(bad, 0o700); err != nil {
+		return err
+	}
+	return os.Rename(filepath.Join(spoolDir, name), filepath.Join(bad, name))
 }
 
 // checkLiveness asks the OS whether each live session's Claude process still exists.

@@ -17,7 +17,7 @@ A local console to watch your AI coding agents (today: <b>Claude Code</b>) in re
 
 ![Agent Huddle: one sentence on top says how many sessions need you; below, one card per session explains what it is doing, with a "Go to session" button](docs/media/consola.png)
 
-<sub>Screenshots use demo data sent through the real hook. The interface is in Spanish (i18n-ready).</sub>
+<sub>Screenshots use demo data sent through the real hook. The screenshots show the Spanish interface; it is also available in English and follows the browser or Windows language.</sub>
 
 With several Claude Code sessions open (subagents, worktrees, background tasks) it is easy to miss that one has been waiting for permission for ten minutes, or that another keeps re-running the same failing test. Agent Huddle puts all of it on one screen, on your PC or your phone.
 
