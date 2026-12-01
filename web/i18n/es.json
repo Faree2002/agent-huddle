@@ -333,7 +333,6 @@
   "providers.title": "Proveedores de agentes",
   "providers.intro": "Los agentes que Agent Huddle sabe leer en esta versión. Solo se listan los que tienen un adaptador incluido.",
   "providers.add_hint": "Cada proveedor nuevo se agrega con un adaptador en el código de Agent Huddle.",
-  "providers.add_link": "Ver la arquitectura (docs/ARQUITECTURA.md)",
   "providers.none": "Esta versión no tiene proveedores registrados.",
   "providers.status": "Estado del adaptador",
   "providers.status.stable": "Estable",
