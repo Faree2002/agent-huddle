@@ -327,7 +327,6 @@
   "providers.title": "Agent providers",
   "providers.intro": "The agents Agent Huddle can read in this version. Only providers with a built-in adapter are listed.",
   "providers.add_hint": "Each new provider is added with an adapter in Agent Huddle's code.",
-  "providers.add_link": "See the architecture (docs/ARQUITECTURA.md)",
   "providers.none": "This version has no registered providers.",
   "providers.status": "Adapter status",
   "providers.status.stable": "Stable",
