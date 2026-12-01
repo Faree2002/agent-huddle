@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Antes de proponer, revisá los principios en [CONTRIBUTING.md](../blob/main/CONTRIBUTING.md):
+        Antes de proponer, tené en cuenta los principios del proyecto:
         cero tokens adicionales, solo metadatos y no simular capacidades que el proveedor no ofrece.
   - type: textarea
     id: problem

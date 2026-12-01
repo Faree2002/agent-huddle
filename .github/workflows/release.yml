@@ -43,7 +43,7 @@ jobs:
           persist-credentials: false
       # Fail closed, before building anything: without the signing secret or without the public
       # key embedded in the binary, the installed apps would reject (or could not verify) the
-      # release. See docs/GUIA.md, "Firma de las releases".
+      # release.
       - name: Comprobar la clave de firma
         env:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}

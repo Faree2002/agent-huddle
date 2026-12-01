@@ -13,7 +13,7 @@ A local console to watch your AI coding agents (today: <b>Claude Code</b>) in re
 <img src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-lightgrey.svg" alt="Windows, Linux, macOS">
 </p>
 
-<p align="center"><a href="README.md">Español</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="docs/ARQUITECTURA.md">Architecture (es)</a></p>
+<p align="center"><a href="README.md">Español</a></p>
 
 ![Agent Huddle: one sentence on top says how many sessions need you; below, one card per session explains what it is doing, with a "Go to session" button](docs/media/consola.png)
 

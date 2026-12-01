@@ -13,7 +13,7 @@ Consola local para supervisar en tiempo real a tus agentes de IA (hoy <b>Claude 
 <img src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-lightgrey.svg" alt="Windows, Linux, macOS">
 </p>
 
-<p align="center"><a href="README.en.md">English</a> · <a href="CHANGELOG.md">Cambios</a> · <a href="docs/ARQUITECTURA.md">Arquitectura</a></p>
+<p align="center"><a href="README.en.md">English</a></p>
 
 ![Agent Huddle: arriba, en una frase, cuántas sesiones te necesitan; abajo, una tarjeta por sesión que explica qué está haciendo, con el botón «Ir a la sesión»](docs/media/consola.png)
 
@@ -23,7 +23,7 @@ Cuando tenés varias sesiones de Claude Code abiertas (con subagentes, worktrees
 
 No usa modelos de IA para supervisar: escucha los [hooks](https://code.claude.com/docs/en/hooks) que Claude Code ya ejecuta, aplica reglas locales y muestra el estado en su propia ventana de escritorio (y en el celular, si querés). Es un solo ejecutable en Go, sin servicios en la nube y sin dependencias de C.
 
-> **Estado: observación (v0.5).** Huddle muestra lo que hacen tus agentes, pero no aprueba permisos ni pausa ni cancela: esas funciones están desactivadas hasta pasar una auditoría propia. Cambios por versión: [CHANGELOG.md](CHANGELOG.md).
+> **Estado: observación (v0.5).** Huddle muestra lo que hacen tus agentes, pero no aprueba permisos ni pausa ni cancela: esas funciones están desactivadas hasta pasar una auditoría propia.
 
 ## Qué hace
 
@@ -53,8 +53,6 @@ No usa modelos de IA para supervisar: escucha los [hooks](https://code.claude.co
 
 **Desde el código** (Go 1.26+, sin compilador de C; Windows, Linux o macOS): `go build -trimpath -o huddle ./cmd/huddle` y `./huddle setup`.
 
-Más detalle (zip con instalador de consola, actualizaciones, hooks a mano, configuración, archivos de datos, modo red local): [docs/GUIA.md](docs/GUIA.md).
-
 ## Cómo funciona y privacidad
 
 ```
@@ -67,7 +65,7 @@ Claude Code ──hook async (exec, sin shell)──► huddle hook ──► 12
 - **Seguro por defecto:** la ingesta solo acepta conexiones locales con token; CSP estricta; el modo celular pide código y bloquea intentos repetidos.
 - **Probado:** tests con `-race`, `go vet`, staticcheck y un kit de conformidad para adaptadores en cada push. Compatible con Claude Code 2.1.325 y 2.1.332.
 
-[Arquitectura](docs/ARQUITECTURA.md) · [Decisiones](docs/ADR.md) · [Seguridad](SECURITY.md) · [Contribuir](CONTRIBUTING.md) · [Cambios](CHANGELOG.md)
+[Seguridad](SECURITY.md)
 
 ## Licencia
 
