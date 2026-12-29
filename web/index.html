@@ -86,6 +86,7 @@
         <button type="button" class="seg-btn" data-sfilter="waiting" aria-pressed="false"><span data-i18n="sessions.f_waiting">En espera</span> <span class="seg-n" id="sf-waiting"></span></button>
         <button type="button" class="seg-btn" data-sfilter="ended" aria-pressed="false"><span data-i18n="sessions.f_ended">Terminadas</span> <span class="seg-n" id="sf-ended"></span></button>
         <button type="button" class="seg-btn" data-sfilter="all" aria-pressed="false"><span data-i18n="sessions.f_all">Todas</span> <span class="seg-n" id="sf-all"></span></button>
+        <button type="button" class="seg-btn" data-sfilter="hidden" aria-pressed="false" hidden><span data-i18n="sessions.f_hidden">Ocultas</span> <span class="seg-n" id="sf-hidden"></span></button>
       </div>
     </div>
     <div id="sessions"></div>
@@ -155,6 +156,7 @@
           <p data-i18n="help.intro">Cada tarjeta es una sesión de Claude Code abierta en tu PC.</p>
           <ul class="legend" id="help-legend"></ul>
           <p data-i18n="help.go">«Ir a la sesión» trae al frente la ventana donde corre esa sesión.</p>
+          <p data-i18n="help.hide">«Ocultar» saca una sesión de la vista y «Descartar» saca un aviso.</p>
           <p class="hint" data-i18n="help.observe">Agent Huddle solo observa: no aprueba permisos ni escribe en Claude.</p>
         </section>
       </div>

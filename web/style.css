@@ -203,6 +203,9 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
 .tl-t { color: var(--faint); font: 11.5px var(--mono); padding-top: 2px; }
 .tl .origin { font-size: 10.5px; color: var(--info); margin-left: 4px; }
 
+.aside-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.aside-row .hint { margin: 0; }
+
 /* toast and update notice */
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); max-width: min(560px, calc(100vw - 32px)); background: var(--panel2); color: var(--text); border: 1px solid var(--line2); border-radius: var(--radius-s); padding: 11px 16px; box-shadow: var(--shadow); z-index: 40; font-size: 14px; }
 .toast.bad { border-color: var(--bad); }
@@ -311,8 +314,8 @@ pre { overflow-x: auto; }
 
 /* phone (≤ 700 px): navigation at the bottom, one column, touch targets of at least 44 px (S3) */
 @media (max-width: 700px) {
-  .sfilter { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; margin-left: 0; }
-  .sfilter .seg-btn { padding: 0 6px; font-size: 12.5px; }
+  .sfilter { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; margin-left: 0; }
+  .sfilter .seg-btn { padding: 0 4px; font-size: 12px; }
   .topbar { flex-wrap: wrap; gap: 10px; padding: 10px 12px; }
   .status { order: 3; flex-basis: 100%; border-radius: var(--radius); }
   .tools { margin-left: auto; }

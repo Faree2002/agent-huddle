@@ -5,6 +5,8 @@
 // session, grouped by project), the detail of one session, Actividad ("Qué pasó recién") and
 // Ajustes (providers, phone, backups, updates, help).
 
+import { parseIds, withId, withoutId, noticeKey, keepCurrent, splitNotices } from './dismiss.js';
+
 const S = {
   projects: new Map(), sessions: new Map(), agents: new Map(), requests: new Map(),
   recent: [], errors: [], skewMs: 0, loaded: false,
@@ -16,6 +18,7 @@ const S = {
   canFocus: false,   // "Ir a la sesión" works here (Windows, on this PC)
   controlEnabled: false,
   ui: null, hiddenProv: new Set(), // providers hidden from the panel (display only: still stored)
+  hiddenSess: new Set(), dismissed: new Set(), // chosen on this device (see dismiss.js)
   local: false,      // this PC (not a phone on the LAN): PC-only actions such as the backup
 };
 const ERROR_TYPES = new Set(['tool.failed', 'turn.failed', 'permission.denied']);
@@ -281,6 +284,7 @@ async function loadSnapshot() {
   S.recent = snap.recent;
   S.errors = snap.errors;
   S.loaded = true;
+  forgetEndedNotices();
   render();
 }
 function applyUpdate(m) {
@@ -303,6 +307,7 @@ function applyUpdate(m) {
     }
     if (S.detail && m.event.session_id === S.detail.sid) refreshDetailEvents();
   }
+  forgetEndedNotices();
   scheduleRender();
 }
 function connect() {
@@ -400,8 +405,58 @@ function keepFocus(redraw) {
 // Sessions and events of a provider hidden in the providers panel are left out of every view;
 // they are still received and kept in S.
 const shownSession = (s) => !!s && !S.hiddenProv.has(s.provider);
-const shownEvent = (e) => !S.hiddenProv.has(e.provider || S.sessions.get(e.session_id)?.provider);
-const liveSessions = () => [...S.sessions.values()].filter((s) => shownSession(s) && !CLOSED.has(s.state));
+// A session hidden by the user leaves every view except the "Ocultas" filter and its own detail.
+const visibleSession = (s) => shownSession(s) && !S.hiddenSess.has(s.session_id);
+const shownEvent = (e) => !S.hiddenProv.has(e.provider || S.sessions.get(e.session_id)?.provider) && !S.hiddenSess.has(e.session_id);
+const liveSessions = () => [...S.sessions.values()].filter((s) => visibleSession(s) && !CLOSED.has(s.state));
+
+const DISMISS_KEYS = { hiddenSess: 'huddle.hidden_sessions', dismissed: 'huddle.dismissed' };
+function loadDismissed() {
+  for (const [field, key] of Object.entries(DISMISS_KEYS)) {
+    try { S[field] = parseIds(localStorage.getItem(key)); } catch { /* storage unavailable */ }
+  }
+}
+function saveDismissed(field, ids) {
+  S[field] = ids;
+  try { localStorage.setItem(DISMISS_KEYS[field], JSON.stringify([...ids])); } catch { /* storage unavailable */ }
+}
+function forgetEndedNotices() {
+  const next = keepCurrent(S.dismissed, allNotices());
+  if (next.size !== S.dismissed.size) saveDismissed('dismissed', next);
+}
+// The pressed button disappears with its card: the focus goes to the title of the screen.
+function focusScreenTitle() {
+  if (document.activeElement && document.activeElement !== document.body) return;
+  document.querySelector(`[data-screen="${S.route?.name}"] .screen-title`)?.focus({ preventScroll: true });
+}
+function hideSession(sid) {
+  saveDismissed('hiddenSess', withId(S.hiddenSess, sid));
+  toast(t('sessions.hide_done'));
+  render();
+  focusScreenTitle();
+}
+function showSession(sid) {
+  saveDismissed('hiddenSess', withoutId(S.hiddenSess, sid));
+  toast(t('sessions.show_done'));
+  render();
+  focusScreenTitle();
+}
+function dismissNotice(i) {
+  saveDismissed('dismissed', withId(S.dismissed, noticeKey(i)));
+  render();
+  focusScreenTitle();
+}
+function restoreNotices() {
+  saveDismissed('dismissed', new Set());
+  render();
+  focusScreenTitle();
+}
+function hideButton(s, cls = 'btn ghost small') {
+  const hidden = S.hiddenSess.has(s.session_id);
+  return el('button', { type: 'button', class: cls, 'data-key': 'hide:' + s.session_id, title: t(hidden ? 'sessions.show_hint' : 'sessions.hide_hint'),
+    text: t(hidden ? 'sessions.show' : 'sessions.hide'), onclick: stop(() => (hidden ? showSession : hideSession)(s.session_id)) });
+}
+const countText = (key, n) => t(n === 1 ? key + '_one' : key, { n });
 
 function renderStatus() {
   const box = $('status');
@@ -428,6 +483,14 @@ function renderStatus() {
   $('status-icon').textContent = icon;
   $('status-title').textContent = title;
   $('status-sub').textContent = sub || '';
+  // "All in order" would be false while a dismissed problem is still there.
+  const aside = [];
+  const dismissedN = notices().dismissed.length;
+  if (kind === 'ok' && dismissedN) $('status-title').textContent = t('summary.ok_dismissed');
+  const hiddenLive = [...S.sessions.values()].filter((s) => shownSession(s) && !visibleSession(s) && !CLOSED.has(s.state)).length;
+  if (dismissedN) aside.push(countText('attention.dismissed', dismissedN));
+  if (hiddenLive) aside.push(countText('sessions.user_hidden', hiddenLive));
+  if (aside.length && S.conn !== 'down') $('status-sub').textContent = [sub, ...aside].filter(Boolean).join(' · ');
   document.title = (attn.length ? `(${attn.length}) ` : '') + 'Agent Huddle';
   setFavicon(attn.length > 0);
 }
@@ -441,18 +504,20 @@ function setFavicon(hot) {
 
 // Everything the user should act on now: pending permissions/questions, sessions closed without
 // warning, API errors and tools failing in a loop. Requests first (they block an agent), then by age.
-function attentionItems() {
+const notices = () => splitNotices(allNotices(), S.dismissed, (sid) => visibleSession(S.sessions.get(sid)));
+const attentionItems = () => notices().shown;
+function allNotices() {
   const items = [];
   for (const q of S.requests.values()) {
     const s = S.sessions.get(q.session_id);
-    if (shownSession(s) && !CLOSED.has(s.state)) items.push({ kind: 'request', sev: 'warn', ts: q.created_at, q, sid: q.session_id, aid: q.agent_id });
+    if (s && !CLOSED.has(s.state)) items.push({ kind: 'request', sev: 'warn', ts: q.created_at, q, sid: q.session_id, aid: q.agent_id });
   }
   for (const s of S.sessions.values()) {
-    if (s.state === 'lost' && shownSession(s)) items.push({ kind: 'lost', sev: 'bad', ts: s.ended_at || s.last_event_at, sid: s.session_id, aid: 'main' });
+    if (s.state === 'lost') items.push({ kind: 'lost', sev: 'bad', ts: s.ended_at || s.last_event_at, ended: s.ended_at, sid: s.session_id, aid: 'main' });
   }
   for (const a of S.agents.values()) {
     const s = S.sessions.get(a.session_id);
-    if (!shownSession(s) || CLOSED.has(s.state)) continue;
+    if (!s || CLOSED.has(s.state)) continue;
     if (a.state === 'error') items.push({ kind: 'api', sev: 'bad', ts: a.state_since, a, sid: a.session_id, aid: a.agent_id });
     else if (a.consecutive_failures >= 3 && a.state !== 'finished') items.push({ kind: 'loop', sev: 'bad', ts: a.last_event_at, a, sid: a.session_id, aid: a.agent_id });
   }
@@ -504,14 +569,20 @@ function attentionCard(i) {
     el('div', { class: 'attn-actions' },
       el('div', { class: 'attn-time', text: time }),
       goButton(s),
-      el('button', { type: 'button', class: 'btn', 'data-sid': i.sid, 'data-key': `attn:${i.kind}:${i.sid}:${i.aid}`, text: t('common.detail'), onclick: () => openSession(i.sid, i.aid) })));
+      el('button', { type: 'button', class: 'btn', 'data-sid': i.sid, 'data-key': `attn:${i.kind}:${i.sid}:${i.aid}`, text: t('common.detail'), onclick: () => openSession(i.sid, i.aid) }),
+      el('button', { type: 'button', class: 'btn ghost', 'data-key': 'dismiss:' + noticeKey(i), title: t('attention.dismiss_hint'), text: t('attention.dismiss'), onclick: () => dismissNotice(i) })));
 }
 function renderAttention() {
-  const list = attentionItems();
+  const { shown: list, dismissed } = notices();
   $('attention-title').classList.toggle('warn', list.length > 0);
   $('attention-hint').hidden = list.length === 0;
   $('attn-count').textContent = list.length || '';
-  $('attention').replaceChildren(...(list.length ? list.map(attentionCard) : [el('p', { class: 'calm', text: t('attention.empty') })]));
+  const rows = list.length ? list.map(attentionCard) : [el('p', { class: 'calm', text: t(dismissed.length ? 'attention.empty_dismissed' : 'attention.empty') })];
+  if (dismissed.length) {
+    rows.push(el('div', { class: 'aside-row' }, el('span', { class: 'hint', text: countText('attention.dismissed', dismissed.length) }),
+      el('button', { type: 'button', class: 'btn ghost small', 'data-key': 'restore-notices', text: t('attention.restore'), onclick: restoreNotices })));
+  }
+  $('attention').replaceChildren(...rows);
 }
 // Nav badge on Inicio: how many sessions need you (S2), not how many items.
 function renderNav() {
@@ -544,7 +615,8 @@ function renderHome() {
 const KIND_ORDER = { attention: 0, bad: 1, busy: 2, idle: 3, closed: 4 };
 // Sesiones filter: working (busy, needs you or broken), waiting (idle, open) and ended (closed or
 // lost). The choice is remembered in localStorage "huddle.sfilter".
-const SFILTERS = ['working', 'waiting', 'ended', 'all'];
+// "hidden" holds the sessions the user put away; no other filter counts them.
+const SFILTERS = ['working', 'waiting', 'ended', 'all', 'hidden'];
 function sessionBucket(s, st) {
   if (CLOSED.has(s.state)) return 'ended';
   return st.kind === 'idle' ? 'waiting' : 'working';
@@ -560,19 +632,21 @@ function setSessionFilter(f) {
 function renderSessions() {
   const all = [...S.sessions.values()].filter(shownSession).map((s) => {
     const st = sessionStatus(s);
-    return { s, st, bucket: sessionBucket(s, st) };
+    return { s, st, bucket: visibleSession(s) ? sessionBucket(s, st) : 'hidden' };
   });
   const hiddenN = S.sessions.size - all.length;
-  const counts = { working: 0, waiting: 0, ended: 0, all: all.length };
-  for (const x of all) counts[x.bucket]++;
+  const counts = { working: 0, waiting: 0, ended: 0, all: 0, hidden: 0 };
+  for (const x of all) { counts[x.bucket]++; if (x.bucket !== 'hidden') counts.all++; }
+  document.querySelector('[data-sfilter="hidden"]').hidden = !counts.hidden;
+  if (S.loaded && S.sfilter === 'hidden' && !counts.hidden) setSessionFilter('all');
   for (const f of SFILTERS) $('sf-' + f).textContent = String(counts[f]);
-  const shown = S.sfilter === 'all' ? all : all.filter((x) => x.bucket === S.sfilter);
+  const shown = S.sfilter === 'all' ? all.filter((x) => x.bucket !== 'hidden') : all.filter((x) => x.bucket === S.sfilter);
   $('session-count').textContent = (counts.working + counts.waiting) || '';
   const box = $('sessions');
   const hiddenNote = hiddenN ? el('p', { class: 'hint', text: t(hiddenN === 1 ? 'sessions.hidden_one' : 'sessions.hidden', { n: hiddenN }) }) : null;
   if (!S.sessions.size) { box.replaceChildren(welcome()); return; }
   if (!shown.length) {
-    const empty = { working: t('sessions.empty_working'), waiting: t('sessions.empty_waiting'), ended: t('sessions.empty_ended') }[S.sfilter] || '';
+    const empty = { working: t('sessions.empty_working'), waiting: t('sessions.empty_waiting'), ended: t('sessions.empty_ended'), all: t('sessions.empty_all') }[S.sfilter] || '';
     box.replaceChildren(...[hiddenNote, all.length ? el('div', { class: 'empty', text: empty }) : null].filter(Boolean));
     return;
   }
@@ -621,7 +695,8 @@ function sessionCard(s, st) {
       el('span', { class: 'stats' }, t(tools === 1 ? 'card.actions_one' : 'card.actions', { n: tools }), errors ? el('span', { class: 'bad', text: ' · ' + t(errors === 1 ? 'card.errors_one' : 'card.errors', { n: errors }) }) : null,
         main && s.started_at ? ' · ' + t('card.open_for', { d: dur(nowNs() - s.started_at) }) : null),
       goButton(s, st.kind === 'attention' || st.kind === 'bad'),
-      el('button', { type: 'button', class: 'btn ghost small', 'data-key': 'detail:' + s.session_id, text: t('common.detail'), onclick: stop(() => openSession(s.session_id, 'main')) })));
+      el('button', { type: 'button', class: 'btn ghost small', 'data-key': 'detail:' + s.session_id, text: t('common.detail'), onclick: stop(() => openSession(s.session_id, 'main')) }),
+      hideButton(s)));
 }
 function welcome() {
   return el('div', { class: 'welcome' },
@@ -751,7 +826,7 @@ function renderDetailLive() {
     el('span', { class: 'sub', text: a.description || (a.agent_id === 'main' ? t('detail.main_hint') : '') }),
     extra);
   live.replaceChildren(
-    el('div', { class: 'detail-actions' }, pill(st), el('span', { class: 'meta', text: t('detail.since_last', { d: ago(s.last_event_at) }) }), el('span', { class: 'spacer' }), goButton(s)),
+    el('div', { class: 'detail-actions' }, pill(st), el('span', { class: 'meta', text: t('detail.since_last', { d: ago(s.last_event_at) }) }), el('span', { class: 'spacer' }), goButton(s), hideButton(s, 'btn')),
     nowBox(s),
     el('section', {}, el('h2', { text: t('detail.agents', { n: active.length }) }),
       el('div', { class: 'agent-list' }, active.map((a) => row(a)))),
@@ -1247,6 +1322,8 @@ async function init() {
   applyTheme(THEMES.includes(th) ? th : 'dark');
   $('theme-btn').addEventListener('click', () => applyTheme(THEMES[(THEMES.indexOf(document.documentElement.dataset.theme) + 1) % 3]));
   $('backup-btn').addEventListener('click', backupNow);
+  loadDismissed();
+  window.addEventListener('storage', (ev) => { if (Object.values(DISMISS_KEYS).includes(ev.key)) { loadDismissed(); scheduleRender(); } });
   let sf = 'working';
   try { sf = localStorage.getItem('huddle.sfilter') || sf; } catch { /* default */ }
   setSessionFilter(sf);
