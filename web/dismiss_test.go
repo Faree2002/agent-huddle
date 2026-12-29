@@ -55,7 +55,7 @@ func TestHideAndDismissAreReversibleAndLocal(t *testing.T) {
 		t.Error("index.html: missing the hidden sessions filter")
 	}
 	for _, fn := range []string{"hideSession", "showSession", "dismissNotice", "restoreNotices"} {
-		m := regexp.MustCompile(`(?s)\nfunction ` + fn + `\(.*?\n}\n`).FindString(string(js))
+		m := regexp.MustCompile(`(?s)\nfunction ` + fn + `\(.*?\n}\r?\n`).FindString(string(js))
 		if m == "" {
 			t.Errorf("app.js: missing function %s", fn)
 		} else if strings.Contains(m, "fetch(") {
