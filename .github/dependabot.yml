@@ -1,5 +1,5 @@
 # Dependabot opens a PR when a GitHub Action or a Go dependency has a new version.
-# Version updates go to dev. Security updates always target the default branch (GitHub's rule).
+# GitHub Actions updates go to dev; Go updates and security updates target the default branch.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -12,8 +12,9 @@ updates:
       codeql-action:
         patterns:
           - github/codeql-action/*
+  # No target-branch here: with it, GitHub builds the Go dependency graph from that branch and the
+  # security alerts of the default branch are never refreshed.
   - package-ecosystem: gomod
     directory: /
-    target-branch: dev
     schedule:
       interval: weekly
