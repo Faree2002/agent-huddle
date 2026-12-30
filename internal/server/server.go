@@ -43,6 +43,7 @@ type Server struct {
 
 	hub        *hub
 	uiMu       sync.Mutex
+	codexAsk   sync.Mutex // one query to Codex at a time
 	logMu      sync.Mutex
 	rejectSeen map[string]int
 	stopOnce   sync.Once
@@ -103,6 +104,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/providers", s.handleProviders)
 	mux.HandleFunc("GET /api/diagnostics", s.handleDiagnostics)
 	mux.HandleFunc("GET /api/hooks", s.handleHooks)
+	mux.HandleFunc("GET /api/limits", s.handleLimits)
+	mux.HandleFunc("POST /api/limits/codex", s.handleCodexLimits)
 	mux.HandleFunc("POST /api/backup", s.handleBackup)
 	mux.HandleFunc("POST /api/feedback", s.handleFeedback)
 	mux.HandleFunc("POST /api/diagnostics/export", s.handleDiagnosticsExport)

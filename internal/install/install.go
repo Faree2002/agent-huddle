@@ -108,7 +108,11 @@ func installWith(settingsPath string, entryFor func(event string) (map[string]an
 
 // Uninstall removes only Huddle's entries; everything else is left untouched.
 func Uninstall(settingsPath string, dryRun bool) (*Result, error) {
-	return modify(settingsPath, dryRun, func(hooks *ordered, r *Result) error {
+	return modifyRoot(settingsPath, dryRun, func(root, hooks *ordered, r *Result) error {
+		if cur, ok := root.vals["statusLine"]; ok && ourStatusLine(cur) {
+			root.delete("statusLine")
+			r.Removed = append(r.Removed, "statusLine")
+		}
 		for _, ev := range append([]string(nil), hooks.keys...) {
 			groups, err := hooks.array(ev)
 			if err != nil {
