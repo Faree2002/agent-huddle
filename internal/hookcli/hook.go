@@ -19,11 +19,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/Faree2002/agent-huddle/internal/config"
 	"github.com/Faree2002/agent-huddle/internal/core"
+	"github.com/Faree2002/agent-huddle/internal/proc"
 	"github.com/Faree2002/agent-huddle/internal/providers"
 )
 
@@ -54,6 +56,17 @@ func ParseProvider(args []string) string {
 	return ""
 }
 
+// SpoolFirst is the hook argument for a single event the provider always runs synchronously: the
+// event goes to the spool, so the AI tool never waits for the network.
+const SpoolFirst = "--spool-first"
+
+// agentProcess is implemented by adapters whose provider runs hooks through a shell: the hook's
+// parent is then that shell, so the session's process is looked up by name among the ancestors.
+type agentProcess interface{ AgentProcess() string }
+
+// findAncestor is replaced in tests.
+var findAncestor = proc.Ancestor
+
 // Run executes the forwarder. It returns nothing on purpose: every failure path ends in exit 0.
 func Run(stdin io.Reader, args []string) {
 	start := time.Now().UnixNano()
@@ -70,6 +83,10 @@ func Run(stdin io.Reader, args []string) {
 	ad, ok := providers.Get(declared)
 	if !ok {
 		return
+	}
+	// Before reading stdin: the shell that started this hook may exit at any moment.
+	if ap, ok := ad.(agentProcess); ok {
+		env.PPID = findAncestor(ap.AgentProcess())
 	}
 	raw, err := io.ReadAll(io.LimitReader(stdin, maxStdin))
 	if err != nil || len(bytes.TrimSpace(raw)) == 0 {
@@ -93,7 +110,7 @@ func Run(stdin io.Reader, args []string) {
 		}
 		cfg = &config.Config{DataDir: dir, Port: config.DefaultPort, Listen: "127.0.0.1"}
 	}
-	if ad.Delivery() == core.DeliveryPost && post(cfg, body) {
+	if ad.Delivery() == core.DeliveryPost && !slices.Contains(args, SpoolFirst) && post(cfg, body) {
 		return
 	}
 	spool(cfg, body, start)
