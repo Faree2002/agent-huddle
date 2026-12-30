@@ -441,6 +441,11 @@ func (a *applier) rules(fresh bool) error {
 		}
 		// The tool ran → a pending permission for it was granted (by someone: terminal, Remote Control, rule).
 		res := "approved"
+		if e.ToolUseID == "" && !ok && e.ToolCategory == core.ToolAgentSpawn {
+			if err := a.stopRejectedSubagent(); err != nil {
+				return err
+			}
+		}
 		if e.ToolUseID == "" {
 			// Without call ids, two calls of one tool are told apart by what they act on, and a
 			// request nobody could name only closes, without saying how.
@@ -746,6 +751,24 @@ func (a *applier) nameAskingTool() error {
 		return nil
 	}
 	return rows.Err()
+}
+
+// stopRejectedSubagent finishes the subagent that was waiting for a permission when the call that
+// started it failed: the user said no, and Copilot does not report that the subagent ended. With
+// several waiting there is no telling which one, so nothing changes.
+func (a *applier) stopRejectedSubagent() error {
+	e := a.e
+	var n int
+	var id string
+	if err := a.tx.QueryRow(`SELECT count(*),coalesce(max(agent_id),'') FROM agents WHERE session_id=? AND parent_agent_id=? AND state=?`,
+		e.SessionID, e.AgentID, StateWaitingPermission).Scan(&n, &id); err != nil || n != 1 {
+		return err
+	}
+	if err := a.exec(`UPDATE requests SET resolved_at=?,resolution='closed_without_tool',resolution_confirmed=0
+		WHERE resolved_at IS NULL AND session_id=? AND agent_id=? AND kind='permission'`, e.HookTS, e.SessionID, id); err != nil {
+		return err
+	}
+	return a.setState(id, StateFinished, `current_tool='',current_tool_use_id='',current_detail='',ended_at=?`, e.HookTS)
 }
 
 // askingWindow is how long before asking for permission a tool may have started.

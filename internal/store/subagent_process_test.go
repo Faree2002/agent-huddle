@@ -72,6 +72,16 @@ func TestSubagentThatLooksLikeASession(t *testing.T) {
 		t.Errorf("sesiones y subagente = %s", got)
 	}
 
+	// Rejected with Esc: Copilot only says that the call that started the subagent failed.
+	apply("main-1", core.MainAgent, "PreToolUse", core.ToolStarted, "Agent", core.ToolAgentSpawn, nil)
+	apply("call_5", "call_5", "UserPromptSubmit", core.AgentStarted, "", "", nil)
+	apply("call_5", "call_5", "PreToolUse", core.ToolStarted, "Read", core.ToolFileRead, win)
+	apply("main-1", core.MainAgent, "Notification", core.PermissionRequest, "", "", map[string]any{"target": `C:\Windows\win.ini`})
+	apply("main-1", core.MainAgent, "PostToolUseFailure", core.ToolFailed, "Agent", core.ToolAgentSpawn, nil)
+	if got := str(`SELECT state||' '||(SELECT resolution||resolution_confirmed FROM requests WHERE agent_id='call_5') FROM agents WHERE agent_id='call_5'`); got != "finished closed_without_tool0" {
+		t.Errorf("rechazado con Esc = %q", got)
+	}
+
 	// Two commands at once: finishing one must not answer the other.
 	one, two := map[string]any{"command": "exit 5"}, map[string]any{"command": "exit 6"}
 	apply("main-1", core.MainAgent, "PreToolUse", core.ToolStarted, "Bash", core.ToolShell, one)
