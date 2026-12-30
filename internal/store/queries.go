@@ -399,6 +399,11 @@ func (s *Store) requests(where string, args ...any) ([]Request, error) {
 	return out, rows.Err()
 }
 
+// OpenRequests returns the session's requests still waiting for the user, oldest first.
+func (s *Store) OpenRequests(sessionID string) ([]Request, error) {
+	return s.requests(`WHERE resolved_at IS NULL AND session_id=? ORDER BY id`, sessionID)
+}
+
 // AllRequests is used by tests and the history view.
 func (s *Store) AllRequests() ([]Request, error) { return s.requests(`ORDER BY id`) }
 

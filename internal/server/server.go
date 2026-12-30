@@ -64,6 +64,9 @@ type Server struct {
 	RestoreBackup func(path string) error
 	LastRestore   *RestoreNote
 	repairMu      sync.Mutex // one repair at a time
+	// Notify shows a desktop notification; only the Windows app sets it (before Run). It must not block.
+	Notify  func(Notice)
+	notices noticeState
 	// lanAddrs lists the PC's private addresses for the pairing QR (LANAddrs; replaced in tests).
 	lanAddrs func() []string
 	// LostGrace: a session is only marked lost if its process is gone AND it was quiet this long.
@@ -93,6 +96,7 @@ func New(cfg *config.Config, st *store.Store, token string, static fs.FS, versio
 		hub: newHub(), stop: make(chan struct{}), LostGrace: 20 * time.Second, rejectSeen: map[string]int{},
 		spoolFails: map[string]int{}}
 	s.ingestFn = s.ingest
+	s.notices = newNoticeState()
 	s.lanAddrs = LANAddrs
 	return s
 }
@@ -117,6 +121,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/backup", s.handleBackup)
 	mux.HandleFunc("GET /api/backups", s.handleBackups)
 	mux.HandleFunc("POST /api/restore", s.handleRestore)
+	mux.HandleFunc("GET /api/notify", s.handleNotifyGet)
+	mux.HandleFunc("POST /api/notify", s.handleNotifySet)
 	mux.HandleFunc("POST /api/doctor", s.handleDoctor)
 	mux.HandleFunc("POST /api/doctor/fix", s.handleDoctorFix)
 	mux.HandleFunc("POST /api/feedback", s.handleFeedback)
@@ -233,6 +239,9 @@ func (s *Server) ingest(env core.Envelope, origin string) error {
 		}
 		if !dup {
 			s.broadcastSession(e.SessionID, id)
+			if origin == core.OriginLive {
+				s.watchRequests(e.SessionID, s.notices.delay)
+			}
 		}
 	}
 	return nil

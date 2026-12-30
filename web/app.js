@@ -422,6 +422,28 @@ async function restoreBackup(name) {
   } catch { note('restore-note', t('restore.error'), true); }
 }
 
+// ---------- Windows notifications (Ajustes → Avisos, only on this PC) ----------
+async function loadNotify() {
+  let d = {};
+  try { d = await (await fetch('api/notify')).json(); } catch { /* shown as not available */ }
+  $('notify').hidden = !d.available;
+  $('notify-app-only').hidden = !!d.available;
+  $('notify-on').checked = !!d.on;
+}
+async function saveNotify(body) {
+  try {
+    const r = await localJSON('api/notify', body);
+    if (!r.ok) throw new Error(String(r.status));
+    if (body.sample) toast(t('notify.sent'));
+  } catch { toast(t('notify.error'), true); }
+  loadNotify();
+}
+// The sessions hidden in the app window do not notify either. Only that window says which ones: a
+// browser on this PC has its own list.
+function sendHidden() {
+  if (S.local && window.chrome?.webview) localJSON('api/notify', { hidden: [...S.hiddenSess] }).catch(() => {});
+}
+
 // ---------- review and repair (Ajustes, only on this PC) ----------
 function showDoctor(items) {
   const n = items.filter((i) => i.level === 'fail').length;
@@ -527,6 +549,7 @@ function loadDismissed() {
 }
 function saveDismissed(field, ids) {
   S[field] = ids;
+  if (field === 'hiddenSess') sendHidden();
   try { localStorage.setItem(DISMISS_KEYS[field], JSON.stringify([...ids])); } catch { /* storage unavailable */ }
 }
 function forgetEndedNotices() {
@@ -1470,6 +1493,9 @@ async function enterSection(kind) {
       $('maint-pc-only').hidden = S.local;
       if (S.local) await loadBackups();
       break;
+    case 'notify':
+      await loadNotify();
+      break;
     case 'doctor':
       $('doctor').hidden = !S.local;
       $('doctor-pc-only').hidden = S.local;
@@ -1497,6 +1523,8 @@ async function init() {
   applyTheme(THEMES.includes(th) ? th : 'dark');
   $('theme-btn').addEventListener('click', () => applyTheme(THEMES[(THEMES.indexOf(document.documentElement.dataset.theme) + 1) % 3]));
   $('backup-btn').addEventListener('click', backupNow);
+  $('notify-on').addEventListener('change', (ev) => saveNotify({ on: ev.target.checked }));
+  $('notify-sample').addEventListener('click', () => saveNotify({ sample: true }));
   $('doctor-btn').addEventListener('click', () => runDoctor());
   document.querySelectorAll('[data-feedback]').forEach((b) => b.addEventListener('click', () => openFeedback(b.dataset.feedback)));
   $('diag-btn').addEventListener('click', exportDiagnostics);
@@ -1516,6 +1544,7 @@ async function init() {
   }));
   document.querySelectorAll('#update-banner [data-update-action]').forEach((b) => b.addEventListener('click', () => updateAction(b.dataset.updateAction)));
   await loadHealth(); // first: Ajustes shows different things on this PC and on a phone
+  sendHidden();
   window.addEventListener('hashchange', () => applyRoute(true));
   applyRoute(false);
 

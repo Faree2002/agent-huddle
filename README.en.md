@@ -31,6 +31,7 @@ It uses no AI model to supervise: it listens to the [hooks](https://code.claude.
 - **Live agents**: main session, subagents and teammates, with the current tool and how long it has run, grouped by Git repository (worktrees together).
 - **Confirmed vs. inferred**: every fact says where it comes from. A parent → subagent link stays *inferred* until Claude Code confirms it.
 - **On-demand detail** per agent, Huddle-only aliases and roles (they never touch Claude), error history and live activity.
+- **Windows notifications**: when an agent waits for your permission or answer and you are not looking at Agent Huddle, you get a notification; click it to open that session. It never shows the command, and you can turn it off in Settings → Notifications.
 - **Phone view on your LAN** (`serve --lan`): scan a one-time QR code from the PC to open it, or use the access code. Separate screens for Home, Sessions, Activity and Settings.
 - **No lost events**: if Huddle is closed, the hook spools events and they are loaded later, marked as *deferred*.
 - **Maintenance without a terminal**: in Settings you can back up the history, go back to a copy and check the installation. Before repairing anything it shows what will change and asks you to confirm.

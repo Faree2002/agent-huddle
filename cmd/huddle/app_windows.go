@@ -21,6 +21,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/Faree2002/agent-huddle/assets/branding"
+	"github.com/Faree2002/agent-huddle/internal/server"
 	"github.com/Faree2002/agent-huddle/internal/update"
 )
 
@@ -109,12 +110,24 @@ func runApp(args []string) error {
 	mgr, closeUpdateLog := newUpdateManager(r.cfg, systray.Quit)
 	defer closeUpdateLog()
 	var restore appRestore
+	var notifier atomic.Pointer[trayNotifier] // set once the tray icon exists
+	win := &appWindow{url: r.url, dataDir: filepath.Join(r.cfg.DataDir, "webview2"), reqs: make(chan struct{}, 1)}
 	tu := &trayUpdates{mgr: mgr}
 	mgr.OnChange = tu.apply
 	if !external {
 		// Before the server starts serving.
 		r.srv.Updates = mgr // the update notice in the UI
 		r.srv.LastRestore = opts.restoreNote()
+		r.srv.Notify = func(n server.Notice) {
+			t := notifier.Load()
+			if t == nil || (n.SessionID != "" && win.inFront()) {
+				return
+			}
+			title, text := noticeText(n)
+			if err := t.show(n.SessionID, title, text); err != nil {
+				r.srv.Log.Printf("avisos: %v", err)
+			}
+		}
 		r.srv.RestoreBackup = func(path string) error {
 			if mgr.Status().State == update.StateInstalling {
 				return errors.New("se está instalando una actualización")
@@ -136,7 +149,6 @@ func runApp(args []string) error {
 		}()
 	}
 
-	win := &appWindow{url: r.url, dataDir: filepath.Join(r.cfg.DataDir, "webview2"), reqs: make(chan struct{}, 1)}
 	go win.loop()
 	go func() {
 		for {
@@ -195,7 +207,18 @@ func runApp(args []string) error {
 		// (not when the installer or update-apply asked the app to quit: they are updating it).
 		exitInstall(quitRequested.Load(), mgr.OnExit)
 	})
-	systray.Run(func() { trayReady(r, win, tu) }, exit)
+	systray.Run(func() {
+		trayReady(r, win, tu)
+		if external {
+			return
+		}
+		t, err := newTrayNotifier(func(id string) { win.ShowPanel(sessionPanel(id)) })
+		if err != nil {
+			r.srv.Log.Printf("avisos: %v", err)
+			return
+		}
+		notifier.Store(t)
+	}, exit)
 	exit()
 	return nil
 }
