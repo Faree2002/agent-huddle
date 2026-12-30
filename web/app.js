@@ -760,7 +760,7 @@ function summary(e) {
     case 'tool.failed': return t('ev.fail', { tool: e.tool_name, error: d.error || '' });
     case 'permission.requested': return t('ev.permission.requested', { what: toolVerb(e.tool_name, 'inf'), target: tg });
     case 'permission.denied': return t('ev.permission.denied', { tool: e.tool_name });
-    case 'notification': return t('ev.notification', { text: d.message || d.notification_type || '' });
+    case 'notification': return d.error ? (d.error === 'rate_limit' ? t('attn.limit') : t('ev.retry')) : t('ev.notification', { text: d.message || d.notification_type || '' });
     case 'agent.started': return t('ev.agent.started', { type: e.agent_type || '' });
     case 'agent.stopped': return t('ev.agent.stopped', { text: d.last_message || '' });
     case 'agent.idle': return t('ev.agent.idle', { name: d.teammate_name || '' });

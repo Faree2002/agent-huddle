@@ -50,7 +50,7 @@ func (Adapter) Capabilities() core.CapabilitySet {
 		core.CapObserveTurns:        partial("Copilot no avisa si lo cortás con Esc: la sesión figura trabajando hasta el próximo pedido"),
 		core.CapObserveTools:        ok,
 		core.CapObserveToolFailures: ok,
-		core.CapObserveErrors:       ok,
+		core.CapObserveErrors:       partial("Copilot avisa cada reintento, pero no cuándo se rinde"),
 		core.CapObservePermissions:  partial("Copilot avisa cuando pide permiso, pero no cuando se lo rechazan: el pedido se cierra con el evento siguiente"),
 		core.CapObserveQuestions:    partial("Se ve la pregunta si Copilot la hace con su herramienta ask_user"),
 		core.CapObserveSubagents:    partial("Copilot informa a cada subagente como otra sesión: Huddle lo une a la sesión que corre en el mismo proceso"),
@@ -68,7 +68,7 @@ func (Adapter) Capabilities() core.CapabilitySet {
 }
 
 var topKeys = []string{"session_id", "sessionId", "cwd", "transcript_path", "hook_event_name", "timestamp", "source",
-	"reason", "stop_reason", "trigger", "tool_name", "notification_type", "error_context"}
+	"reason", "stop_reason", "trigger", "tool_name", "notification_type", "error_context", "recoverable"}
 
 // foreignKeys are never sent by Copilot in the format Huddle registers.
 var foreignKeys = []string{"turn_id", "prompt_id", "effort", "scratchpad_dir", "tool_use_id", "hookEventName", "toolName"}
@@ -95,12 +95,29 @@ func (Adapter) Slim(raw []byte) ([]byte, error) {
 	}
 	switch e := m["error"].(type) {
 	case string:
-		out["error"] = sanitize.Clean(e, 300)
+		// The error of an MCP or unknown tool may repeat its arguments or its answer.
+		switch ToolCategory(tool) {
+		case core.ToolShell, core.ToolFileEdit, core.ToolFileRead:
+			out["error"] = sanitize.Clean(e, 300)
+		default:
+			out["error"] = "error"
+		}
 	case map[string]any:
 		// The text comes from the model's server and may name the account: only its kind is kept.
 		out["error"] = "api_error"
 		if rateLimited.MatchString(sanitize.Str(e, "message")) {
 			out["error"] = "rate_limit"
+		}
+	}
+	if msg := sanitize.Str(m, "message"); sanitize.Str(m, "notification_type") == "permission_prompt" {
+		// Only what the tool acts on. Path requests of a tool come without its name.
+		for _, p := range []string{"Run command: ", "Edit file: ", "Read file: ", "Fetch URL: ", "Path permission needed: "} {
+			if t, ok := strings.CutPrefix(msg, p); ok {
+				slim.Put(out, "target", t, 1000)
+			}
+		}
+		if t, ok := strings.CutPrefix(msg, "Use MCP tool: "); ok {
+			slim.Put(out, "asking_tool", t, 200)
 		}
 	}
 	if tr, ok := m["tool_result"].(map[string]any); ok && ToolCategory(tool) == core.ToolShell {
@@ -269,15 +286,18 @@ func (Adapter) Normalize(m map[string]any, env core.Envelope) ([]core.Event, err
 				e.Type = core.ToolFailed
 			}
 		}
-		// An error outside the call to the model does not stop the turn.
-		if c := sanitize.Str(m, "error_context"); name == "ErrorOccurred" && c != "" && c != "model_call" {
+		// Copilot marks as recoverable every attempt, even the last one before giving up: that is not
+		// proof that the turn failed. Nor is an error outside the call to the model.
+		rec, _ := m["recoverable"].(bool)
+		if c := sanitize.Str(m, "error_context"); name == "ErrorOccurred" && (rec || c != "" && c != "model_call") {
 			e.Type = core.Notification
 		}
 	case "Notification":
 		slim.Put(d, "notification_type", sanitize.Str(m, "notification_type"), 60)
-		// It does not say which tool asks: it is the one that just started.
 		if sanitize.Str(m, "notification_type") == "permission_prompt" {
 			e.Type, e.Status = core.PermissionRequest, core.StatusPending
+			slim.Put(d, "target", sanitize.Str(m, "target"), 1000)
+			slim.Put(d, "description", sanitize.Str(m, "asking_tool"), 200)
 		}
 	}
 	if len(d) > 0 {

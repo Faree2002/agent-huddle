@@ -95,13 +95,37 @@ func (Adapter) Slim(raw []byte) ([]byte, error) {
 	if tr, ok := m["tool_response"].(map[string]any); ok {
 		res := map[string]any{"_slim": true}
 		if e, ok := tr["error"].(map[string]any); ok {
-			res["error"] = sanitize.Clean(sanitize.FirstNonEmpty(sanitize.Str(e, "message"), "error"), 300)
+			res["error"] = sanitize.Clean(sanitize.FirstNonEmpty(sanitize.Str(e, "type"), "error"), 100)
+			// The error of an MCP or unknown tool repeats its arguments and its answer.
+			switch c := ToolCategory(sanitize.Str(m, "tool_name")); c {
+			case core.ToolShell, core.ToolFileEdit, core.ToolFileRead:
+				slim.Put(res, "error", sanitize.Str(e, "message"), 300)
+			}
 		} else if s, _ := tr["llmContent"].(string); sanitize.Str(m, "tool_name") == "run_shell_command" {
 			if x := shellFailed.FindStringSubmatch(s); x != nil {
 				res["error"] = "exit code " + x[1]
 			}
 		}
 		out["tool_response"] = res
+	}
+	if det, ok := m["details"].(map[string]any); ok {
+		// Only what the tool acts on: the rest holds the files' contents.
+		ask := map[string]any{}
+		slim.Scalars(ask, det, "type")
+		switch sanitize.Str(det, "type") {
+		case "exec":
+			slim.Put(ask, "target", sanitize.Str(det, "command"), 1000)
+		case "edit":
+			slim.Put(ask, "target", sanitize.Str(det, "filePath"), 500)
+		case "info":
+			if us, _ := det["urls"].([]any); len(us) > 0 {
+				u, _ := us[0].(string)
+				slim.Put(ask, "target", u, 500)
+			}
+		case "mcp":
+			slim.Put(ask, "tool", "mcp_"+sanitize.Str(det, "serverName")+"_"+sanitize.Str(det, "toolName"), 200)
+		}
+		out["details"] = ask
 	}
 	return slim.Marshal(out, raw)
 }
@@ -236,9 +260,13 @@ func (Adapter) Normalize(m map[string]any, env core.Envelope) ([]core.Event, err
 		}
 	case "Notification":
 		slim.Put(d, "notification_type", sanitize.Str(m, "notification_type"), 60)
-		// It does not say which tool asks: it is the one that just started.
-		if sanitize.Str(m, "notification_type") == "ToolPermission" {
+		ask, _ := m["details"].(map[string]any)
+		// Gemini also "asks for permission" to ask the user something: that is the question itself.
+		if sanitize.Str(m, "notification_type") == "ToolPermission" && sanitize.Str(ask, "type") != "ask_user" {
 			e.Type, e.Status = core.PermissionRequest, core.StatusPending
+			slim.Put(d, "target", sanitize.Str(ask, "target"), 1000)
+			e.ToolName = sanitize.Str(ask, "tool")
+			e.ToolCategory = ToolCategory(e.ToolName)
 		}
 	}
 	if len(d) > 0 {

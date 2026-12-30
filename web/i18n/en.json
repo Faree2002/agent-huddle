@@ -123,6 +123,7 @@
   "ev.session.ended": "The session ended",
   "ev.turn.completed_plain": "Finished",
   "ev.turn.completed": "Finished: {text}",
+  "ev.retry": "Error calling the model; retrying",
   "ev.turn.failed": "Turn ended by an error: {error}",
   "ev.turn.interrupted": "Turn interrupted",
   "ev.permission.requested": "Asked permission to {what}: {target}",

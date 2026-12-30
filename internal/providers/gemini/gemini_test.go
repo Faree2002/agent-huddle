@@ -40,9 +40,9 @@ func TestConformance(t *testing.T) {
 		Foreign:   foreign,
 		ContentProbe: func(secret string) []byte {
 			b, _ := json.Marshal(map[string]any{
-				"session_id": "s", "timestamp": "2026-12-30T01:44:17.980Z", "hook_event_name": "AfterTool", "tool_name": "write_file",
+				"session_id": "s", "timestamp": "2026-12-30T01:44:17.980Z", "hook_event_name": "AfterTool", "tool_name": "mcp_db_query",
 				"tool_input":    map[string]any{"file_path": ".env", "content": conformance.ContentMarker + " " + secret},
-				"tool_response": map[string]any{"llmContent": conformance.ContentMarker, "returnDisplay": map[string]any{"newContent": conformance.ContentMarker}},
+				"tool_response": map[string]any{"error": map[string]any{"type": "mcp_tool_error", "message": conformance.ContentMarker}, "llmContent": conformance.ContentMarker, "returnDisplay": map[string]any{"newContent": conformance.ContentMarker}},
 				"details":       map[string]any{"originalContent": conformance.ContentMarker},
 				"prompt":        "usa " + secret,
 			})

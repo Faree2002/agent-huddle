@@ -233,11 +233,7 @@ func EnableHooks(settingsPath string, dryRun bool) (*Result, error) {
 	})
 }
 
-func modify(settingsPath string, dryRun bool, f func(*ordered, *Result) error) (*Result, error) {
-	return modifyRoot(settingsPath, dryRun, func(_, hooks *ordered, r *Result) error { return f(hooks, r) })
-}
-
-// modifyRoot is modify with access to the top-level settings object as well as "hooks".
+// modifyRoot edits a settings file, with a backup: f gets the top-level object and its "hooks".
 func modifyRoot(settingsPath string, dryRun bool, f func(root, hooks *ordered, r *Result) error) (*Result, error) {
 	// If settings.json is a symlink (dotfile managers), edit the real file so the link survives.
 	if real, err := filepath.EvalSymlinks(settingsPath); err == nil {

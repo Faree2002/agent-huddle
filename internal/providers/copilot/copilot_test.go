@@ -39,7 +39,7 @@ func TestConformance(t *testing.T) {
 		Foreign:   foreign,
 		ContentProbe: func(secret string) []byte {
 			b, _ := json.Marshal(map[string]any{
-				"session_id": "s", "timestamp": "2026-12-30T01:44:17.980Z", "hook_event_name": "PostToolUse", "tool_name": "Write",
+				"session_id": "s", "timestamp": "2026-12-30T01:44:17.980Z", "hook_event_name": "PostToolUse", "tool_name": "mcp__db__query", "error": conformance.ContentMarker,
 				"tool_input":  map[string]any{"path": ".env", "file_text": conformance.ContentMarker + " " + secret},
 				"tool_result": map[string]any{"text_result_for_llm": conformance.ContentMarker},
 				"prompt":      "usa " + secret,
@@ -77,7 +77,7 @@ func TestCapturedSession(t *testing.T) {
 		if e.TimestampSource != "provider" || e.HookTS < 1e18 {
 			t.Errorf("%s: hora %d (%s)", e.ProviderEvent, e.HookTS, e.TimestampSource)
 		}
-		if e.Type == core.TurnFailed && e.Detail["error"] != "rate_limit" {
+		if e.ProviderEvent == "ErrorOccurred" && e.Detail["error"] != "rate_limit" {
 			t.Errorf("error = %v", e.Detail)
 		}
 		if sub := e.AgentID != core.MainAgent; sub != (e.ProviderSessionID == "call_4") || sub != e.SessionFromProcess {
@@ -85,7 +85,7 @@ func TestCapturedSession(t *testing.T) {
 		}
 	}
 	for typ, want := range map[core.EventType]int{core.ToolStarted: 6, core.ToolCompleted: 3, core.ToolFailed: 3, core.PermissionRequest: 2,
-		core.TurnStarted: 1, core.TurnCompleted: 1, core.AgentStarted: 1, core.AgentStopped: 1, core.TurnFailed: 1} {
+		core.TurnStarted: 1, core.TurnCompleted: 1, core.AgentStarted: 1, core.AgentStopped: 1, core.TurnFailed: 0, core.Notification: 1} {
 		if count[typ] != want {
 			t.Errorf("%s = %d, se esperaban %d", typ, count[typ], want)
 		}
