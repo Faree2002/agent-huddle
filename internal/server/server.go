@@ -241,6 +241,9 @@ func (s *Server) ingest(env core.Envelope, origin string) error {
 			s.broadcastSession(e.SessionID, id)
 			if origin == core.OriginLive {
 				s.watchRequests(e.SessionID, s.notices.delay)
+				if e.StillWaiting {
+					s.announceWaiting(e.SessionID)
+				}
 			}
 		}
 	}

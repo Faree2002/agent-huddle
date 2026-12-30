@@ -55,6 +55,9 @@ type ProviderInfo struct {
 	Status         string   `json:"status"` // "stable" | "experimental"
 	TestedVersions []string `json:"tested_versions"`
 	Docs           string   `json:"docs"` // where the integration was verified
+	// ReportsWaiting: the provider says when a permission is still unanswered (Event.StillWaiting).
+	// Without it, an approved command that is still running looks the same as an unanswered one.
+	ReportsWaiting bool `json:"-"`
 }
 
 // Adapter is the contract every provider integration implements. Adapters are compiled in and

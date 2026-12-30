@@ -380,7 +380,7 @@
   "settings.notify": "Avisos",
   "settings.notify_hint": "Que Windows te avise cuando un agente te necesita.",
   "notify.title": "Avisos de Windows",
-  "notify.text": "Llega un aviso cuando un agente espera tu permiso o te hace una pregunta y no estás mirando Agent Huddle. No muestra el comando ni el archivo. Las sesiones y los proveedores ocultos no avisan.",
+  "notify.text": "Llega un aviso cuando un agente espera tu permiso o te hace una pregunta y no estás mirando Agent Huddle. No muestra el comando ni el archivo. Las sesiones y los proveedores ocultos no avisan. Con Codex, Gemini CLI y Copilot CLI puede llegar uno aunque ya hayas aprobado, si el comando tarda.",
   "notify.on": "Avisarme cuando un agente me necesita",
   "notify.sample": "Mostrar un aviso de prueba",
   "notify.app_only": "Los avisos se configuran desde la app de Agent Huddle en Windows.",

@@ -35,11 +35,14 @@ func (n *notifier) event(age time.Duration, origin string, session, event, extra
 	}
 }
 
+const stillWaiting = `,"notification_type":"permission_prompt","message":"x"`
+
 const secretAsk = `,"tool_name":"Bash","tool_use_id":"t1","tool_input":{"command":"deploy --secret"}`
 
 func (n *notifier) ask(age time.Duration, origin string, session string) {
 	n.t.Helper()
 	n.event(age, origin, session, "PermissionRequest", secretAsk)
+	n.event(0, origin, session, "Notification", stillWaiting)
 }
 
 // check runs what was scheduled and returns the new notices.
@@ -62,21 +65,36 @@ func TestNotifiesOnceWhenAnAgentWaits(t *testing.T) {
 	if strings.Contains(fmt.Sprintf("%+v", got[0]), "deploy") {
 		t.Error("the notice carries the command")
 	}
-	n.event(0, core.OriginLive, "s1", "Notification", `,"message":"x"`)
+	n.event(0, core.OriginLive, "s1", "Notification", stillWaiting)
 	if got := n.check(); len(got) != 0 {
 		t.Errorf("announced again: %+v", got)
 	}
 }
 
-func TestNotifyWaitsForAQuickAnswer(t *testing.T) {
+// Approving sends no event: until the command ends, the request looks open.
+func TestAnApprovedLongCommandDoesNotNotify(t *testing.T) {
 	n := newNotifier(t)
-	n.ask(0, core.OriginLive, "s1")
+	n.event(20*time.Second, core.OriginLive, "s1", "PermissionRequest", secretAsk)
+	n.event(0, core.OriginLive, "s1", "Notification", `,"notification_type":"idle_prompt"`)
+	if got := n.check(); len(got) != 0 {
+		t.Errorf("notified without Claude Code saying it still waits: %+v", got)
+	}
+}
+
+func TestNotifiesAQuestionUnlessItIsAnsweredQuickly(t *testing.T) {
+	const q = `,"tool_name":"AskUserQuestion","tool_use_id":"q1","tool_input":{"questions":[{"question":"A?"}]}`
+	n := newNotifier(t)
+	n.event(0, core.OriginLive, "s1", "PreToolUse", q)
 	if got := n.check(); len(got) != 0 || len(n.pending) != 1 {
 		t.Fatalf("too soon: %+v, %d checks left", got, len(n.pending))
 	}
-	n.event(0, core.OriginLive, "s1", "PostToolUse", secretAsk)
+	n.event(0, core.OriginLive, "s1", "PostToolUse", q)
 	if got := n.check(); len(got) != 0 {
 		t.Errorf("already answered: %+v", got)
+	}
+	n.event(4*time.Second, core.OriginLive, "s2", "PreToolUse", q)
+	if got := n.check(); len(got) != 1 || !got[0].Question {
+		t.Errorf("unanswered question: %+v", got)
 	}
 }
 

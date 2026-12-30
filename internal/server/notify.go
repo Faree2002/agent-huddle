@@ -48,12 +48,24 @@ func (s *Server) watchRequests(sessionID string, after time.Duration) {
 		return
 	}
 	s.notices.waiting[sessionID] = true
-	s.notices.schedule(after, func() { s.checkRequests(sessionID) })
+	s.notices.schedule(after, func() { s.checkRequests(sessionID, false) })
 }
 
-func (s *Server) checkRequests(sessionID string) {
+// announceWaiting is for the providers that report themselves that a permission is still unanswered.
+func (s *Server) announceWaiting(sessionID string) {
+	if s.Notify != nil && s.Cfg.NotificationsEnabled() {
+		s.notices.schedule(0, func() { s.checkRequests(sessionID, true) })
+	}
+}
+
+// checkRequests announces, in a single notice, the requests that nobody answered. No provider
+// reports an approval: when it can report the opposite (ReportsWaiting), a permission is announced
+// only then (stillWaiting), so that a long command already approved stays quiet.
+func (s *Server) checkRequests(sessionID string, stillWaiting bool) {
 	s.notices.mu.Lock()
-	delete(s.notices.waiting, sessionID)
+	if !stillWaiting {
+		delete(s.notices.waiting, sessionID)
+	}
 	hidden := s.notices.hidden[sessionID]
 	s.notices.mu.Unlock()
 	select {
@@ -79,17 +91,22 @@ func (s *Server) checkRequests(sessionID string) {
 		return
 	}
 	n := Notice{SessionID: sessionID, Agent: sess.Provider}
+	reports := false
 	if a, ok := providers.Get(sess.Provider); ok {
-		n.Agent = a.Info().Name
+		n.Agent, reports = a.Info().Name, a.Info().ReportsWaiting
 	}
 	if p, err := s.Store.ProjectOf(sessionID); err == nil && p != nil {
 		if n.Project = p.Alias; n.Project == "" {
 			n.Project = p.Name
 		}
 	}
+	announce := false
 	for _, r := range reqs {
-		age := time.Since(time.Unix(0, r.CreatedAt))
-		if age < s.notices.delay {
+		if reports && r.Kind == "permission" {
+			if !stillWaiting {
+				continue
+			}
+		} else if age := time.Since(time.Unix(0, r.CreatedAt)); age < s.notices.delay {
 			s.watchRequests(sessionID, s.notices.delay-max(age, 0))
 			continue
 		}
@@ -97,10 +114,12 @@ func (s *Server) checkRequests(sessionID string) {
 		seen := s.notices.seen[r.ID]
 		s.notices.seen[r.ID] = true
 		s.notices.mu.Unlock()
-		if !seen && age < s.notices.tooLate {
-			n.Question = r.Kind == "question"
-			s.Notify(n)
+		if !seen && time.Since(time.Unix(0, r.CreatedAt)) < s.notices.tooLate {
+			announce, n.Question = true, r.Kind == "question"
 		}
+	}
+	if announce {
+		s.Notify(n)
 	}
 }
 
