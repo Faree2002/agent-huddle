@@ -440,8 +440,9 @@ func checkDatabase(cfg *config.Config) finding {
 
 type spoolInfo struct {
 	pending int
+	fullest int // pending events of the fullest folder: each has its own cap
 	bytes   int64
-	corrupt []string
+	corrupt []string // full paths
 	bad     int
 }
 
@@ -462,7 +463,7 @@ func scanSpool(dir string) (spoolInfo, error) {
 		}
 		si.bytes += int64(len(b))
 		if !server.SpoolEntryValid(b) {
-			si.corrupt = append(si.corrupt, e.Name())
+			si.corrupt = append(si.corrupt, filepath.Join(dir, e.Name()))
 		}
 	}
 	if bad, err := os.ReadDir(filepath.Join(dir, "bad")); err == nil {
@@ -471,9 +472,30 @@ func scanSpool(dir string) (spoolInfo, error) {
 	return si, nil
 }
 
+// scanSpools adds up every spool folder. The error is about ours: the others are optional.
+func scanSpools(cfg *config.Config) (spoolInfo, error) {
+	var sum spoolInfo
+	var first error
+	for i, dir := range cfg.SpoolDirs() {
+		si, err := scanSpool(dir)
+		if i == 0 {
+			first = err
+		}
+		sum.pending += si.pending
+		sum.fullest = max(sum.fullest, si.pending)
+		sum.bytes += si.bytes
+		sum.corrupt = append(sum.corrupt, si.corrupt...)
+		sum.bad += si.bad
+	}
+	if errors.Is(first, os.ErrNotExist) && sum.pending+sum.bad > 0 {
+		first = nil
+	}
+	return sum, first
+}
+
 func checkSpool(cfg *config.Config) []finding {
 	const area = "Spool"
-	si, err := scanSpool(cfg.SpoolDir())
+	si, err := scanSpools(cfg)
 	if errors.Is(err, os.ErrNotExist) {
 		return []finding{{level: lvOK, area: area, msg: "vacío"}}
 	}
@@ -484,10 +506,10 @@ func checkSpool(cfg *config.Config) []finding {
 	var fs []finding
 	size := fmt.Sprintf("%d eventos pendientes (%.1f MB, tope %d)", si.pending, float64(si.bytes)/(1<<20), limit)
 	switch {
-	case si.pending >= limit:
+	case si.fullest >= limit:
 		fs = append(fs, finding{level: lvFail, area: area, msg: size + ": llegó al tope y los eventos nuevos se pierden",
 			hint: "abrí Agent Huddle para que los ingiera"})
-	case si.pending*5 >= limit*4:
+	case si.fullest*5 >= limit*4:
 		fs = append(fs, finding{level: lvInfo, area: area, msg: size + ": cerca del tope", hint: "abrí Agent Huddle para que los ingiera"})
 	default:
 		fs = append(fs, finding{level: lvOK, area: area, msg: size})
@@ -522,20 +544,20 @@ func applyRepair(w io.Writer, cfg *config.Config, env doctorEnv, r repair) {
 	case repairHooks:
 		repairHookEntries(w, env)
 	case repairSpool:
-		si, err := scanSpool(cfg.SpoolDir())
+		si, err := scanSpools(cfg)
 		if err != nil {
 			fmt.Fprintln(w, "  Spool:", err)
 			return
 		}
 		moved := 0
-		for _, n := range si.corrupt {
-			if err := server.QuarantineSpool(cfg.SpoolDir(), n); err != nil {
-				fmt.Fprintf(w, "  Spool: no se pudo apartar %s: %v\n", n, err)
+		for _, p := range si.corrupt {
+			if err := server.QuarantineSpool(filepath.Dir(p), filepath.Base(p)); err != nil {
+				fmt.Fprintf(w, "  Spool: no se pudo apartar %s: %v\n", p, err)
 				continue
 			}
 			moved++
 		}
-		fmt.Fprintf(w, "  Spool: %d archivo(s) dañado(s) apartados en %s\n", moved, filepath.Join(cfg.SpoolDir(), "bad"))
+		fmt.Fprintf(w, "  Spool: %d archivo(s) dañado(s) apartados en spool%cbad\n", moved, filepath.Separator)
 	case repairDisabled:
 		repairDisableAll(w, env)
 	case repairWebView2:

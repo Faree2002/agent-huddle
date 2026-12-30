@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/Faree2002/agent-huddle/internal/config"
@@ -53,7 +52,7 @@ func repairPreview(cfg *config.Config, env doctorEnv, r repair) string {
 	case repairDisabled:
 		return fmt.Sprintf("Archivo: %s\nSe quita \"disableAllHooks\": true. También vuelven a correr los hooks de otros programas.", sp)
 	case repairSpool:
-		return "Los archivos dañados se mueven a " + filepath.Join(cfg.SpoolDir(), "bad") + ". No se borran."
+		return "Los archivos dañados se mueven a la carpeta \"bad\" que está dentro de " + strings.Join(cfg.SpoolDirs(), " y de ") + ". No se borran."
 	}
 	return ""
 }

@@ -180,8 +180,29 @@ func Load() (*Config, error) {
 	return c, nil
 }
 
-func (c *Config) DBPath() string    { return filepath.Join(c.DataDir, "huddle.db") }
-func (c *Config) SpoolDir() string  { return filepath.Join(c.DataDir, "spool") }
+func (c *Config) DBPath() string   { return filepath.Join(c.DataDir, "huddle.db") }
+func (c *Config) SpoolDir() string { return filepath.Join(c.DataDir, "spool") }
+
+// SpoolDirs returns every folder where the hooks may have left events: SpoolDir and, on Windows,
+// its private copies. Windows redirects what a packaged app (such as the Claude desktop app) and
+// the programs it runs write in %LOCALAPPDATA% to a folder of that app, so a hook that believes it
+// writes in SpoolDir leaves the event there.
+func (c *Config) SpoolDirs() []string {
+	dirs := []string{c.SpoolDir()}
+	local := os.Getenv("LOCALAPPDATA")
+	if runtime.GOOS != "windows" || local == "" || !strings.EqualFold(filepath.Clean(c.DataDir), filepath.Join(local, appDirName)) {
+		return dirs
+	}
+	apps, _ := os.ReadDir(filepath.Join(local, "Packages"))
+	for _, a := range apps {
+		d := filepath.Join(local, "Packages", a.Name(), "LocalCache", "Local", appDirName, "spool")
+		if fi, err := os.Lstat(d); err == nil && fi.IsDir() {
+			dirs = append(dirs, d)
+		}
+	}
+	return dirs
+}
+
 func (c *Config) LogDir() string    { return filepath.Join(c.DataDir, "logs") }
 func (c *Config) BackupDir() string { return filepath.Join(c.DataDir, "backups") }
 func (c *Config) TokenPath() string { return filepath.Join(c.DataDir, "token") }

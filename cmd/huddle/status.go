@@ -125,7 +125,13 @@ func printStatus(w io.Writer, cfg *config.Config) {
 		}
 	}
 
-	if n, err := spoolPending(cfg.SpoolDir()); err == nil {
+	n, found := 0, false
+	for _, dir := range cfg.SpoolDirs() {
+		if k, err := spoolPending(dir); err == nil {
+			n, found = n+k, true
+		}
+	}
+	if found {
 		fmt.Fprintf(w, "Spool: %d eventos pendientes de ingesta\n", n)
 	}
 	if _, err := os.Stat(cfg.DBPath()); err == nil {
