@@ -84,7 +84,8 @@ func longPath(p string) string {
 	return windows.UTF16ToString(buf[:n])
 }
 
-// processesAt returns the processes whose executable is exactly exe (full path).
+// processesAt returns the processes whose executable is exactly exe (full long path).
+// A process started through a short (8.3) path is reported by Windows with that path.
 func processesAt(exe string) []uint32 {
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
@@ -100,7 +101,7 @@ func processesAt(exe string) []uint32 {
 		if !strings.EqualFold(windows.UTF16ToString(e.ExeFile[:]), base) {
 			continue
 		}
-		if p, ok := imagePath(e.ProcessID); ok && strings.EqualFold(filepath.Clean(p), exe) {
+		if p, ok := imagePath(e.ProcessID); ok && strings.EqualFold(longPath(p), exe) {
 			out = append(out, e.ProcessID)
 		}
 	}

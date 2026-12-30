@@ -21,6 +21,9 @@ import (
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 {
 		switch {
+		case os.Args[1] == "wait-stdin":
+			_, _ = os.Stdin.Read(make([]byte, 1))
+			os.Exit(0)
 		case os.Args[1] == "cut-update":
 			os.Exit(cutUpdate(os.Args[2], os.Args[3], os.Args[4]))
 		case os.Args[1] == "/S" && os.Getenv("HUDDLE_FAKE_SETUP") != "":

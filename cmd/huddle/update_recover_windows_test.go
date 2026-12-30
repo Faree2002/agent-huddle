@@ -5,11 +5,13 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -132,14 +134,20 @@ func TestAppWaitsForRunningUpdate(t *testing.T) {
 	}
 }
 
-func TestRecoverAtSignInEntry(t *testing.T) {
-	cfg := testConfig(t)
+// useTestRunOnce points the sign-in entry to a key of this test only.
+func useTestRunOnce(t *testing.T) {
+	t.Helper()
 	old := runOnceKey
-	runOnceKey = `Software\AgentHuddleTest-` + filepath.Base(t.TempDir()) + `-` + filepath.Base(cfg.DataDir)
+	runOnceKey = fmt.Sprintf(`Software\AgentHuddleTest-%d-%d`, os.Getpid(), time.Now().UnixNano())
 	t.Cleanup(func() {
 		_ = registry.DeleteKey(registry.CURRENT_USER, runOnceKey)
 		runOnceKey = old
 	})
+}
+
+func TestRecoverAtSignInEntry(t *testing.T) {
+	cfg := testConfig(t)
+	useTestRunOnce(t)
 	dir := `C:\Users\José Pérez\AppData\Local\Programs\AgentHuddle`
 	if err := setRecoverAtSignIn(cfg, dir, true); err != nil {
 		t.Fatal(err)
@@ -189,5 +197,100 @@ func TestStartRecoverUsesOrMakesTheCopy(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(exe); string(b) != "kept" {
 		t.Fatal("the existing copy was replaced")
+	}
+}
+
+// The Setup run by hand after a cut replaces both executables and leaves the *.old. It tells the
+// app first (update-discard), so the rescue does not mix versions nor undo what the user installed.
+func TestSetupByHandAfterCut(t *testing.T) {
+	for _, at := range []string{"journal written", "renamed huddle.exe", "setup done"} {
+		t.Run(at, func(t *testing.T) {
+			e := newApplyEnv(t, "ok", "real")
+			self, _ := os.Executable()
+			if err := exec.Command(self, "cut-update", e.setup, e.dir, at).Run(); err == nil {
+				t.Fatal("the update was not cut")
+			}
+			useTestRunOnce(t)
+			if err := setRecoverAtSignIn(e.cfg, e.dir, true); err != nil {
+				t.Fatal(err)
+			}
+			if err := runUpdateDiscard(nil); err != nil {
+				t.Fatal(err)
+			}
+			for _, n := range []string{"huddle.exe", "huddlew.exe"} {
+				if err := os.WriteFile(filepath.Join(e.dir, n), []byte("newer"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := checkUpdateState(e.cfg); err != nil {
+				t.Fatalf("the installed app cannot start: %v", err)
+			}
+			a := newApply(e.cfg, "", e.dir, false, t.Logf)
+			isolate(a)
+			if res, err := a.Recover(context.Background()); err != nil || res.RolledBack {
+				t.Fatalf("rescue: %+v %v", res, err)
+			}
+			for _, n := range []string{"huddle.exe", "huddlew.exe"} {
+				if b, _ := os.ReadFile(filepath.Join(e.dir, n)); string(b) != "newer" {
+					t.Fatalf("%s = %.10q, want the installed one", n, b)
+				}
+			}
+			k, err := registry.OpenKey(registry.CURRENT_USER, runOnceKey, registry.QUERY_VALUE)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer k.Close()
+			if _, _, err := k.GetStringValue(runOnceName); !errors.Is(err, registry.ErrNotExist) {
+				t.Fatalf("the rescue is still registered: %v", err)
+			}
+		})
+	}
+}
+
+// Setup must stop, not install, while an update or a rescue is writing the same files.
+func TestDiscardRefusesRunningUpdate(t *testing.T) {
+	cfg := testConfig(t)
+	useTestRunOnce(t)
+	unlock, err := update.Lock(cfg.UpdatesDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	if err := runUpdateDiscard([]string{"--timeout", "100ms"}); !errors.Is(err, update.ErrLocked) {
+		t.Fatalf("err = %v, want ErrLocked", err)
+	}
+}
+
+// An app started through a short (8.3) path is still found, so it can be closed.
+func TestProcessesAtFindsShortPathStart(t *testing.T) {
+	dir := filepath.Join(longPath(t.TempDir()), "carpeta con nombre largo")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	self, _ := os.Executable()
+	exe := filepath.Join(dir, "huddlew.exe")
+	if err := copyExe(self, exe); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := windows.UTF16PtrFromString(exe)
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetShortPathName(p, &buf[0], uint32(len(buf)))
+	short := windows.UTF16ToString(buf[:n])
+	if err != nil || strings.EqualFold(short, exe) {
+		t.Skip("this volume has no 8.3 names")
+	}
+	cmd := exec.Command(short, "wait-stdin")
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { in.Close(); _ = cmd.Wait() }()
+	got := processesAt(exe)
+	if len(got) != 1 || int(got[0]) != cmd.Process.Pid {
+		img, _ := imagePath(uint32(cmd.Process.Pid))
+		t.Fatalf("processesAt = %v, want %d (Windows reports %q)", got, cmd.Process.Pid, img)
 	}
 }

@@ -249,6 +249,19 @@ Section "Agent Huddle" SecMain
   File "/oname=$PLUGINSDIR\huddle-close.exe" "${SRCDIR}/huddle.exe"
   !insertmacro CloseHuddle "$PLUGINSDIR\huddle-close.exe"
 
+  ; Installed by the user, not by huddle update-apply (/NORUN): this version replaces whatever an
+  ; interrupted update left, so its rescue must not run afterwards. If that update (or its rescue)
+  ; is still working on these files, stop.
+  ${If} $NoRun != "1"
+    nsExec::ExecToLog '"$PLUGINSDIR\huddle-close.exe" update-discard'
+    Pop $0
+    ${If} $0 != 0
+      MessageBox MB_OK|MB_ICONSTOP "No se puede instalar ahora: Agent Huddle se está actualizando. Esperá un momento y volvé a abrir este instalador." /SD IDOK
+      SetErrorLevel 5
+      Abort "Agent Huddle se está actualizando (código $0)."
+    ${EndIf}
+  ${EndIf}
+
   ; huddle.exe may be in use (a hook in progress, "huddle serve"): a running .exe can be renamed
   ; but not overwritten. The app removes *.old at its next start. An existing huddle.exe.old is
   ; huddle update-apply's way back and is left alone.
@@ -338,6 +351,10 @@ Section "Uninstall"
   DetailPrint "Cerrando Agent Huddle..."
   ; The uninstaller comes with the installed huddle.exe, which has close-app.
   !insertmacro CloseHuddle "$INSTDIR\huddle.exe"
+
+  ; An interrupted update must not bring the program back at the next sign-in.
+  Delete "$LOCALAPPDATA\AgentHuddle\updates\apply.json"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\RunOnce" "!AgentHuddleUpdate"
 
   DetailPrint "Quitando los hooks de Agent Huddle de Claude Code (los de otros programas no se tocan)..."
   ${If} ${FileExists} "$INSTDIR\${APPEXE}"

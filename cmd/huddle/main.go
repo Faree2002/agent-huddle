@@ -81,6 +81,8 @@ Uso interno del actualizador:
   huddle update-recover --install-dir D [--reopen]
                                           Deshace una actualización que quedó cortada a la mitad (se
                                           lanza sola al abrir la app o al iniciar sesión)
+  huddle update-discard [--timeout 30s]   Olvida una actualización a medias (la usa el instalador
+                                          antes de instalar otra versión por encima)
   huddle close-app --dir D [--timeout 30s]
                                           Cierra solo la app instalada en D (la usa el instalador)
 `
@@ -141,6 +143,8 @@ func main() {
 		exitIf(runUpdateApply(args))
 	case "update-recover":
 		exitIf(runUpdateRecover(args))
+	case "update-discard":
+		exitIf(runUpdateDiscard(args))
 	case "close-app":
 		exitIf(runCloseApp(args))
 	case "version", "--version", "-v":

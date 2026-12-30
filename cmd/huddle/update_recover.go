@@ -112,3 +112,28 @@ func runUpdateRecover(args []string) error {
 	}
 	return err
 }
+
+// runUpdateDiscard is "huddle update-discard": what an installer started by the user runs before it
+// copies files (see update.Discard).
+func runUpdateDiscard(args []string) error {
+	fsg := flag.NewFlagSet("update-discard", flag.ContinueOnError)
+	timeout := fsg.Duration("timeout", closeTimeout, "espera a que termine una actualización en curso")
+	if err := fsg.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	found, err := update.Discard(cfg.UpdatesDir(), *timeout)
+	if err != nil || !found {
+		return err
+	}
+	lg, closeLog := openUpdateLog(cfg)
+	defer closeLog()
+	lg.Printf("había una actualización a medias: se descarta porque se instala otra versión por encima")
+	if err := setRecoverAtSignIn(cfg, "", false); err != nil {
+		lg.Printf("no se pudo quitar el rescate del inicio de sesión: %v", err)
+	}
+	return nil
+}

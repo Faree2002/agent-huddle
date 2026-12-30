@@ -62,6 +62,22 @@ func PendingInstallDir(dir string) string {
 	return j.Dir
 }
 
+// Discard forgets an interrupted update, for an installer that is about to replace the program
+// anyway: going back afterwards would undo it or mix two versions. It reports whether there was one,
+// and returns ErrLocked if an update or a rescue is still working after wait.
+func Discard(dir string, wait time.Duration) (bool, error) {
+	unlock, err := Lock(dir, wait)
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+	err = os.Remove(filepath.Join(dir, JournalName))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // Lock keeps other updates and rescues out of dir until the returned func is called or the process
 // ends. It waits up to wait for the current holder and then returns ErrLocked.
 func Lock(dir string, wait time.Duration) (func(), error) {
