@@ -52,6 +52,8 @@ No usa modelos de IA para supervisar: escucha los [hooks](https://code.claude.co
 
 **Windows:** bajá **`AgentHuddle-Setup-<versión>.exe`** de [Releases](https://github.com/Faree2002/agent-huddle/releases) y ejecutalo. Es un asistente que no pide permisos de administrador: te muestra los cambios en la configuración de Claude Code y **pregunta antes de aplicarlos** (con copia de seguridad y sin tocar otros hooks), y crea **Agent Huddle** en el menú Inicio. Se abre en su propia ventana y, al cerrarla, sigue en la bandeja del sistema. Después usás Claude Code como siempre: las sesiones aparecen solas. Para actualizar no hace falta desinstalar: la app descarga y verifica la versión nueva, te avisa y la instala cuando confirmás o al salir (o ejecutás el Setup.exe nuevo encima). Para desinstalar: *Configuración → Aplicaciones → Agent Huddle* (por defecto conserva tu historial; podés pedir que lo borre).
 
+**Mac (experimental):** bajá de [Releases](https://github.com/Faree2002/agent-huddle/releases) el archivo `macos-arm64` (Apple Silicon) o `macos-amd64` (Intel), descomprimilo y, en una terminal dentro de esa carpeta, ejecutá `./huddle setup`. El programa no está firmado con una cuenta de Apple: si macOS lo bloquea, permitilo en *Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente*. Crea **Agent Huddle** en la carpeta Aplicaciones de tu usuario; al abrirla, la interfaz aparece en el navegador, y se cierra con *Salir* desde el Dock. No tiene ícono de bandeja, y las versiones nuevas se instalan a mano.
+
 **Desde el código** (Go 1.26+, sin compilador de C; Windows, Linux o macOS): `go build -trimpath -o huddle ./cmd/huddle` y `./huddle setup`.
 
 ## Cómo funciona y privacidad

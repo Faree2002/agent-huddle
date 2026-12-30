@@ -328,7 +328,7 @@
   "focus.ok": "Listo: la ventana de la sesión está al frente.",
   "focus.no_window": "No encontré la ventana de esa sesión. Si la abriste desde Claude Desktop, la web o el celular, buscala ahí.",
   "focus.ended": "Esa sesión ya se cerró.",
-  "focus.unsupported": "Ir a la sesión solo funciona en la app de Windows.",
+  "focus.unsupported": "Ir a la sesión solo funciona en Windows y Mac.",
   "focus.error": "No se pudo ir a la sesión.",
   "welcome.title": "Bienvenido a Agent Huddle",
   "welcome.text": "Acá vas a ver todas tus sesiones de Claude Code en vivo: qué está haciendo cada una y cuáles te necesitan.",

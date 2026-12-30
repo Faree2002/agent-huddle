@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/Faree2002/agent-huddle/internal/config"
@@ -162,7 +163,11 @@ func runSetup(args []string) error {
 		if !lanSet && !*yes {
 			lan = ask("   ¿Querés ver Huddle también desde el celular (misma red Wi-Fi, con código)?", false)
 		}
-		if confirm(fmt.Sprintf("   ¿Crear el acceso directo %q en el Escritorio y en el menú Inicio?", setup.ShortcutName), true) {
+		where := "en el Escritorio y en el menú Inicio"
+		if runtime.GOOS == "darwin" {
+			where = "en Aplicaciones, en tu carpeta de usuario"
+		}
+		if confirm(fmt.Sprintf("   ¿Crear el acceso directo %q %s?", setup.ShortcutName, where), true) {
 			paths, err := setup.CreateShortcuts(hookExe, setup.AppArgs(lan), dir)
 			if err != nil {
 				fmt.Println("   No se pudo crear el acceso directo:", err)
