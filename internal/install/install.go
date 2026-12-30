@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -46,8 +47,16 @@ func Install(settingsPath, exe string, dryRun bool) (*Result, error) {
 // Agent Huddle entries (including pre-multi-provider ones without --provider) are refreshed in
 // place, never duplicated.
 func InstallFor(settingsPath, exe, provider string, events []string, dryRun bool) (*Result, error) {
+	return installWith(settingsPath, func(string) (map[string]any, error) { return entry(exe, provider), nil }, events, dryRun)
+}
+
+func installWith(settingsPath string, entryFor func(event string) (map[string]any, error), events []string, dryRun bool) (*Result, error) {
 	return modify(settingsPath, dryRun, func(hooks *ordered, r *Result) error {
 		for _, ev := range events {
+			want, err := entryFor(ev)
+			if err != nil {
+				return err
+			}
 			groups, err := hooks.array(ev)
 			if err != nil {
 				return err
@@ -70,7 +79,6 @@ func InstallFor(settingsPath, exe, provider string, events []string, dryRun bool
 						continue
 					}
 					found = true
-					want := entry(exe, provider)
 					if !sameEntry(hm, want) {
 						updated = true
 					}
@@ -87,7 +95,7 @@ func InstallFor(settingsPath, exe, provider string, events []string, dryRun bool
 				r.Updated = append(r.Updated, ev)
 			}
 			if !found {
-				groups = append(groups, map[string]any{"hooks": []any{entry(exe, provider)}})
+				groups = append(groups, map[string]any{"hooks": []any{want}})
 				r.Added = append(r.Added, ev)
 			}
 			if err := hooks.setArray(ev, groups); err != nil {
@@ -140,9 +148,13 @@ func Uninstall(settingsPath string, dryRun bool) (*Result, error) {
 
 // Status reports which observed events currently have a Huddle hook and whether hooks are disabled.
 func Status(settingsPath string) (installed []string, missing []string, disabled bool, err error) {
+	return statusOf(settingsPath, ObservedEvents)
+}
+
+func statusOf(settingsPath string, events []string) (installed []string, missing []string, disabled bool, err error) {
 	b, err := os.ReadFile(settingsPath)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, ObservedEvents, false, nil
+		return nil, events, false, nil
 	}
 	if err != nil {
 		return nil, nil, false, err
@@ -153,7 +165,7 @@ func Status(settingsPath string) (installed []string, missing []string, disabled
 	}
 	disabled, _ = root["disableAllHooks"].(bool)
 	hooks, _ := root["hooks"].(map[string]any)
-	for _, ev := range ObservedEvents {
+	for _, ev := range events {
 		ok := false
 		groups, _ := hooks[ev].([]any)
 		for _, g := range groups {
@@ -191,7 +203,9 @@ func isOurs(h map[string]any) bool {
 			return true
 		}
 	}
-	return false
+	// Providers without "args" carry the whole command line in "command".
+	c, _ := h["command"].(string)
+	return slices.Contains(strings.Fields(c), Marker) || strings.HasSuffix(c, " "+Marker+`"`)
 }
 
 func sameEntry(a, b map[string]any) bool {

@@ -169,6 +169,7 @@ func printSummary(w io.Writer, n int, fixed bool) {
 func doctorChecks(cfg *config.Config, env doctorEnv) []finding {
 	var fs []finding
 	fs = append(fs, checkHooks(env)...)
+	fs = append(fs, checkCodexHooks(env)...)
 	if env.webview2 != nil {
 		fs = append(fs, checkWebView2(env.webview2))
 	}
@@ -294,6 +295,45 @@ func checkHooks(env doctorEnv) []finding {
 		fs = append(fs, finding{level: lvOK, area: area, msg: fmt.Sprintf("%d eventos, ejecutan %s (async)", len(ents), ents[0].Command)})
 	}
 	return fs
+}
+
+// checkCodexHooks can tell that an approval is stored, not that it is still valid: Codex drops it when
+// the hook changes and only Codex knows. It reports nothing when the user never registered the Codex hooks: they are optional.
+func checkCodexHooks(env doctorEnv) []finding {
+	const area = "Hooks de Codex"
+	const reinstall = "huddle install-hooks --provider codex"
+	fail := func(msg, hint string) []finding {
+		return []finding{{level: lvFail, area: area, msg: msg, hint: hint}}
+	}
+	p, err := install.Codex.Path()
+	if err != nil {
+		return nil
+	}
+	inst, missing, _, err := install.Codex.Status(p)
+	if err != nil {
+		return fail(err.Error(), "corregí el archivo a mano; doctor no lo reescribe si no es JSON válido")
+	}
+	if len(inst) == 0 {
+		return nil
+	}
+	if len(missing) > 0 {
+		return fail("faltan "+strings.Join(missing, ", "), reinstall)
+	}
+	if env.hookExe != "" {
+		if res, err := install.Codex.Install(p, env.hookExe, nil, true); err != nil || !res.Unchanged {
+			return fail("no ejecutan el programa instalado", reinstall+" y después aprobalos en Codex con /hooks")
+		}
+	}
+	trust, err := install.ReadCodexTrust(p)
+	switch {
+	case err != nil:
+		return fail(err.Error(), "revisá ese archivo; Agent Huddle no lo modifica")
+	case trust.AllOff || len(trust.Off) > 0:
+		return fail("están desactivados en Codex", "abrí Codex y activalos con /hooks")
+	case len(trust.Pending) > 0:
+		return fail("Codex todavía no los ejecuta: falta aprobarlos", "abrí Codex, escribí /hooks y aprobá los de Agent Huddle")
+	}
+	return []finding{{level: lvOK, area: area, msg: fmt.Sprintf("%d eventos, con una aprobación guardada en Codex (si no ves sus sesiones, revisala con /hooks)", len(inst))}}
 }
 
 func disabledHint(sp string) string {
