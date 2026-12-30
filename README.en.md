@@ -33,6 +33,7 @@ It uses no AI model to supervise: it listens to the [hooks](https://code.claude.
 - **On-demand detail** per agent, Huddle-only aliases and roles (they never touch Claude), error history and live activity.
 - **Phone view on your LAN** (`serve --lan`): scan a one-time QR code from the PC to open it, or use the access code. Separate screens for Home, Sessions, Activity and Settings.
 - **No lost events**: if Huddle is closed, the hook spools events and they are loaded later, marked as *deferred*.
+- **Maintenance without a terminal**: in Settings you can back up the history, go back to a copy and check the installation. Before repairing anything it shows what will change and asks you to confirm.
 - **Multi-provider ready**: the core works on canonical events and each AI plugs in through an adapter with a conformance test kit. It reads Claude Code and, experimentally, Codex, Gemini CLI and GitHub Copilot CLI. Turn each one on with `huddle install-hooks --provider codex`, `gemini-cli` or `copilot-cli`; Codex also asks you to approve it with `/hooks`. Gemini and Copilot wait for each hook, so every step may take a few tenths of a second longer.
 - **Usage limits**: shows what each tool reports, with no estimates. Codex is checked with a button (or `huddle limits codex`); the Claude Code percentage (Pro, Max and Ultra plans) is turned on with `huddle limits claude on`, which uses its status line only if you do not have your own.
 

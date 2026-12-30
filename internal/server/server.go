@@ -56,6 +56,14 @@ type Server struct {
 	// ExportDiagnostics writes the support zip and returns its path. nil = not available.
 	OpenFeedback      func(kind string) error
 	ExportDiagnostics func() (string, error)
+	// Doctor reviews the installation and Repair runs one confirmed repair (repairKinds), returning
+	// what it did. RestoreBackup closes the app, restores that copy and opens it again; only the
+	// Windows app sets it, because it owns the database. LastRestore is how that went.
+	Doctor        func() []DoctorItem
+	Repair        func(kind string) string
+	RestoreBackup func(path string) error
+	LastRestore   *RestoreNote
+	repairMu      sync.Mutex // one repair at a time
 	// lanAddrs lists the PC's private addresses for the pairing QR (LANAddrs; replaced in tests).
 	lanAddrs func() []string
 	// LostGrace: a session is only marked lost if its process is gone AND it was quiet this long.
@@ -107,6 +115,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/limits", s.handleLimits)
 	mux.HandleFunc("POST /api/limits/codex", s.handleCodexLimits)
 	mux.HandleFunc("POST /api/backup", s.handleBackup)
+	mux.HandleFunc("GET /api/backups", s.handleBackups)
+	mux.HandleFunc("POST /api/restore", s.handleRestore)
+	mux.HandleFunc("POST /api/doctor", s.handleDoctor)
+	mux.HandleFunc("POST /api/doctor/fix", s.handleDoctorFix)
 	mux.HandleFunc("POST /api/feedback", s.handleFeedback)
 	mux.HandleFunc("POST /api/diagnostics/export", s.handleDiagnosticsExport)
 	mux.HandleFunc("GET /api/update", s.handleUpdateGet)
@@ -396,8 +408,7 @@ func (s *Server) uiPrefs() config.UIPrefs {
 }
 
 // handleBackup copies the database to backups\ (the "Copia de seguridad" button). Only from this
-// PC: a phone on the LAN must not write files on it. Restoring needs the app closed, so it is a
-// command (huddle restore), not a button.
+// PC: a phone on the LAN must not write files on it.
 func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 	if !s.localPost(w, r) {
 		return
