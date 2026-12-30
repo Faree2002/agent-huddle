@@ -51,6 +51,10 @@ type Server struct {
 	LAN *LAN
 	// Updates is set by the Windows app before Run; nil = no update notice in the UI.
 	Updates Updates
+	// OpenFeedback opens the report page of that kind (feedbackKinds) in the browser, and
+	// ExportDiagnostics writes the support zip and returns its path. nil = not available.
+	OpenFeedback      func(kind string) error
+	ExportDiagnostics func() (string, error)
 	// lanAddrs lists the PC's private addresses for the pairing QR (LANAddrs; replaced in tests).
 	lanAddrs func() []string
 	// LostGrace: a session is only marked lost if its process is gone AND it was quiet this long.
@@ -100,6 +104,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/diagnostics", s.handleDiagnostics)
 	mux.HandleFunc("GET /api/hooks", s.handleHooks)
 	mux.HandleFunc("POST /api/backup", s.handleBackup)
+	mux.HandleFunc("POST /api/feedback", s.handleFeedback)
+	mux.HandleFunc("POST /api/diagnostics/export", s.handleDiagnosticsExport)
 	mux.HandleFunc("GET /api/update", s.handleUpdateGet)
 	mux.HandleFunc("POST /api/update", s.handleUpdatePost)
 	mux.HandleFunc("GET /login", s.handleLoginPage)
@@ -390,8 +396,7 @@ func (s *Server) uiPrefs() config.UIPrefs {
 // PC: a phone on the LAN must not write files on it. Restoring needs the app closed, so it is a
 // command (huddle restore), not a button.
 func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
-	if !isLoopback(r) || !s.sameOrigin(r) || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
-		http.Error(w, "origen no permitido", http.StatusForbidden)
+	if !s.localPost(w, r) {
 		return
 	}
 	p, err := s.Store.BackupTo(s.Cfg.BackupDir())

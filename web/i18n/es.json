@@ -388,7 +388,7 @@
   "settings.backup_hint": "Guardar una copia del historial.",
   "settings.updates": "Actualizaciones",
   "settings.updates_hint": "Versión instalada y búsqueda automática.",
-  "settings.help_hint": "Cómo leer los estados y las tarjetas.",
+  "settings.help_hint": "Cómo leer los estados y enviar comentarios.",
   "maint.pc_only": "La copia de seguridad se hace desde la PC donde corre Agent Huddle.",
   "updates.unsupported": "Las actualizaciones automáticas funcionan solo en la app de Windows, desde la PC.",
   "updates.current": "Versión instalada: {version}",
@@ -433,5 +433,17 @@
   "attention.dismissed_one": "1 aviso descartado",
   "attention.restore": "Volver a mostrar",
   "attention.empty_dismissed": "No queda ningún aviso a la vista.",
-  "help.hide": "«Ocultar» saca una sesión de la vista y «Descartar» saca un aviso. Solo cambia lo que ves en este dispositivo: Claude sigue trabajando igual, y podés recuperar las sesiones en Sesiones → Ocultas."
+  "help.hide": "«Ocultar» saca una sesión de la vista y «Descartar» saca un aviso. Solo cambia lo que ves en este dispositivo: Claude sigue trabajando igual, y podés recuperar las sesiones en Sesiones → Ocultas.",
+  "feedback.title": "Enviar comentarios",
+  "feedback.text": "Se abre el navegador con un formulario público de GitHub. Agent Huddle completa solo la versión y el sistema operativo; vos escribís el resto y decidís si lo enviás. Hace falta una cuenta de GitHub.",
+  "feedback.bug": "Reportar un problema",
+  "feedback.idea": "Proponer una idea",
+  "feedback.security": "Falla de seguridad (privado)",
+  "feedback.diag_text": "Si te piden más datos, podés crear un archivo de diagnóstico: versión, sistema, revisión de la instalación, registros y configuración. No incluye eventos, pedidos ni el token. No se envía ni se adjunta solo: revisalo antes de compartirlo.",
+  "feedback.diag": "Crear archivo de diagnóstico",
+  "feedback.pc_only": "Los comentarios se envían desde la PC donde corre Agent Huddle.",
+  "feedback.opened": "Se abrió el formulario en tu navegador.",
+  "feedback.error": "No se pudo abrir el navegador.",
+  "feedback.diag_ok": "Guardado en: {path}",
+  "feedback.diag_error": "No se pudo crear el archivo de diagnóstico."
 }
