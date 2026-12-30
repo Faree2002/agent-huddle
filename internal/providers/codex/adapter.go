@@ -5,10 +5,10 @@ package codex
 
 import (
 	"encoding/json"
-	"sort"
 	"strings"
 
 	"github.com/Faree2002/agent-huddle/internal/core"
+	"github.com/Faree2002/agent-huddle/internal/providers/slim"
 	"github.com/Faree2002/agent-huddle/internal/sanitize"
 )
 
@@ -160,21 +160,11 @@ func slimInput(tool string, ti map[string]any) map[string]any {
 	case "view_image":
 		put("file_path", sanitize.Str(ti, "path"), 500)
 	case "request_user_input":
-		if qs := slimQuestions(ti["questions"]); len(qs) > 0 {
+		if qs := slim.Questions(ti["questions"]); len(qs) > 0 {
 			d["questions"] = qs
 		}
 	default:
-		keys := make([]string, 0, len(ti))
-		for k := range ti {
-			keys = append(keys, sanitize.Trunc(k, 100))
-		}
-		sort.Strings(keys)
-		if len(keys) > 40 {
-			keys = keys[:40]
-		}
-		if len(keys) > 0 {
-			d["input_keys"] = keys
-		}
+		slim.ArgNames(d, ti)
 	}
 	return d
 }
@@ -202,29 +192,6 @@ func putPatch(d map[string]any, patch string) {
 		d["files"] = files
 		d["file_count"] = total
 	}
-}
-
-func slimQuestions(v any) []map[string]any {
-	qs, _ := v.([]any)
-	var out []map[string]any
-	for _, q := range qs {
-		qm, ok := q.(map[string]any)
-		if !ok || len(out) == 10 {
-			continue
-		}
-		opts := []string{}
-		os, _ := qm["options"].([]any)
-		for _, o := range os {
-			if om, ok := o.(map[string]any); ok && len(opts) < 10 {
-				opts = append(opts, sanitize.Clean(sanitize.Str(om, "label"), 100))
-			}
-		}
-		out = append(out, map[string]any{
-			"question": sanitize.Clean(sanitize.Str(qm, "question"), 400),
-			"header":   sanitize.Clean(sanitize.Str(qm, "header"), 40), "options": opts, "multiSelect": false,
-		})
-	}
-	return out
 }
 
 // slimResponse drops every tool output. The one thing kept is the id of a started subagent, which

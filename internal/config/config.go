@@ -90,6 +90,30 @@ func ClaudeDir() (string, error) {
 	return filepath.Join(home, ".claude"), nil
 }
 
+// GeminiDir returns Gemini CLI's config dir (.gemini in $GEMINI_CLI_HOME or in the home).
+func GeminiDir() (string, error) {
+	home := os.Getenv("GEMINI_CLI_HOME")
+	if home == "" {
+		var err error
+		if home, err = os.UserHomeDir(); err != nil {
+			return "", err
+		}
+	}
+	return filepath.Join(home, ".gemini"), nil
+}
+
+// CopilotDir returns Copilot CLI's config dir ($COPILOT_HOME or ~/.copilot).
+func CopilotDir() (string, error) {
+	if v := os.Getenv("COPILOT_HOME"); v != "" {
+		return v, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".copilot"), nil
+}
+
 // CodexDir returns Codex's config dir ($CODEX_HOME or ~/.codex).
 func CodexDir() (string, error) {
 	if v := os.Getenv("CODEX_HOME"); v != "" {

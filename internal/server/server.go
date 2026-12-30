@@ -581,7 +581,12 @@ func (s *Server) drainSpool() {
 			s.quarantine(p, n)
 			continue
 		}
-		if err := s.ingestFn(env, core.OriginDeferred); err != nil {
+		// Tools that wait for their hooks always deliver through the spool: that alone is not late.
+		origin := core.OriginDeferred
+		if ad, ok := providers.Get(env.Provider); ok && ad.Delivery() == core.DeliverySpoolFirst && time.Since(time.Unix(0, env.HookTS)) < 10*time.Second {
+			origin = core.OriginLive
+		}
+		if err := s.ingestFn(env, origin); err != nil {
 			if store.IsTransient(err) {
 				// Storage outage (disk full, locked…): keep everything and retry on the next cycle.
 				s.Log.Printf("spool %s: %v (se reintentará)", n, err)

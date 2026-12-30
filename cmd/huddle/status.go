@@ -106,6 +106,25 @@ func printStatus(w io.Writer, cfg *config.Config) {
 		}
 	}
 
+	for _, t := range []install.Target{install.Gemini, install.Copilot} {
+		p, err := t.Path()
+		if err != nil {
+			continue
+		}
+		inst, missing, disabled, err := t.Status(p)
+		switch {
+		case err != nil:
+			fmt.Fprintf(w, "Hooks de %s: no se pudo leer %s - %v\n", t.Name, p, err)
+		case len(inst) == 0: // optional: nothing to report
+		case len(missing) > 0:
+			fmt.Fprintf(w, "Hooks de %s: incompletos, faltan %s. Ejecutá: huddle install-hooks --provider %s\n", t.Name, strings.Join(missing, ", "), t.Provider)
+		case disabled:
+			fmt.Fprintf(w, "Hooks de %s: instalados, pero desactivados ahí\n", t.Name)
+		default:
+			fmt.Fprintf(w, "Hooks de %s: instalados (%d eventos)\n", t.Name, len(inst))
+		}
+	}
+
 	if n, err := spoolPending(cfg.SpoolDir()); err == nil {
 		fmt.Fprintf(w, "Spool: %d eventos pendientes de ingesta\n", n)
 	}

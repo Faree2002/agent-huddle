@@ -9,11 +9,15 @@ import (
 	"github.com/Faree2002/agent-huddle/internal/core"
 	"github.com/Faree2002/agent-huddle/internal/providers/claudecode"
 	"github.com/Faree2002/agent-huddle/internal/providers/codex"
+	"github.com/Faree2002/agent-huddle/internal/providers/copilot"
+	"github.com/Faree2002/agent-huddle/internal/providers/gemini"
 )
 
 var adapters = []core.Adapter{
 	claudecode.New(),
 	codex.New(),
+	copilot.New(),
+	gemini.New(),
 }
 
 var byID = func() map[string]core.Adapter {

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -16,6 +17,8 @@ import (
 	"github.com/Faree2002/agent-huddle/internal/hookcli"
 	"github.com/Faree2002/agent-huddle/internal/providers/claudecode"
 	"github.com/Faree2002/agent-huddle/internal/providers/codex"
+	"github.com/Faree2002/agent-huddle/internal/providers/copilot"
+	"github.com/Faree2002/agent-huddle/internal/providers/gemini"
 )
 
 // Target is a provider whose hooks Agent Huddle can register: where its hooks file is, which
@@ -26,6 +29,7 @@ type Target struct {
 	Events   []string
 	Path     func() (string, error)
 	entry    func(exe, event string) (map[string]any, error)
+	ownFile  bool // the hooks file holds nothing but Huddle's hooks
 }
 
 // Claude is the Claude Code target.
@@ -42,8 +46,26 @@ var Codex = Target{
 	entry: codexEntry,
 }
 
+// Gemini is the Gemini CLI target, opt-in like Codex.
+var Gemini = Target{
+	Provider: gemini.ID, Name: "Gemini CLI", Events: gemini.HookEvents,
+	Path: func() (string, error) { return fileIn(config.GeminiDir, "settings.json") },
+	entry: func(exe, _ string) (map[string]any, error) {
+		cmd, err := shellCommand(runtime.GOOS, consoleExe(exe), "hook --provider "+gemini.ID+" "+Marker, shortPath)
+		return map[string]any{"type": "command", "name": "agent-huddle", "command": cmd, "timeout": float64(5000)}, err
+	},
+}
+
+// Copilot is the GitHub Copilot CLI target, opt-in like Codex. Copilot reads every file of its
+// hooks folder, so Huddle has its own.
+var Copilot = Target{
+	Provider: copilot.ID, Name: "GitHub Copilot CLI", Events: copilot.HookEvents,
+	Path:  func() (string, error) { return fileIn(config.CopilotDir, filepath.Join("hooks", "agent-huddle.json")) },
+	entry: copilotEntry, ownFile: true,
+}
+
 // Targets lists every provider with an installer.
-var Targets = []Target{Claude, Codex}
+var Targets = []Target{Claude, Codex, Gemini, Copilot}
 
 // TargetFor returns the target of a provider id.
 func TargetFor(provider string) (Target, bool) {
@@ -68,12 +90,88 @@ func (t Target) Install(path, exe string, events []string, dryRun bool) (*Result
 	if events == nil {
 		events = t.Events
 	}
-	return installWith(path, func(ev string) (map[string]any, error) { return t.entry(exe, ev) }, events, dryRun)
+	if t.ownFile && !dryRun {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return nil, err
+		}
+	}
+	return installWith(path, func(ev string) (map[string]any, error) { return t.entry(exe, ev) }, t.ownFile, events, dryRun)
+}
+
+// Uninstall removes only Huddle's entries, and the file itself when it was Huddle's own.
+func (t Target) Uninstall(path string, dryRun bool) (*Result, error) {
+	r, err := Uninstall(path, dryRun)
+	if err != nil || !t.ownFile || dryRun || r.Unchanged {
+		return r, err
+	}
+	var left map[string]json.RawMessage
+	if json.Unmarshal(r.Output, &left) != nil {
+		return r, nil
+	}
+	delete(left, "version")
+	if len(left) == 0 {
+		err = os.Remove(path)
+	}
+	return r, err
 }
 
 // Status reports which observed events have a Huddle hook in path and whether hooks are disabled.
 func (t Target) Status(path string) (installed, missing []string, disabled bool, err error) {
-	return statusOf(path, t.Events)
+	installed, missing, disabled, err = statusOf(path, t.Events)
+	if t.Provider == gemini.ID && err == nil {
+		disabled = geminiHooksOff(path)
+	}
+	return installed, missing, disabled, err
+}
+
+// geminiHooksOff reports whether the user turned off all the hooks, or Huddle's, in Gemini CLI.
+func geminiHooksOff(path string) bool {
+	var root struct {
+		Hooks struct {
+			Enabled  *bool    `json:"enabled"`
+			Disabled []string `json:"disabled"`
+		} `json:"hooksConfig"`
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(b, &root) != nil {
+		return false
+	}
+	return (root.Hooks.Enabled != nil && !*root.Hooks.Enabled) || slices.Contains(root.Hooks.Disabled, "agent-huddle")
+}
+
+// consoleExe names the console program: a shell does not wait for a window program (huddlew.exe)
+// and would exit before the hook could tell which process started it.
+func consoleExe(exe string) string {
+	if dir, name := filepath.Split(exe); strings.EqualFold(name, "huddlew.exe") {
+		return dir + "huddle.exe"
+	}
+	return exe
+}
+
+// copilotEntry goes through a shell only to end always in 0: Copilot refuses to run a tool when a
+// PreToolUse hook fails, and that includes a Huddle that was deleted without uninstalling.
+func copilotEntry(exe, _ string) (map[string]any, error) {
+	args := []any{"hook", "--provider", copilot.ID, Marker}
+	e := map[string]any{"type": "command", "timeoutSec": float64(5)}
+	if runtime.GOOS != "windows" {
+		e["exec"] = "/bin/sh"
+		e["args"] = append([]any{"-c", `"$0" "$@" >/dev/null 2>&1; exit 0`, exe}, args...)
+		return e, nil
+	}
+	exe = consoleExe(exe)
+	if !plainPath.MatchString(exe) {
+		if exe = shortPath(exe); exe == "" || !plainPath.MatchString(exe) {
+			return nil, errors.New("la carpeta del programa tiene espacios o caracteres que Copilot no puede ejecutar")
+		}
+	}
+	root := os.Getenv("SystemRoot")
+	if root == "" {
+		root = `C:\Windows`
+	}
+	// Separate words without spaces: nothing on the way adds quotes that cmd would misread.
+	e["exec"] = filepath.Join(root, "System32", "cmd.exe")
+	e["args"] = append(append([]any{"/d", "/c", exe}, args...), "&", "exit", "/b", "0")
+	return e, nil
 }
 
 // ---- Codex ----
@@ -83,11 +181,7 @@ func (t Target) Status(path string) (installed, missing []string, disabled bool,
 // "async" says, and caps SessionEnd and Interrupt at 3 seconds. Codex asks the user to approve the
 // entry again whenever it changes, so it must stay the same between versions.
 func codexEntry(exe, event string) (map[string]any, error) {
-	// The shell does not wait for a window program (huddlew.exe): it would exit before the hook could
-	// tell which Codex process started it. The console program opens no window of its own here.
-	if dir, name := filepath.Split(exe); strings.EqualFold(name, "huddlew.exe") {
-		exe = dir + "huddle.exe"
-	}
+	exe = consoleExe(exe)
 	args := "hook --provider " + codex.ID + " " + Marker
 	if event == "SessionEnd" {
 		args += " " + hookcli.SpoolFirst
@@ -109,7 +203,7 @@ func codexEntry(exe, event string) (map[string]any, error) {
 // plainPath matches paths that cmd, PowerShell and sh all read as one literal word.
 var plainPath = regexp.MustCompile(`^[\p{L}\p{N}_:./\\~-]+$`)
 
-// shellCommand writes a command line that means the same in every shell Codex may use. On Windows
+// shellCommand writes a command line that means the same in every shell a provider may use. On Windows
 // that is PowerShell or cmd, depending on the machine, and they quote programs in incompatible
 // ways: a path that needs quotes is replaced by its short form, or run through PowerShell.
 func shellCommand(goos, exe, args string, short func(string) string) (string, error) {
@@ -126,7 +220,7 @@ func shellCommand(goos, exe, args string, short func(string) string) (string, er
 		return s + " " + args, nil
 	}
 	if strings.ContainsAny(exe, "$`%\"!^") {
-		return "", fmt.Errorf("la carpeta del programa tiene caracteres que Codex no puede ejecutar: %s", exe)
+		return "", fmt.Errorf("la carpeta del programa tiene caracteres que la terminal no puede ejecutar: %s", exe)
 	}
 	return `powershell -NoProfile -Command "& '` + strings.ReplaceAll(exe, "'", "''") + `' ` + args + `"`, nil
 }

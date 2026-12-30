@@ -190,6 +190,16 @@ const DedupWindow = 2 * time.Second
 // the id of the stored event, or dup=true when the event was already recorded (nothing changes).
 // The project is resolved before taking the write lock (it may run git).
 func (s *Store) Apply(e *core.Event) (id int64, dup bool, err error) {
+	if e.SessionFromProcess {
+		err := s.db.QueryRow(`SELECT session_id,provider_session_id FROM sessions WHERE provider=? AND claude_pid=? AND claude_pid>1 ORDER BY last_event_at DESC LIMIT 1`,
+			e.Provider, e.PPID).Scan(&e.SessionID, &e.ProviderSessionID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, true, nil // nobody to attach it to: showing it as a session would be false
+		}
+		if err != nil {
+			return 0, false, err
+		}
+	}
 	var pinfo *projects.Info
 	if e.Cwd != "" {
 		var exists bool
@@ -243,6 +253,9 @@ func (a *applier) exec(q string, args ...any) error {
 
 func (a *applier) run(pinfo *projects.Info) (int64, error) {
 	e := a.e
+	if err := a.nameAskingTool(); err != nil {
+		return 0, err
+	}
 	detail := ""
 	if len(e.Detail) > 0 {
 		b, _ := json.Marshal(e.Detail)
@@ -428,6 +441,28 @@ func (a *applier) rules(fresh bool) error {
 		}
 		// The tool ran → a pending permission for it was granted (by someone: terminal, Remote Control, rule).
 		res := "approved"
+		if e.ToolUseID == "" && !ok && e.ToolCategory == core.ToolAgentSpawn {
+			if err := a.stopRejectedSubagent(); err != nil {
+				return err
+			}
+		}
+		if e.ToolUseID == "" {
+			// Without call ids, two calls of one tool are told apart by what they act on, and a
+			// request nobody could name only closes, without saying how.
+			if err := a.exec(`UPDATE requests SET resolved_at=?,resolution='closed_without_tool',resolution_confirmed=0
+				WHERE resolved_at IS NULL AND session_id=? AND agent_id=? AND kind='permission' AND tool_name='' AND created_at<=?`,
+				e.HookTS, e.SessionID, e.AgentID, e.HookTS); err != nil {
+				return err
+			}
+			if on := targetOf(d); on != "" {
+				if err := a.exec(`UPDATE requests SET resolved_at=?,resolution=?,resolution_confirmed=1 WHERE resolved_at IS NULL AND session_id=? AND agent_id=? AND kind='permission'
+					AND tool_name=? AND created_at<=? AND coalesce(json_extract(detail,'$.command'),json_extract(detail,'$.file_path'),json_extract(detail,'$.url'),?)=?`,
+					e.HookTS, res, e.SessionID, e.AgentID, e.ToolName, e.HookTS, on, on); err != nil {
+					return err
+				}
+				break
+			}
+		}
 		if err := a.resolveRequests("permission", e.ToolName, "", res, true, e.HookTS); err != nil {
 			return err
 		}
@@ -517,6 +552,18 @@ func (a *applier) rules(fresh bool) error {
 	case core.PermissionRequest:
 		return a.setState(e.AgentID, StateWaitingPermission, `current_tool=?,current_detail=?`, e.ToolName, detailJSON)
 	case core.ToolCompleted, core.ToolFailed, core.PermissionDenied:
+		if e.ToolUseID == "" {
+			// Another tool of the same turn may still be asking.
+			var tool, det string
+			err := a.tx.QueryRow(`SELECT tool_name,detail FROM requests WHERE resolved_at IS NULL AND session_id=? AND agent_id=? AND kind='permission' AND tool_name<>''
+				ORDER BY created_at DESC LIMIT 1`, e.SessionID, e.AgentID).Scan(&tool, &det)
+			if err == nil {
+				return a.setState(e.AgentID, StateWaitingPermission, `current_tool=?,current_detail=?`, tool, det)
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+		}
 		return a.setState(e.AgentID, StateWorking, clearTool)
 	case core.AgentStarted:
 		return a.setState(e.AgentID, StateWorking, clearTool+`,ended_at=NULL`)
@@ -659,6 +706,92 @@ func (a *applier) exists(q string, args ...any) (bool, error) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// nameAskingTool completes a permission request that does not say which tool asks, or not even which
+// agent: it looks for the tool that was started on the same target and has not finished. Without
+// a match the request stays unnamed, and is never reported as approved.
+func (a *applier) nameAskingTool() error {
+	e := a.e
+	target := strOf(e.Detail, "target")
+	if e.Type != core.PermissionRequest || e.ToolName != "" || target == "" {
+		return nil
+	}
+	rows, err := a.tx.Query(`SELECT agent_id,agent_type,tool_name,tool_category,detail,event_type FROM events
+		WHERE session_id=? AND event_type IN ('tool.started','tool.completed','tool.failed') AND hook_ts BETWEEN ? AND ? ORDER BY hook_ts DESC,id DESC LIMIT 50`,
+		e.SessionID, e.HookTS-askingWindow.Nanoseconds(), e.HookTS)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	finished := map[string]int{}
+	for rows.Next() {
+		var agent, agentType, tool, cat, detail, typ string
+		if err := rows.Scan(&agent, &agentType, &tool, &cat, &detail, &typ); err != nil {
+			return err
+		}
+		var d map[string]any
+		if json.Unmarshal([]byte(orEmptyObject(detail)), &d) != nil {
+			continue
+		}
+		on := targetOf(d)
+		if on == "" || !sameTarget(on, target) {
+			continue
+		}
+		key := agent + "\x00" + tool + "\x00" + on
+		if typ != string(core.ToolStarted) {
+			finished[key]++
+			continue
+		}
+		if finished[key] > 0 {
+			finished[key]--
+			continue
+		}
+		e.AgentID, e.AgentType, e.ToolName, e.ToolCategory, e.Detail = agent, agentType, tool, core.ToolCategory(cat), d
+		return nil
+	}
+	return rows.Err()
+}
+
+// stopRejectedSubagent finishes the subagent that was waiting for a permission when the call that
+// started it failed: the user said no, and Copilot does not report that the subagent ended. With
+// several waiting there is no telling which one, so nothing changes.
+func (a *applier) stopRejectedSubagent() error {
+	e := a.e
+	var n int
+	var id string
+	if err := a.tx.QueryRow(`SELECT count(*),coalesce(max(agent_id),'') FROM agents WHERE session_id=? AND parent_agent_id=? AND state=?`,
+		e.SessionID, e.AgentID, StateWaitingPermission).Scan(&n, &id); err != nil || n != 1 {
+		return err
+	}
+	if err := a.exec(`UPDATE requests SET resolved_at=?,resolution='closed_without_tool',resolution_confirmed=0
+		WHERE resolved_at IS NULL AND session_id=? AND agent_id=? AND kind='permission'`, e.HookTS, e.SessionID, id); err != nil {
+		return err
+	}
+	return a.setState(id, StateFinished, `current_tool='',current_tool_use_id='',current_detail='',ended_at=?`, e.HookTS)
+}
+
+// askingWindow is how long before asking for permission a tool may have started.
+const askingWindow = time.Minute
+
+// targetOf is what a tool acts on: its command, file or address.
+func targetOf(d map[string]any) string {
+	for _, k := range []string{"command", "file_path", "url"} {
+		if v := strOf(d, k); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// sameTarget also matches a relative path with the absolute one the provider reports later.
+func sameTarget(tool, asked string) bool {
+	if tool == asked {
+		return true
+	}
+	t, k := strings.ToLower(strings.ReplaceAll(tool, `\`, "/")), strings.ToLower(strings.ReplaceAll(asked, `\`, "/"))
+	t = strings.TrimPrefix(t, "./")
+	return t == k || strings.HasSuffix(k, "/"+t)
 }
 
 func (a *applier) openRequest(kind, detail string) error {
