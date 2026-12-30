@@ -118,7 +118,8 @@
       <nav class="subnav" aria-label="Secciones de Ajustes" data-i18n-aria-label="settings.nav">
         <a class="subnav-item" href="#/ajustes/proveedores" data-section-link="proveedores"><span class="subnav-title" data-i18n="providers.button">Proveedores</span><span class="subnav-hint" data-i18n="settings.providers_hint">Qué agentes lee Agent Huddle y cuáles se muestran.</span></a>
         <a class="subnav-item" href="#/ajustes/celular" data-section-link="celular"><span class="subnav-title" data-i18n="lan.button">Celular</span><span class="subnav-hint" data-i18n="settings.phone_hint">Conectar un celular con un QR.</span></a>
-        <a class="subnav-item" href="#/ajustes/copias" data-section-link="copias"><span class="subnav-title" data-i18n="settings.backup">Copias de seguridad</span><span class="subnav-hint" data-i18n="settings.backup_hint">Guardar una copia del historial.</span></a>
+        <a class="subnav-item" href="#/ajustes/copias" data-section-link="copias"><span class="subnav-title" data-i18n="settings.backup">Copias de seguridad</span><span class="subnav-hint" data-i18n="settings.backup_hint">Guardar una copia del historial o volver a una.</span></a>
+        <a class="subnav-item" href="#/ajustes/revisar" data-section-link="revisar"><span class="subnav-title" data-i18n="settings.doctor">Revisar y reparar</span><span class="subnav-hint" data-i18n="settings.doctor_hint">Comprobar que todo funcione.</span></a>
         <a class="subnav-item" href="#/ajustes/actualizaciones" data-section-link="actualizaciones"><span class="subnav-title" data-i18n="settings.updates">Actualizaciones</span><span class="subnav-hint" data-i18n="settings.updates_hint">Versión instalada y búsqueda automática.</span></a>
         <a class="subnav-item" href="#/ajustes/ayuda" data-section-link="ayuda"><span class="subnav-title" data-i18n="help.button">Ayuda</span><span class="subnav-hint" data-i18n="settings.help_hint">Cómo leer los estados y enviar comentarios.</span></a>
       </nav>
@@ -139,11 +140,26 @@
 
         <section class="settings-section" data-section="copias" data-kind="backup" aria-labelledby="maint-title" hidden>
           <h2 class="section-title" id="maint-title" tabindex="-1" data-i18n="maint.title">Copia de seguridad</h2>
-          <p data-i18n="maint.text">Guarda una copia del historial en la carpeta backups. Para volver a una copia, cerrá Agent Huddle y ejecutá: huddle restore &lt;archivo&gt;.</p>
+          <p data-i18n="maint.text">Guarda una copia del historial en esta PC. Podés volver a una copia cuando quieras.</p>
           <div id="maint" class="maint" hidden>
             <button class="btn" id="backup-btn" type="button" data-i18n="maint.button">Hacer una copia ahora</button>
+            <p id="restore-note" class="result" role="status" hidden></p>
+            <h3 class="sub-title" data-i18n="restore.title">Volver a una copia</h3>
+            <p class="hint" id="restore-hint"></p>
+            <ul id="restore-list" class="rows"></ul>
           </div>
           <p class="hint" id="maint-pc-only" data-i18n="maint.pc_only" hidden>La copia de seguridad se hace desde la PC donde corre Agent Huddle.</p>
+        </section>
+
+        <section class="settings-section" data-section="revisar" data-kind="doctor" aria-labelledby="doctor-title" hidden>
+          <h2 class="section-title" id="doctor-title" tabindex="-1" data-i18n="doctor.title">Revisar y reparar</h2>
+          <p data-i18n="doctor.text">Comprueba la instalación: los hooks, la base de datos, los eventos pendientes y el puerto. Revisar no cambia nada.</p>
+          <div id="doctor" class="maint" hidden>
+            <button class="btn" id="doctor-btn" type="button" data-i18n="doctor.button">Revisar ahora</button>
+            <p id="doctor-note" class="result" role="status" hidden></p>
+            <ul id="doctor-list" class="rows"></ul>
+          </div>
+          <p class="hint" id="doctor-pc-only" data-i18n="doctor.pc_only" hidden>La revisión se hace desde la PC donde corre Agent Huddle.</p>
         </section>
 
         <section class="settings-section" data-section="actualizaciones" data-kind="updates" aria-labelledby="updates-title" hidden>

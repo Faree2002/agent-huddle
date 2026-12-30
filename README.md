@@ -34,6 +34,7 @@ No usa modelos de IA para supervisar: escucha los [hooks](https://code.claude.co
 - **Detalle de cada sesión**: quiénes trabajan en ella, el historial de cada agente, alias y roles propios de Huddle (no tocan a Claude) y los datos técnicos. El panel **Qué pasó recién** muestra la actividad en vivo y los errores.
 - **Celular en la red local** (`--lan`): escaneás un QR desde la PC y entrás directo, o usás el código de acceso.
 - **No pierde eventos**: si Huddle está cerrado, el hook los guarda y se cargan al abrirlo, marcados como *diferidos*.
+- **Mantenimiento sin terminal**: en Ajustes podés hacer una copia del historial, volver a una y revisar la instalación. Antes de reparar algo te muestra qué va a cambiar y te pide confirmación.
 - **Preparado para varios proveedores**: el núcleo trabaja con eventos canónicos y cada IA entra por un adaptador con su kit de pruebas de conformidad. Lee Claude Code y, en forma experimental, Codex, Gemini CLI y GitHub Copilot CLI. Cada una se activa con `huddle install-hooks --provider codex`, `gemini-cli` o `copilot-cli`; Codex además pide aprobarlo con `/hooks`. Gemini y Copilot esperan a cada hook, así que cada paso puede tardar unas décimas de segundo más.
 - **Límites de uso**: muestra lo que informa cada herramienta, sin estimar. Codex se consulta con un botón (o `huddle limits codex`); el porcentaje de Claude Code (planes Pro, Max y Ultra) se activa con `huddle limits claude on`, que usa su barra de estado solo si no tenés una propia.
 

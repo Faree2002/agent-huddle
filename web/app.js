@@ -371,11 +371,87 @@ async function backupNow() {
     const r = await fetch('api/backup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     if (!r.ok) throw new Error(String(r.status));
     toast(t('maint.ok', { name: (await r.json()).name }));
+    loadBackups();
   } catch (e) {
     toast(t('maint.error'), true);
   } finally {
     b.disabled = false;
   }
+}
+
+// confirmRow asks inside the row itself, below its text; "yes" runs once.
+function confirmRow(li, text, yes, run) {
+  li.querySelector('.confirm')?.remove();
+  const opener = li.querySelector('button');
+  const close = () => { box.remove(); opener.hidden = false; opener.focus(); };
+  const ok = el('button', { type: 'button', class: 'btn primary', text: yes, onclick: async () => { ok.disabled = true; try { await run(); } finally { ok.disabled = false; } } });
+  const box = el('div', { class: 'confirm' }, el('p', { text }),
+    el('div', { class: 'row-actions' }, ok, el('button', { type: 'button', class: 'btn ghost', text: t('common.cancel'), onclick: close })));
+  opener.hidden = true;
+  li.append(box);
+  ok.focus();
+}
+function note(id, text, bad = false) {
+  const n = $(id);
+  n.textContent = text;
+  n.className = 'result' + (bad ? ' bad' : '');
+  n.hidden = !text;
+}
+const localJSON = (path, body) => fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+// ---------- restore (Ajustes → Copias de seguridad, only on this PC) ----------
+async function loadBackups() {
+  let d;
+  try { d = await (await fetch('api/backups')).json(); } catch { return; }
+  if (d.last) note('restore-note', d.last.error ? t('restore.failed', d.last) : t('restore.ok', d.last), !!d.last.error);
+  $('restore-hint').textContent = t(!d.can_restore ? 'restore.no_app' : d.backups.length ? 'restore.hint' : 'restore.none');
+  $('restore-list').replaceChildren(...(d.can_restore ? d.backups : []).map((b) => {
+    const li = el('li', { class: 'row' },
+      el('div', { class: 'row-main' },
+        el('strong', { text: new Date(b.time / 1e6).toLocaleString() }),
+        el('span', { class: 'hint', text: t('restore.kind.' + b.kind) + ' · ' + t('restore.size', { mb: (b.size / 1048576).toFixed(1) }) })),
+      el('button', { type: 'button', class: 'btn', text: t('restore.button'), title: b.name, onclick: () => confirmRow(li, t('restore.confirm'), t('restore.yes'), () => restoreBackup(b.name)) }));
+    return li;
+  }));
+}
+async function restoreBackup(name) {
+  note('restore-note', t('restore.working'));
+  try {
+    const r = await localJSON('api/restore', { name });
+    if (!r.ok) note('restore-note', t(r.status === 422 ? 'restore.bad' : 'restore.error'), true);
+  } catch { note('restore-note', t('restore.error'), true); }
+}
+
+// ---------- review and repair (Ajustes, only on this PC) ----------
+function showDoctor(items) {
+  const n = items.filter((i) => i.level === 'fail').length;
+  note('doctor-note', n ? t('doctor.problems', { n }) : t('doctor.all_ok'), n > 0);
+  const offered = new Set(); // several problems can share one repair
+  const order = { fail: 0, info: 1, ok: 2 };
+  $('doctor-list').replaceChildren(...[...items].sort((a, b) => order[a.level] - order[b.level]).map((i) => {
+    const li = el('li', { class: 'row lv-' + i.level },
+      el('div', { class: 'row-main' },
+        el('strong', { text: t('doctor.level.' + i.level) + ' · ' + i.area }),
+        el('span', { text: i.text }),
+        i.hint ? el('span', { class: 'hint', text: i.hint }) : null));
+    if (i.repair && !offered.has(i.repair)) {
+      offered.add(i.repair);
+      const text = i.preview + (i.repair === 'spool' ? '' : '\n' + t('doctor.fix_settings'));
+      li.append(el('button', { type: 'button', class: 'btn', text: t('doctor.fix.' + i.repair), onclick: () => confirmRow(li, text, t('doctor.yes'), () => runDoctor('api/doctor/fix', { repair: i.repair })) }));
+    }
+    return li;
+  }));
+}
+async function runDoctor(path = 'api/doctor', body = {}) {
+  const b = $('doctor-btn');
+  b.disabled = true;
+  note('doctor-note', t('doctor.working'));
+  try {
+    const r = await localJSON(path, body);
+    if (!r.ok) throw new Error(String(r.status));
+    showDoctor((await r.json()).items);
+    loadHooks();
+  } catch { note('doctor-note', t('doctor.error'), true); } finally { b.disabled = false; }
 }
 
 // ---------- feedback (Ajustes → Ayuda, only on this PC) ----------
@@ -1392,6 +1468,11 @@ async function enterSection(kind) {
     case 'backup':
       $('maint').hidden = !S.local;
       $('maint-pc-only').hidden = S.local;
+      if (S.local) await loadBackups();
+      break;
+    case 'doctor':
+      $('doctor').hidden = !S.local;
+      $('doctor-pc-only').hidden = S.local;
       break;
     case 'updates':
       renderUpdatesSection();
@@ -1416,6 +1497,7 @@ async function init() {
   applyTheme(THEMES.includes(th) ? th : 'dark');
   $('theme-btn').addEventListener('click', () => applyTheme(THEMES[(THEMES.indexOf(document.documentElement.dataset.theme) + 1) % 3]));
   $('backup-btn').addEventListener('click', backupNow);
+  $('doctor-btn').addEventListener('click', () => runDoctor());
   document.querySelectorAll('[data-feedback]').forEach((b) => b.addEventListener('click', () => openFeedback(b.dataset.feedback)));
   $('diag-btn').addEventListener('click', exportDiagnostics);
   loadDismissed();

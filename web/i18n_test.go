@@ -246,8 +246,8 @@ func TestScreensAndNavigation(t *testing.T) {
 		}
 	}
 	sections := regexp.MustCompile(`<section class="settings-section" data-section="([a-z]+)" data-kind="([a-z]+)"[^>]*>\s*<h2 class="section-title" id="[a-z-]+" tabindex="-1"`).FindAllStringSubmatch(html, -1)
-	if len(sections) != 5 {
-		t.Errorf("Ajustes has %d well-formed sections, want 5 (each with data-kind and a focusable h2)", len(sections))
+	if len(sections) != 6 {
+		t.Errorf("Ajustes has %d well-formed sections, want 6 (each with data-kind and a focusable h2)", len(sections))
 	}
 	for _, s := range sections {
 		if !strings.Contains(html, `href="#/ajustes/`+s[1]+`" data-section-link="`+s[1]+`"`) {

@@ -13,10 +13,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// quitEvent asks the running app to exit cleanly (update-apply and the installer signal it). It
-// lives next to showEvent and the single-instance mutex.
-const quitEvent = `Local\AgentHuddle.Quit`
-
 // closeApp closes the Agent Huddle app installed in dir so its files can be replaced:
 //
 //   - only an app started from dir\huddlew.exe counts: a copy in another folder is left alone;

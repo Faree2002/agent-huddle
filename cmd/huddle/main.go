@@ -286,6 +286,8 @@ func startServer(port int, lan bool) (*running, error) {
 	srv := server.New(cfg, st, token, static, version, lg)
 	srv.LAN = lanAuth
 	srv.OpenFeedback = openFeedback
+	srv.Doctor = func() []server.DoctorItem { return doctorItems(cfg, defaultDoctorEnv(false)) }
+	srv.Repair = func(kind string) string { return repairFromUI(cfg, defaultDoctorEnv(false), kind) }
 	srv.ExportDiagnostics = func() (string, error) { return exportDiagnostics("", defaultDoctorEnv(false)) }
 	lg.Printf("Agent Huddle %s escuchando en http://%s (datos: %s)", version, addr, cfg.DataDir)
 	if st.Recovered != "" {
