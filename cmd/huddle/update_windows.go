@@ -4,13 +4,17 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/Faree2002/agent-huddle/internal/config"
 )
 
 // uninstKey is where Setup.exe records the installation (installer/agent-huddle.nsi UNINSTKEY).
@@ -64,6 +68,34 @@ func installedAppArgs() []string {
 		}
 	}
 	return []string{"app"}
+}
+
+// runOnceKey holds what Windows runs once at the next sign-in of this user. The "!" keeps the
+// entry until the program ended, so a rescue that is cut too runs again.
+var runOnceKey = `Software\Microsoft\Windows\CurrentVersion\RunOnce` // replaced in tests
+
+const runOnceName = "!AgentHuddleUpdate"
+
+// setRecoverAtSignIn registers (or removes) update-recover for the next sign-in, for a cut that
+// leaves no program to open.
+func setRecoverAtSignIn(cfg *config.Config, dir string, on bool) error {
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, runOnceKey, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	if on {
+		return k.SetStringValue(runOnceName, recoverCommand(helperPath(cfg, "huddlew.exe"), dir))
+	}
+	if err := k.DeleteValue(runOnceName); err != nil && !errors.Is(err, registry.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// recoverCommand is the command line of the rescue, quoted for Windows.
+func recoverCommand(helper, dir string) string {
+	return windows.ComposeCommandLine([]string{helper, "update-recover", "--install-dir", dir})
 }
 
 // restoreInstalledVersion writes back the version shown in "Aplicaciones instaladas" after a

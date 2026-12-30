@@ -95,6 +95,11 @@ func runSetup(args []string) error {
 	// 1. Program files.
 	fmt.Println("1) Programa")
 	fmt.Println("   Carpeta:", dir)
+	if !setup.SameDir(filepath.Dir(self), dir) {
+		if err := runUpdateDiscard(nil); err != nil {
+			return err
+		}
+	}
 	wrote, err := setup.Install(self, dir)
 	if err != nil {
 		return err

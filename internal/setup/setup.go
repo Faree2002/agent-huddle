@@ -60,7 +60,7 @@ func HookExe(dir string) string {
 // It returns the files it wrote. When src is already inside dir nothing is copied.
 func Install(src, dir string) ([]string, error) {
 	srcDir := filepath.Dir(src)
-	if same(srcDir, dir) {
+	if SameDir(srcDir, dir) {
 		return nil, nil
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -119,7 +119,8 @@ func fileExists(p string) bool {
 	return err == nil && st.Mode().IsRegular()
 }
 
-func same(a, b string) bool {
+// SameDir reports whether a and b are the same folder.
+func SameDir(a, b string) bool {
 	a, _ = filepath.Abs(a)
 	b, _ = filepath.Abs(b)
 	if runtime.GOOS == "windows" {

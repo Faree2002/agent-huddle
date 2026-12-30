@@ -78,6 +78,18 @@ func runApp(args []string) error {
 	var quitRequested atomic.Bool
 
 	r, err := startServer(*port, *lan)
+	if errors.Is(err, errUpdatePending) {
+		// Closing now lets the rescue replace the files; it opens the app again.
+		if err := startRecoverFor(true, nil); err != nil {
+			guiInfo(appTitle, "Una actualización quedó a medias y no se pudo deshacer:\n\n"+err.Error())
+			return err
+		}
+		return nil
+	}
+	if errors.Is(err, errUpdateRunning) {
+		guiInfo(appTitle, "Agent Huddle se está actualizando. Esperá un momento y volvé a abrirlo.")
+		return nil
+	}
 	external := errors.Is(err, errAlreadyRunning) // e.g. "huddle serve" open in a console
 	if err != nil && !external {
 		guiInfo(appTitle, "No se pudo iniciar Agent Huddle:\n\n"+err.Error())
@@ -257,7 +269,7 @@ func trayReady(r *running, win *appWindow, tu *trayUpdates) {
 
 // checkFromTray is "Buscar actualizaciones": looks for a new version now (even with automatic
 // checks off), downloads and verifies it, and asks before installing. "No" leaves it waiting: it
-// is installed when the app exits.
+// is installed when the app exits, or only on request if automatic updates are off.
 func checkFromTray(mgr *update.Manager) {
 	st, err := mgr.Check(context.Background())
 	switch {
@@ -268,8 +280,12 @@ func checkFromTray(mgr *update.Manager) {
 	case st.State == update.StateInstalling:
 	default:
 		msg := fmt.Sprintf("Hay una versión nueva: %s (tenés %s).\n\nYa se descargó y se verificó su firma.\n\n"+
-			"¿Instalarla ahora? Agent Huddle se cierra y se vuelve a abrir solo.\n\nSi elegís «No», se instala cuando salgas de Agent Huddle "+
-			"(o elegí «Posponer la actualización» en este menú).", st.Version, version)
+			"¿Instalarla ahora? Agent Huddle se cierra y se vuelve a abrir solo.\n\n", st.Version, version)
+		if st.AutoUpdate {
+			msg += "Si elegís «No», se instala cuando salgas de Agent Huddle (o elegí «Posponer la actualización» en este menú)."
+		} else {
+			msg += "Si elegís «No», no se instala: podés hacerlo después desde este menú."
+		}
 		if guiConfirm(appTitle, msg) {
 			if err := mgr.Install(); err != nil {
 				guiInfo(appTitle, "No se pudo instalar la actualización:\n\n"+err.Error())

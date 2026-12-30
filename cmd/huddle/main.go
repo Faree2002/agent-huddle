@@ -78,6 +78,11 @@ Uso interno del actualizador:
   huddle update-apply --setup S --install-dir D [--reopen]
                                           Instala S desde una copia en updates\: cierra la app, respalda
                                           la base, aparta los .exe como *.old y vuelve atrás si falla
+  huddle update-recover --install-dir D [--reopen]
+                                          Deshace una actualización que quedó cortada a la mitad (se
+                                          lanza sola al abrir la app o al iniciar sesión)
+  huddle update-discard [--timeout 30s]   Olvida una actualización a medias (la usa el instalador
+                                          antes de instalar otra versión por encima)
   huddle close-app --dir D [--timeout 30s]
                                           Cierra solo la app instalada en D (la usa el instalador)
 `
@@ -136,6 +141,10 @@ func main() {
 		exitIf(runHealthcheck())
 	case "update-apply":
 		exitIf(runUpdateApply(args))
+	case "update-recover":
+		exitIf(runUpdateRecover(args))
+	case "update-discard":
+		exitIf(runUpdateDiscard(args))
 	case "close-app":
 		exitIf(runCloseApp(args))
 	case "version", "--version", "-v":
@@ -229,6 +238,10 @@ func startServer(port int, lan bool) (*running, error) {
 	if err := cfg.EnsureDirs(); err != nil {
 		return nil, err
 	}
+	// Before the database is opened (and migrated).
+	if err := checkUpdateState(cfg); err != nil {
+		return nil, err
+	}
 	token, err := cfg.Token(true)
 	if err != nil {
 		return nil, err
@@ -320,6 +333,9 @@ func serve(args []string) error {
 		}
 		//lint:ignore ST1005 the message starts with the product name and is shown to the user as is
 		return fmt.Errorf("Agent Huddle ya está abierto en %s", r.url)
+	}
+	if errors.Is(err, errUpdatePending) {
+		return startRecoverFor(false, err)
 	}
 	if err != nil {
 		return err
