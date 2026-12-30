@@ -1,0 +1,104 @@
+package store
+
+import (
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/Faree2002/agent-huddle/internal/core"
+)
+
+type step struct {
+	typ  core.EventType
+	ms   int64
+	tool string // tool_use_id; "ask" steps carry none, like Codex
+}
+
+// play applies the steps in order and returns the state of the main agent and the number of
+// permissions still open.
+func play(t *testing.T, steps []step) (string, int) {
+	t.Helper()
+	s, err := Open(filepath.Join(t.TempDir(), "h.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	base := time.Now().UnixNano()
+	for _, st := range steps {
+		e := canonical("codex", "s", core.MainAgent, string(st.typ), st.typ, st.tool, base+st.ms*int64(time.Millisecond), string(st.typ)+st.tool)
+		e.PromptID = "turn-1"
+		switch st.typ {
+		case core.ToolStarted, core.ToolCompleted, core.PermissionRequest:
+			e.ToolName, e.ToolCategory = "Bash", core.ToolShell
+			e.Detail = map[string]any{"command": "go test"}
+		}
+		if _, _, err := s.Apply(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var state string
+	var open int
+	if err := s.db.QueryRow(`SELECT state FROM agents WHERE agent_id='main'`).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.db.QueryRow(`SELECT count(*) FROM requests WHERE resolved_at IS NULL`).Scan(&open)
+	return state, open
+}
+
+// Two hooks a few milliseconds apart can be stamped or delivered in the wrong order. Whatever the
+// swap, the agent must end in the same state.
+func TestSwappedEventsEndInTheSameState(t *testing.T) {
+	turn, start, done, stop := core.TurnStarted, core.ToolStarted, core.ToolCompleted, core.TurnCompleted
+	cases := []struct {
+		name  string
+		steps []step // the last two are the ones that swap
+		state string
+		open  int
+	}{
+		{"start and result of a tool", []step{{turn, 0, ""}, {start, 1000, "a"}, {done, 1010, "a"}}, StateWorking, 0},
+		{"result of a tool and end of turn", []step{{turn, 0, ""}, {start, 500, "a"}, {done, 1000, "a"}, {stop, 1010, ""}}, StateIdle, 0},
+		{"result of a tool and interruption", []step{{turn, 0, ""}, {start, 500, "a"}, {done, 1000, "a"}, {core.TurnInterrupted, 1010, ""}}, StateIdle, 0},
+		{"start of a tool and its permission", []step{{turn, 0, ""}, {start, 1000, "a"}, {core.PermissionRequest, 1010, ""}}, StateWaitingPermission, 1},
+		{"session start and first turn", []step{{core.SessionStarted, 1000, ""}, {turn, 1010, ""}}, StateWorking, 0},
+	}
+	for _, c := range cases {
+		n := len(c.steps)
+		reorder := func(stamps, delivery bool) []step {
+			s := append([]step(nil), c.steps...)
+			if stamps {
+				s[n-2].ms, s[n-1].ms = s[n-1].ms, s[n-2].ms
+			}
+			if delivery {
+				s[n-2], s[n-1] = s[n-1], s[n-2]
+			}
+			return s
+		}
+		for _, v := range []struct{ stamps, delivery bool }{{false, false}, {true, false}, {false, true}, {true, true}} {
+			state, open := play(t, reorder(v.stamps, v.delivery))
+			if state != c.state || open != c.open {
+				t.Errorf("%s (stamps swapped %v, delivery swapped %v): state %q with %d open, want %q with %d",
+					c.name, v.stamps, v.delivery, state, open, c.state, c.open)
+			}
+		}
+	}
+}
+
+// An interrupted turn leaves nothing running and nothing waiting; the next turn works as usual.
+func TestInterruptedTurn(t *testing.T) {
+	steps := []step{{core.TurnStarted, 0, ""}, {core.ToolStarted, 1000, "a"}, {core.PermissionRequest, 1100, ""}, {core.TurnInterrupted, 5000, ""}}
+	if state, open := play(t, steps); state != StateIdle || open != 0 {
+		t.Errorf("tras interrumpir: %q con %d permisos abiertos", state, open)
+	}
+	if state, _ := play(t, append(steps, step{core.TurnStarted, 9000, ""}, step{core.ToolStarted, 9500, "b"})); state != StateTool {
+		t.Errorf("turno siguiente: %q", state)
+	}
+}
+
+// A refused permission is not reported by Codex: the next event closes it, and a tool that starts
+// later is not mistaken for the refused one.
+func TestRefusedPermissionIsClosedByTheNextTool(t *testing.T) {
+	state, open := play(t, []step{{core.TurnStarted, 0, ""}, {core.ToolStarted, 1000, "a"}, {core.PermissionRequest, 1100, ""}, {core.ToolStarted, 9000, "b"}})
+	if state != StateTool || open != 0 {
+		t.Errorf("%q con %d permisos abiertos", state, open)
+	}
+}

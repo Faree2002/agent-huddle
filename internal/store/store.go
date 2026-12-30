@@ -470,7 +470,12 @@ func (a *applier) rules(fresh bool) error {
 	}
 
 	if !fresh {
-		return nil // out-of-order event: keep the newer state
+		var err error
+		if fresh, err = a.lateButDecisive(detailJSON); err != nil || !fresh {
+			return err // out-of-order event: keep the newer state
+		}
+	} else if stale, err := a.alreadySettled(detailJSON); err != nil || stale {
+		return err
 	}
 
 	clearTool := `current_tool='',current_tool_use_id='',current_detail=''`
@@ -523,6 +528,11 @@ func (a *applier) rules(fresh bool) error {
 			}
 		}
 		return a.setState(e.AgentID, StateIdle, clearTool+`,last_message=?`, strOf(d, "last_message"))
+	case core.TurnInterrupted:
+		if err := a.resolveRequestsBefore("permission", "closed_without_tool", false, e.HookTS); err != nil {
+			return err
+		}
+		return a.setState(e.AgentID, StateIdle, clearTool)
 	case core.TurnFailed:
 		return a.setState(e.AgentID, StateError, clearTool+`,error_type=?,last_message=?`, strOf(d, "error"), strOf(d, "last_message"))
 	case core.AgentIdle:
@@ -531,11 +541,89 @@ func (a *applier) rules(fresh bool) error {
 	return nil
 }
 
+// Hooks run as separate processes, so two events a few milliseconds apart can be timestamped in the
+// wrong order (Codex also starts a shell for each one). The next two functions use what the events
+// say about each other (same tool call, same turn) to keep such a swap from freezing an agent in a
+// state it already left.
+
+// alreadySettled reports whether a newer-looking event was in fact already overtaken: a tool that
+// starts after its own result or after asking for its own permission, a result of a tool started
+// before the turn closed, or a session start stamped just after the first turn began.
+func (a *applier) alreadySettled(detail string) (bool, error) {
+	e := a.e
+	if e.Type == core.ToolStarted {
+		asked, err := a.exists(`SELECT 1 FROM requests WHERE session_id=? AND agent_id=? AND kind='permission' AND resolved_at IS NULL
+			AND tool_name=? AND detail=? AND created_at BETWEEN ? AND ? LIMIT 1`,
+			e.SessionID, e.AgentID, e.ToolName, orEmptyObject(detail), e.HookTS-swapWindow.Nanoseconds(), e.HookTS)
+		if asked || err != nil {
+			return asked, err
+		}
+	}
+	switch {
+	case e.Type == core.ToolStarted && e.ToolUseID != "":
+		return a.exists(`SELECT 1 FROM events WHERE session_id=? AND agent_id=? AND tool_use_id=? AND event_type IN ('tool.completed','tool.failed') LIMIT 1`,
+			e.SessionID, e.AgentID, e.ToolUseID)
+	case (e.Type == core.ToolCompleted || e.Type == core.ToolFailed) && e.ToolUseID != "":
+		return a.exists(`SELECT 1 FROM events s JOIN events c ON c.session_id=s.session_id AND c.agent_id=s.agent_id
+			WHERE s.session_id=? AND s.agent_id=? AND s.tool_use_id=? AND s.event_type='tool.started'
+			AND c.event_type IN ('turn.completed','turn.interrupted','agent.stopped') AND c.hook_ts>s.hook_ts AND c.hook_ts<=?
+			AND NOT EXISTS (SELECT 1 FROM events n WHERE n.session_id=s.session_id AND n.agent_id=s.agent_id
+				AND n.event_type IN ('turn.started','agent.started','tool.started') AND n.hook_ts>c.hook_ts) LIMIT 1`,
+			e.SessionID, e.AgentID, e.ToolUseID, e.HookTS)
+	case e.Type == core.SessionStarted:
+		return a.exists(`SELECT 1 FROM events WHERE session_id=? AND agent_id=? AND event_type='turn.started' AND hook_ts BETWEEN ? AND ? LIMIT 1`,
+			e.SessionID, e.AgentID, e.HookTS-swapWindow.Nanoseconds(), e.HookTS)
+	}
+	return false, nil
+}
+
+// swapWindow is how far apart two events can be and still count as swapped, when nothing but
+// their closeness says so.
+const swapWindow = 3 * time.Second
+
+func orEmptyObject(detail string) string {
+	if detail == "" {
+		return "{}"
+	}
+	return detail
+}
+
+// lateButDecisive reports whether an older-looking event must still change the state: the result
+// of the tool shown as running, the permission that tool is waiting for, the end of a turn
+// after which nothing was started, or the first turn of a session.
+func (a *applier) lateButDecisive(detail string) (bool, error) {
+	e := a.e
+	switch e.Type {
+	case core.PermissionRequest:
+		return a.exists(`SELECT 1 FROM agents WHERE session_id=? AND agent_id=? AND state=? AND current_tool=? AND current_detail=? AND state_since<=?`,
+			e.SessionID, e.AgentID, StateTool, e.ToolName, detail, e.HookTS+swapWindow.Nanoseconds())
+	case core.ToolCompleted, core.ToolFailed:
+		return a.exists(`SELECT 1 FROM agents WHERE session_id=? AND agent_id=? AND current_tool_use_id<>'' AND current_tool_use_id=?`,
+			e.SessionID, e.AgentID, e.ToolUseID)
+	case core.TurnStarted: // only the session start was stamped after it
+		newer, err := a.exists(`SELECT 1 FROM events WHERE session_id=? AND agent_id=? AND hook_ts>? AND (event_type<>'session.started' OR hook_ts>?) LIMIT 1`,
+			e.SessionID, e.AgentID, e.HookTS, e.HookTS+swapWindow.Nanoseconds())
+		return !newer, err
+	case core.TurnCompleted, core.TurnInterrupted, core.AgentStopped:
+		newer, err := a.exists(`SELECT 1 FROM events WHERE session_id=? AND agent_id=? AND hook_ts>? AND event_type NOT IN ('tool.completed','tool.failed') LIMIT 1`,
+			e.SessionID, e.AgentID, e.HookTS)
+		return !newer, err
+	}
+	return false, nil
+}
+
+func (a *applier) exists(q string, args ...any) (bool, error) {
+	var one int
+	err := a.tx.QueryRow(q, args...).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func (a *applier) openRequest(kind, detail string) error {
 	e := a.e
-	if detail == "" {
-		detail = "{}"
-	}
+	detail = orEmptyObject(detail)
 	res, err := a.tx.Exec(`INSERT INTO requests(session_id,agent_id,kind,tool_name,tool_use_id,detail,created_at) VALUES(?,?,?,?,?,?,?)`,
 		e.SessionID, e.AgentID, kind, e.ToolName, e.ToolUseID, detail, e.HookTS)
 	if err != nil {
