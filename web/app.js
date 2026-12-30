@@ -113,7 +113,7 @@ const TOOL_VERB = {
   Grep: 'search', Glob: 'search', LS: 'search',
   WebFetch: 'web', WebSearch: 'web',
   Agent: 'delegate', Task: 'delegate',
-  apply_patch: 'edit', view_image: 'read', spawn_agent: 'delegate',
+  apply_patch: 'edit', view_image: 'read', spawn_agent: 'spawn',
   TodoWrite: 'todo', TaskCreate: 'todo', TaskUpdate: 'todo',
 };
 function toolVerb(tool, form = 'doing') {

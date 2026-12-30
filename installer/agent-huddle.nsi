@@ -356,7 +356,7 @@ Section "Uninstall"
   Delete "$LOCALAPPDATA\AgentHuddle\updates\apply.json"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\RunOnce" "!AgentHuddleUpdate"
 
-  DetailPrint "Quitando los hooks de Agent Huddle de Claude Code (los de otros programas no se tocan)..."
+  DetailPrint "Quitando los hooks de Agent Huddle (los de otros programas no se tocan)..."
   ${If} ${FileExists} "$INSTDIR\${APPEXE}"
     ExecWait '"$INSTDIR\${APPEXE}" uninstall-hooks' $0
   ${EndIf}

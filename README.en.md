@@ -3,7 +3,7 @@
 <h1 align="center">Agent Huddle</h1>
 
 <p align="center">
-A local console to watch your AI coding agents (today: <b>Claude Code</b>) in real time, <b>without spending a single extra token</b>.
+A local console to watch your AI coding agents (<b>Claude Code</b> and, experimentally, <b>Codex</b>) in real time, <b>without spending a single extra token</b>.
 </p>
 
 <p align="center">
@@ -33,7 +33,7 @@ It uses no AI model to supervise: it listens to the [hooks](https://code.claude.
 - **On-demand detail** per agent, Huddle-only aliases and roles (they never touch Claude), error history and live activity.
 - **Phone view on your LAN** (`serve --lan`): scan a one-time QR code from the PC to open it, or use the access code. Separate screens for Home, Sessions, Activity and Settings.
 - **No lost events**: if Huddle is closed, the hook spools events and they are loaded later, marked as *deferred*.
-- **Multi-provider ready**: the core works on canonical events and each AI plugs in through an adapter with a conformance test kit. Claude Code is the first one.
+- **Multi-provider ready**: the core works on canonical events and each AI plugs in through an adapter with a conformance test kit. It reads Claude Code and, experimentally, Codex: turn it on with `huddle install-hooks --provider codex` and approve it in Codex with `/hooks`.
 
 ## Install (Windows)
 
