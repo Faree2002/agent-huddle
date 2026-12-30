@@ -113,6 +113,7 @@ const TOOL_VERB = {
   Grep: 'search', Glob: 'search', LS: 'search',
   WebFetch: 'web', WebSearch: 'web',
   Agent: 'delegate', Task: 'delegate',
+  apply_patch: 'edit', view_image: 'read', spawn_agent: 'delegate',
   TodoWrite: 'todo', TaskCreate: 'todo', TaskUpdate: 'todo',
 };
 function toolVerb(tool, form = 'doing') {
@@ -992,6 +993,14 @@ function renderHooks() {
   else if (h?.state === 'missing') msg = t('hooks.missing');
   else if (h?.state === 'partial') msg = t('hooks.partial', { list: (h.missing || []).join(', ') });
   else if (h?.state === 'unknown') msg = t('hooks.unknown');
+  // Someone who only uses Codex does not need the Claude Code hooks.
+  const cx = h?.codex;
+  if (cx?.installed && h.state === 'missing') msg = '';
+  if (!msg && cx?.installed) {
+    if (cx.disabled) msg = t('hooks.codex_disabled');
+    else if (cx.state === 'review') msg = t('hooks.codex_review');
+    else if (cx.state === 'partial') msg = t('hooks.codex_partial', { list: cx.missing.join(', ') });
+  }
   let b = $('hooks-banner');
   if (!msg) { if (b) b.hidden = true; return; }
   if (!b) {
@@ -1005,18 +1014,22 @@ function renderHooks() {
 // Providers panel: only the providers registered in this build (api/providers), their
 // connection state, the capabilities each adapter declares and "Mostrar en el panel". Hiding a
 // provider is a display preference saved in config.json: its events are still received and stored.
-// api/hooks reads Claude Code's settings.json, so the hooks state applies to that provider only.
-const HOOKS_PROVIDER = 'claude-code';
+// How each provider's hooks are read from api/hooks and registered from a terminal.
+const HOOKS = {
+  'claude-code': { state: () => S.hooks, command: 'huddle install-hooks', hint: 'providers.install_hint' },
+  codex: { state: () => S.hooks?.codex, command: 'huddle install-hooks --provider codex', hint: 'providers.install_hint_codex' },
+};
 function lastEventOf(id) {
   let m = 0;
   for (const s of S.sessions.values()) if (s.provider === id && s.last_event_at > m) m = s.last_event_at;
   return m;
 }
-function hooksLine(h) {
+function hooksLine(id) {
+  const h = HOOKS[id].state();
   if (!h) return t('providers.hooks.unknown');
-  if (h.disabled) return t('providers.hooks.disabled');
+  if (h.disabled) return t(id === 'codex' ? 'providers.hooks.codex_disabled' : 'providers.hooks.disabled');
   if (h.state === 'partial') return t('providers.hooks.partial', { list: (h.missing || []).join(', ') });
-  return t('providers.hooks.' + (['ok', 'missing'].includes(h.state) ? h.state : 'unknown'));
+  return t('providers.hooks.' + (['ok', 'missing', 'review'].includes(h.state) ? h.state : 'unknown'));
 }
 async function setProviderShown(id, show, box) {
   if (!S.ui) await loadUI();
@@ -1040,10 +1053,11 @@ function providerCard(p) {
   const show = el('input', { type: 'checkbox', checked: !S.hiddenProv.has(p.id), onchange: (e) => setProviderShown(p.id, e.target.checked, e.target) });
   const sources = [...new Set(Object.values(p.capabilities || {}).map((c) => c.source).filter(Boolean))];
   let install = null;
-  if (p.id === HOOKS_PROVIDER) {
+  const hooks = HOOKS[p.id];
+  if (hooks) {
     const how = el('div', { class: 'install-how', hidden: true },
-      el('p', { class: 'hint', text: t('providers.install_hint') }),
-      el('pre', { text: 'huddle install-hooks' }));
+      el('p', { class: 'hint', text: t(hooks.hint) }),
+      el('pre', { text: hooks.command }));
     const btn = el('button', { type: 'button', class: 'btn small', 'aria-expanded': 'false', text: t('providers.install_button'), onclick: () => {
       how.hidden = !how.hidden;
       btn.setAttribute('aria-expanded', String(!how.hidden));
@@ -1055,7 +1069,7 @@ function providerCard(p) {
     el('dl', { class: 'kv' },
       kv('providers.status', t('providers.status.' + p.status)),
       p.tested_versions?.length ? kv('providers.tested', p.tested_versions.join(', ')) : null,
-      p.id === HOOKS_PROVIDER ? kv('providers.hooks', hooksLine(S.hooks)) : null,
+      hooks ? kv('providers.hooks', hooksLine(p.id)) : null,
       kv('providers.last_event', last ? ago(last) : t('providers.no_events'))),
     el('label', { class: 'check' }, show, ' ', t('providers.show')),
     el('p', { class: 'hint', text: t('providers.show_hint') }),
