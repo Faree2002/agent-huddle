@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds the Windows release package: huddle.exe (console) + huddlew.exe (no console, for hooks).
+# Builds the release packages. Windows: huddle.exe (console) + huddlew.exe (no console, for hooks).
+# macOS: one huddle for Apple Silicon and one for Intel.
 # Usage: scripts/build-release.sh 0.5.0   → dist/AgentHuddle-0.5.0-windows-amd64.zip,
 #   dist/AgentHuddle-Setup-0.5.0.exe (if makensis is installed: apt install nsis) and SHA256SUMS.txt
 set -euo pipefail
@@ -38,6 +39,16 @@ if command -v makensis >/dev/null; then
 else
   echo "makensis no está instalado: no se genera $SETUP (apt install nsis)" >&2
 fi
+for ARCH in arm64 amd64; do
+  MAC="AgentHuddle-${VERSION}-macos-${ARCH}"
+  rm -rf "dist/$MAC" "dist/$MAC.tar.gz"
+  mkdir -p "dist/$MAC"
+  GOOS=darwin GOARCH=$ARCH go build -trimpath -ldflags "$LD" -o "dist/$MAC/huddle" ./cmd/huddle
+  cp LICENSE "dist/$MAC/LICENSE.txt"
+  GOOS=darwin GOARCH=$ARCH scripts/third-party-notices.sh "dist/$MAC/huddle" > "dist/$MAC/THIRD_PARTY_NOTICES.txt"
+  tar -C dist --owner=0 --group=0 -czf "dist/$MAC.tar.gz" "$MAC"
+  ASSETS+=("$MAC.tar.gz")
+done
 (cd dist && sha256sum "${ASSETS[@]}" > SHA256SUMS.txt)
 echo "Listo: ${ASSETS[*]/#/dist/}"
 cat dist/SHA256SUMS.txt

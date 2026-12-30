@@ -360,7 +360,9 @@ func serve(args []string) error {
 			fmt.Printf("  Abrí en el navegador del celular:  %s\n", u)
 		}
 		fmt.Printf("  Código de acceso:                  %s\n", r.lan.Code)
-		fmt.Println("  Si Windows pregunta por el firewall, permití el acceso en redes PRIVADAS.")
+		if runtime.GOOS == "windows" {
+			fmt.Println("  Si Windows pregunta por el firewall, permití el acceso en redes PRIVADAS.")
+		}
 		fmt.Println("  La conexión no está cifrada: usalo solo en una red Wi-Fi de confianza.")
 		fmt.Println()
 	}
