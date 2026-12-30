@@ -26,6 +26,7 @@ func (Adapter) Info() core.ProviderInfo {
 		ID: ID, Name: "Claude Code", Short: "CC", Color: "#d97757", Status: "stable",
 		TestedVersions: []string{"2.1.325"},
 		Docs:           "https://code.claude.com/docs/en/hooks",
+		ReportsWaiting: true,
 	}
 }
 
@@ -235,6 +236,9 @@ func (Adapter) Normalize(m map[string]any, env core.Envelope) ([]core.Event, err
 		}
 	case core.PermissionRequest:
 		e.Status = core.StatusPending
+	case core.Notification:
+		// Sent only when the prompt has gone about six seconds without an answer.
+		e.StillWaiting = sanitize.Str(m, "notification_type") == "permission_prompt"
 	}
 	// The Agent tool's response names the subagent it started: a confirmed relationship.
 	if typ == core.ToolCompleted && e.ToolCategory == core.ToolAgentSpawn {

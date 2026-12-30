@@ -30,6 +30,8 @@ type Config struct {
 	UI *UIPrefs `json:"ui,omitempty"`
 	// AutoUpdate: the Windows app installs new releases by itself. nil = on; false turns it off.
 	AutoUpdate *bool `json:"auto_update,omitempty"`
+	// Notifications: the Windows app announces the agents that wait for the user. nil = on.
+	Notifications *bool `json:"notifications,omitempty"`
 	// UpdateChannel: "stable" (final versions only) or "beta" (also prereleases). Empty = deduced
 	// from the installed version, as before: a prerelease install stays in beta.
 	UpdateChannel string `json:"update_channel,omitempty"`
@@ -50,6 +52,24 @@ func (c *Config) SaveAutoUpdate(on bool) error {
 		return err
 	}
 	c.AutoUpdate = &on
+	return nil
+}
+
+// NotificationsEnabled reports whether to announce the agents that wait for the user (default: yes).
+func (c *Config) NotificationsEnabled() bool {
+	saveMu.Lock()
+	defer saveMu.Unlock()
+	return c.Notifications == nil || *c.Notifications
+}
+
+// SaveNotifications writes "notifications" into config.json (keeping every other key) and applies it.
+func (c *Config) SaveNotifications(on bool) error {
+	saveMu.Lock()
+	defer saveMu.Unlock()
+	if err := c.saveKey("notifications", on); err != nil {
+		return err
+	}
+	c.Notifications = &on
 	return nil
 }
 
