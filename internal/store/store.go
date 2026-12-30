@@ -481,8 +481,8 @@ func (a *applier) rules(fresh bool) error {
 	}
 
 	// The first request names the session, whatever order its hooks came in.
-	if e.Type == core.TurnStarted && d["system_turn"] != true {
-		if p := strOf(d, "prompt"); p != "" && fresh {
+	if e.Type == core.TurnStarted && e.AgentID == core.MainAgent && d["system_turn"] != true {
+		if p := strOf(d, "prompt"); p != "" {
 			if err := a.exec(`UPDATE sessions SET title=? WHERE session_id=? AND title=''`, truncate(p, 140), e.SessionID); err != nil {
 				return err
 			}
@@ -575,15 +575,31 @@ func (a *applier) alreadySettled(detail string) (bool, error) {
 	}
 	switch {
 	case e.Type == core.ToolStarted && e.ToolUseID != "":
-		return a.exists(`SELECT 1 FROM events WHERE session_id=? AND agent_id=? AND tool_use_id=? AND event_type IN ('tool.completed','tool.failed') LIMIT 1`,
-			e.SessionID, e.AgentID, e.ToolUseID)
+		return a.exists(`SELECT 1 FROM events WHERE session_id=? AND agent_id=? AND tool_use_id=? AND event_type IN ('tool.completed','tool.failed') AND hook_ts BETWEEN ? AND ? LIMIT 1`,
+			e.SessionID, e.AgentID, e.ToolUseID, e.HookTS-swapWindow.Nanoseconds(), e.HookTS)
 	case (e.Type == core.ToolCompleted || e.Type == core.ToolFailed) && e.ToolUseID != "":
-		return a.exists(`SELECT 1 FROM events s JOIN events c ON c.session_id=s.session_id AND c.agent_id=s.agent_id
-			WHERE s.session_id=? AND s.agent_id=? AND s.tool_use_id=? AND s.event_type='tool.started'
-			AND c.event_type IN ('turn.completed','turn.interrupted','agent.stopped') AND c.hook_ts>s.hook_ts AND c.hook_ts<=?
-			AND NOT EXISTS (SELECT 1 FROM events n WHERE n.session_id=s.session_id AND n.agent_id=s.agent_id
-				AND n.event_type IN ('turn.started','agent.started','tool.started') AND n.hook_ts>c.hook_ts) LIMIT 1`,
-			e.SessionID, e.AgentID, e.ToolUseID, e.HookTS)
+		// Two short index scans from the newest event back, so the cost does not grow with the session.
+		var started int64
+		err := a.tx.QueryRow(`SELECT hook_ts FROM events WHERE session_id=? AND agent_id=? AND tool_use_id=? AND event_type='tool.started' AND hook_ts<=?
+			ORDER BY hook_ts DESC LIMIT 1`, e.SessionID, e.AgentID, e.ToolUseID, e.HookTS).Scan(&started)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		var last string
+		err = a.tx.QueryRow(`SELECT event_type FROM events WHERE session_id=? AND agent_id=? AND hook_ts>? AND hook_ts<=?
+			AND event_type IN ('turn.completed','turn.interrupted','agent.stopped','turn.started','agent.started','tool.started')
+			ORDER BY hook_ts DESC LIMIT 1`, e.SessionID, e.AgentID, started, e.HookTS).Scan(&last)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		switch core.EventType(last) {
+		case core.TurnCompleted, core.TurnInterrupted, core.AgentStopped:
+			return true, err
+		}
+		return false, err
 	case (e.Type == core.TurnStarted || e.Type == core.AgentStarted) && e.PromptID != "":
 		return a.exists(`SELECT 1 FROM events WHERE session_id=? AND agent_id=? AND prompt_id=? AND event_type IN ('tool.started','permission.requested') AND hook_ts BETWEEN ? AND ? LIMIT 1`,
 			e.SessionID, e.AgentID, e.PromptID, e.HookTS-swapWindow.Nanoseconds(), e.HookTS)

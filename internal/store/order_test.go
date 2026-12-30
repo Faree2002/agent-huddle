@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -140,6 +141,65 @@ func TestSpawnAnswerAppliedBeforeTheCall(t *testing.T) {
 		}
 		if got != want {
 			t.Errorf("%s: descripción %q, want %q", id, got, want)
+		}
+	}
+}
+
+// The session is named after the user's first request, never after a subagent's task, and also
+// when the session start is stamped or delivered after it.
+func TestSessionTitleSurvivesSwaps(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "h.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	base := time.Now().UnixNano()
+	apply := func(typ core.EventType, agent string, ms int64, prompt string) {
+		t.Helper()
+		e := canonical("codex", "s", agent, string(typ), typ, "", base+ms*int64(time.Millisecond), prompt+agent)
+		if prompt != "" {
+			e.Detail = map[string]any{"prompt": prompt}
+		}
+		if _, _, err := s.Apply(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply(core.SessionStarted, core.MainAgent, 20, "")
+	apply(core.TurnStarted, "child", 10, "subtask")
+	apply(core.TurnStarted, core.MainAgent, 10, "request")
+	var title string
+	if err := s.db.QueryRow(`SELECT title FROM sessions`).Scan(&title); err != nil || title != "request" {
+		t.Errorf("título %q, %v", title, err)
+	}
+}
+
+// Order checks run for every event, so they must stay cheap in a very long session.
+func BenchmarkToolResultInLongSession(b *testing.B) {
+	s, err := Open(filepath.Join(b.TempDir(), "h.db"), nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer s.Close()
+	base := time.Now().Add(-time.Hour).UnixNano()
+	mk := func(typ core.EventType, i int64) *core.Event {
+		e := canonical("codex", "s", core.MainAgent, string(typ), typ, fmt.Sprint("t", i), base+i*1e6+int64(len(typ)), fmt.Sprint(typ, i))
+		e.ToolName, e.ToolCategory = "Bash", core.ToolShell
+		return e
+	}
+	if _, _, err := s.Apply(mk(core.ToolStarted, 0)); err != nil {
+		b.Fatal(err)
+	}
+	if _, err := s.db.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<30000)
+		INSERT INTO events(session_id,agent_id,event,event_type,tool_use_id,hook_ts,received_at,event_id,origin)
+		SELECT (SELECT session_id FROM sessions),'main','x',CASE WHEN i%50=0 THEN 'turn.completed' WHEN i%2=0 THEN 'tool.started' ELSE 'tool.completed' END,'old'||(i/2),?+i,?+i,'e'||i,'live' FROM n`, base, base); err != nil {
+		b.Fatal(err)
+	}
+	b.ResetTimer()
+	for i := int64(1); i <= int64(b.N); i++ {
+		for _, typ := range []core.EventType{core.ToolStarted, core.ToolCompleted} {
+			if _, _, err := s.Apply(mk(typ, i)); err != nil {
+				b.Fatal(err)
+			}
 		}
 	}
 }
