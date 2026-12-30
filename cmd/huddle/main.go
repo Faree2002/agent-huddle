@@ -47,6 +47,8 @@ Uso:
   huddle install-hooks [--provider codex] [--dry-run] [--gui] [--only-existing]
                                           Registra los hooks de observación (--provider claude-code);
                                           --only-existing solo refresca los ya registrados
+  huddle limits [codex | claude on|off]   Límites de uso: «codex» los consulta; «claude on» los lee
+                                          de su barra de estado (solo si no tenés una propia)
   huddle uninstall-hooks [--dry-run]      Quita únicamente los hooks de Agent Huddle
   huddle status                           Diagnóstico: servidor, hooks, base de datos, spool
   huddle doctor [--fix] [--yes]           status + revisión: programa de los hooks, args/async,
@@ -113,6 +115,11 @@ func main() {
 	case "hook":
 		hookcli.Run(os.Stdin, args)
 		os.Exit(0) // always: the hook must never disturb the AI tool
+	case "statusline":
+		runStatusLine(os.Stdin, os.Stdout)
+		os.Exit(0) // like "hook": never an error in the AI tool
+	case "limits":
+		exitIf(runLimits(args))
 	case "serve":
 		exitIf(serve(args))
 	case "app":

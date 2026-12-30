@@ -177,7 +177,7 @@ function nowBox(s) {
     box.append(el('span', { class: 'now-text', text: t('now.thinking') }));
   } else if (main?.state === 'error') {
     label('now.label.what_happened');
-    box.append(el('span', { class: 'now-text', text: t('now.api_error', { err: main.error_type || '' }) }));
+    box.append(el('span', { class: 'now-text', text: main.error_type === 'rate_limit' ? t('now.limit') : t('now.api_error', { err: main.error_type || '' }) }));
   } else {
     label(s.state === 'ended' ? 'now.label.last' : 'now.label.done');
     const msg = main?.last_message;
@@ -555,7 +555,7 @@ function attentionTitle(i) {
   switch (i.kind) {
     case 'request': return i.q.kind === 'question' ? t('attn.question') : t('attn.permission', { what: toolVerb(i.q.tool_name, 'inf') });
     case 'lost': return t('attn.lost');
-    case 'api': return t('attn.api', { err: i.a.error_type || '' });
+    case 'api': return i.a.error_type === 'rate_limit' ? t('attn.limit') : t('attn.api', { err: i.a.error_type || '' });
     case 'loop': return t('attn.loop', { tool: i.a.last_failed_tool, n: i.a.consecutive_failures });
   }
   return '';
@@ -1070,6 +1070,7 @@ function providerCard(p) {
       kv('providers.status', t('providers.status.' + p.status)),
       p.tested_versions?.length ? kv('providers.tested', p.tested_versions.join(', ')) : null,
       hooks ? kv('providers.hooks', hooksLine(p.id)) : null,
+      p.id in HOOKS ? [el('dt', { text: t('limits.title') }), limitsView(p.id)] : null,
       kv('providers.last_event', last ? ago(last) : t('providers.no_events'))),
     el('label', { class: 'check' }, show, ' ', t('providers.show')),
     el('p', { class: 'hint', text: t('providers.show_hint') }),
@@ -1079,6 +1080,49 @@ function providerCard(p) {
       sources.length ? el('p', { class: 'hint', text: t('providers.verified', { source: sources.join(' · ') }) }) : null,
       S.controlEnabled ? null : el('p', { class: 'hint', text: t('providers.control_off') })));
 }
+// ---------- usage limits ----------
+// Only what each tool reports (api/limits). No number is shown when there is none, or when its
+// window was already reset.
+async function loadLimits() {
+  try {
+    const r = await fetch('api/limits', { cache: 'no-store' });
+    if (r.ok) S.limits = await r.json();
+  } catch { /* the panel keeps saying there is no data */ }
+}
+async function askCodexLimits(btn) {
+  btn.disabled = true;
+  try {
+    const r = await fetch('api/limits/codex', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    if (!r.ok) throw new Error((await r.text()).trim());
+    await loadLimits();
+    renderProviders();
+  } catch (e) {
+    toast(t('limits.error', { reason: e.message }), true);
+    btn.disabled = false;
+  }
+}
+const nsDate = (ns) => new Date(ns / 1e6).toLocaleString(document.documentElement.lang || 'es', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+function windowName(min) {
+  if (!min) return t('limits.window');
+  return min % 1440 === 0 ? t('limits.days', { n: min / 1440 }) : t('limits.hours', { n: Math.round(min / 6) / 10 });
+}
+function limitsView(id) {
+  const l = S.limits?.[id];
+  const lines = [];
+  const now = Date.now() / 1000;
+  for (const w of l?.reading?.windows || []) {
+    if (w.resets_at && w.resets_at <= now) { lines.push(t('limits.was_reset', { window: windowName(w.minutes) })); continue; }
+    const used = t('limits.used', { window: windowName(w.minutes), pct: Math.round(w.used_percent) });
+    lines.push(w.resets_at ? used + ' · ' + t('limits.resets', { when: nsDate(w.resets_at * 1e9) }) : used);
+  }
+  if (lines.length) lines.push(t('limits.read_at', { when: ago(l.reading.read_at) }));
+  if (l?.hit_at) lines.push(t(l.hit_over ? 'limits.hit_past' : 'limits.hit', { when: nsDate(l.hit_at) }));
+  const box = el('dd', {}, ...(lines.length ? lines : [t('limits.none')]).map((x) => el('div', { text: x })));
+  if (id === 'codex' && S.local) box.append(el('button', { type: 'button', class: 'btn small', text: t('limits.ask_codex'), title: t('limits.ask_codex_hint'), onclick: (e) => askCodexLimits(e.currentTarget) }));
+  if (id === 'claude-code' && !l?.reading) box.append(el('div', { class: 'hint', text: t('limits.claude_how') }));
+  return box;
+}
+
 function renderProviders() {
   const list = [...S.providers.values()];
   $('providers-list').replaceChildren(...(list.length ? list.map(providerCard) : [el('p', { class: 'empty', text: t('providers.none') })]));
@@ -1330,7 +1374,7 @@ async function enterSection(kind) {
   switch (kind) {
     case 'providers':
       renderProviders();
-      await Promise.all([loadHooks(), loadUI()]);
+      await Promise.all([loadHooks(), loadUI(), loadLimits()]);
       if (settingsKind() === 'providers') renderProviders();
       break;
     case 'phone':
