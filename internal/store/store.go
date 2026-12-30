@@ -391,6 +391,17 @@ func (a *applier) rules(fresh bool) error {
 				e.SessionID, e.ToolUseID, e.AgentID, strOf(d, "subagent_type"), strOf(d, "description"), e.HookTS); err != nil {
 				return err
 			}
+			// The answer, which names the child, may have been applied before this call.
+			if err := a.exec(`UPDATE spawns SET child_agent_id=(SELECT agent_id FROM agents WHERE session_id=? AND spawn_tool_use_id=?)
+				WHERE session_id=? AND tool_use_id=? AND child_agent_id=''
+				AND EXISTS (SELECT 1 FROM agents WHERE session_id=? AND spawn_tool_use_id=?)`,
+				e.SessionID, e.ToolUseID, e.SessionID, e.ToolUseID, e.SessionID, e.ToolUseID); err != nil {
+				return err
+			}
+			if err := a.exec(`UPDATE agents SET description=? WHERE session_id=? AND spawn_tool_use_id=? AND description=''`,
+				strOf(d, "description"), e.SessionID, e.ToolUseID); err != nil {
+				return err
+			}
 		}
 		if e.ToolCategory == core.ToolUserQuestion {
 			if err := a.openRequest("question", detailJSON); err != nil {
@@ -469,6 +480,15 @@ func (a *applier) rules(fresh bool) error {
 		return a.closeAllRequests("session_ended")
 	}
 
+	// The first request names the session, whatever order its hooks came in.
+	if e.Type == core.TurnStarted && d["system_turn"] != true {
+		if p := strOf(d, "prompt"); p != "" && fresh {
+			if err := a.exec(`UPDATE sessions SET title=? WHERE session_id=? AND title=''`, truncate(p, 140), e.SessionID); err != nil {
+				return err
+			}
+		}
+	}
+
 	if !fresh {
 		var err error
 		if fresh, err = a.lateButDecisive(detailJSON); err != nil || !fresh {
@@ -483,13 +503,6 @@ func (a *applier) rules(fresh bool) error {
 	case core.SessionStarted:
 		return a.setState(e.AgentID, StateIdle, clearTool+`,error_type=''`)
 	case core.TurnStarted:
-		if d["system_turn"] != true {
-			if p := strOf(d, "prompt"); p != "" {
-				if err := a.exec(`UPDATE sessions SET title=? WHERE session_id=? AND title=''`, truncate(p, 140), e.SessionID); err != nil {
-					return err
-				}
-			}
-		}
 		return a.setState(e.AgentID, StateWorking, clearTool+`,error_type=''`)
 	case core.ToolStarted:
 		st := StateTool
@@ -548,7 +561,8 @@ func (a *applier) rules(fresh bool) error {
 
 // alreadySettled reports whether a newer-looking event was in fact already overtaken: a tool that
 // starts after its own result or after asking for its own permission, a result of a tool started
-// before the turn closed, or a session start stamped just after the first turn began.
+// before the turn closed, a turn stamped just after its own first tool, or a session start stamped
+// just after the first turn began.
 func (a *applier) alreadySettled(detail string) (bool, error) {
 	e := a.e
 	if e.Type == core.ToolStarted {
@@ -570,6 +584,9 @@ func (a *applier) alreadySettled(detail string) (bool, error) {
 			AND NOT EXISTS (SELECT 1 FROM events n WHERE n.session_id=s.session_id AND n.agent_id=s.agent_id
 				AND n.event_type IN ('turn.started','agent.started','tool.started') AND n.hook_ts>c.hook_ts) LIMIT 1`,
 			e.SessionID, e.AgentID, e.ToolUseID, e.HookTS)
+	case (e.Type == core.TurnStarted || e.Type == core.AgentStarted) && e.PromptID != "":
+		return a.exists(`SELECT 1 FROM events WHERE session_id=? AND agent_id=? AND prompt_id=? AND event_type IN ('tool.started','permission.requested') AND hook_ts BETWEEN ? AND ? LIMIT 1`,
+			e.SessionID, e.AgentID, e.PromptID, e.HookTS-swapWindow.Nanoseconds(), e.HookTS)
 	case e.Type == core.SessionStarted:
 		return a.exists(`SELECT 1 FROM events WHERE session_id=? AND agent_id=? AND event_type='turn.started' AND hook_ts BETWEEN ? AND ? LIMIT 1`,
 			e.SessionID, e.AgentID, e.HookTS-swapWindow.Nanoseconds(), e.HookTS)
@@ -600,6 +617,13 @@ func (a *applier) lateButDecisive(detail string) (bool, error) {
 	case core.ToolCompleted, core.ToolFailed:
 		return a.exists(`SELECT 1 FROM agents WHERE session_id=? AND agent_id=? AND current_tool_use_id<>'' AND current_tool_use_id=?`,
 			e.SessionID, e.AgentID, e.ToolUseID)
+	case core.ToolStarted: // only the start of its own turn was stamped after it
+		if e.PromptID == "" {
+			return false, nil
+		}
+		newer, err := a.exists(`SELECT 1 FROM events WHERE session_id=? AND agent_id=? AND hook_ts>? AND NOT (event_type IN ('turn.started','agent.started','session.started') AND prompt_id IN (?,'') AND hook_ts<=?) LIMIT 1`,
+			e.SessionID, e.AgentID, e.HookTS, e.PromptID, e.HookTS+swapWindow.Nanoseconds())
+		return !newer, err
 	case core.TurnStarted: // only the session start was stamped after it
 		newer, err := a.exists(`SELECT 1 FROM events WHERE session_id=? AND agent_id=? AND hook_ts>? AND (event_type<>'session.started' OR hook_ts>?) LIMIT 1`,
 			e.SessionID, e.AgentID, e.HookTS, e.HookTS+swapWindow.Nanoseconds())

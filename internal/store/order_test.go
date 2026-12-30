@@ -59,6 +59,8 @@ func TestSwappedEventsEndInTheSameState(t *testing.T) {
 		{"result of a tool and end of turn", []step{{turn, 0, ""}, {start, 500, "a"}, {done, 1000, "a"}, {stop, 1010, ""}}, StateIdle, 0},
 		{"result of a tool and interruption", []step{{turn, 0, ""}, {start, 500, "a"}, {done, 1000, "a"}, {core.TurnInterrupted, 1010, ""}}, StateIdle, 0},
 		{"start of a tool and its permission", []step{{turn, 0, ""}, {start, 1000, "a"}, {core.PermissionRequest, 1010, ""}}, StateWaitingPermission, 1},
+		{"turn and its first tool", []step{{turn, 1000, ""}, {start, 1010, "a"}}, StateTool, 0},
+		{"turn and the permission of its first tool", []step{{start, 990, "a"}, {turn, 1000, ""}, {core.PermissionRequest, 1010, ""}}, StateWaitingPermission, 1},
 		{"session start and first turn", []step{{core.SessionStarted, 1000, ""}, {turn, 1010, ""}}, StateWorking, 0},
 	}
 	for _, c := range cases {
@@ -100,5 +102,44 @@ func TestRefusedPermissionIsClosedByTheNextTool(t *testing.T) {
 	state, open := play(t, []step{{core.TurnStarted, 0, ""}, {core.ToolStarted, 1000, "a"}, {core.PermissionRequest, 1100, ""}, {core.ToolStarted, 9000, "b"}})
 	if state != StateTool || open != 0 {
 		t.Errorf("%q con %d permisos abiertos", state, open)
+	}
+}
+
+// The answer of the tool that starts a subagent can be applied before the call itself: the child
+// still gets its description, and the call is not left free for the next subagent.
+func TestSpawnAnswerAppliedBeforeTheCall(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "h.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	base := time.Now().UnixNano()
+	apply := func(typ core.EventType, agent string, ms int64, edit func(*core.Event)) {
+		t.Helper()
+		e := canonical("codex", "s", agent, string(typ), typ, "", base+ms*int64(time.Millisecond), string(typ)+agent)
+		if edit != nil {
+			edit(e)
+		}
+		if _, _, err := s.Apply(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	spawn := func(e *core.Event) {
+		e.ToolName, e.ToolCategory, e.ToolUseID = "spawn_agent", core.ToolAgentSpawn, "call"
+		e.Detail = map[string]any{"description": "first task"}
+	}
+	apply(core.TurnStarted, core.MainAgent, 0, nil)
+	apply(core.ToolCompleted, core.MainAgent, 100, func(e *core.Event) { spawn(e); e.SpawnedAgentID = "child-1" })
+	apply(core.ToolStarted, core.MainAgent, 50, spawn)
+	apply(core.AgentStarted, "child-1", 120, nil)
+	apply(core.AgentStarted, "child-2", 200, nil)
+	for id, want := range map[string]string{"child-1": "first task", "child-2": ""} {
+		var got string
+		if err := s.db.QueryRow(`SELECT description FROM agents WHERE agent_id=?`, id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s: descripción %q, want %q", id, got, want)
+		}
 	}
 }
