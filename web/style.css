@@ -283,6 +283,9 @@ pre { overflow-x: auto; }
 .settings-section h3 { font-size: 15px; }
 .maint { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#feedback { display: grid; gap: 12px; }
+#feedback[hidden] { display: none; }
+#diag-path { overflow-wrap: anywhere; }
 .updates-body { display: flex; flex-direction: column; gap: 10px; }
 .updates-body p { margin: 0; }
 .lan-body { display: flex; flex-direction: column; gap: 18px; }

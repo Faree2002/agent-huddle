@@ -371,6 +371,32 @@ async function backupNow() {
   }
 }
 
+// ---------- feedback (Ajustes → Ayuda, only on this PC) ----------
+// The server builds the address and opens the browser; nothing is sent from Agent Huddle.
+async function openFeedback(kind) {
+  try {
+    const r = await fetch('api/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind }) });
+    if (!r.ok) throw new Error(String(r.status));
+    toast(t('feedback.opened'));
+  } catch {
+    toast(t('feedback.error'), true);
+  }
+}
+async function exportDiagnostics() {
+  const b = $('diag-btn');
+  b.disabled = true;
+  try {
+    const r = await fetch('api/diagnostics/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    if (!r.ok) throw new Error(String(r.status));
+    $('diag-path').textContent = t('feedback.diag_ok', { path: (await r.json()).path });
+    $('diag-path').hidden = false;
+  } catch {
+    toast(t('feedback.diag_error'), true);
+  } finally {
+    b.disabled = false;
+  }
+}
+
 // ---------- render ----------
 let pending = false;
 function scheduleRender() {
@@ -1307,6 +1333,8 @@ async function enterSection(kind) {
       break;
     case 'help':
       renderHelp();
+      $('feedback').hidden = !S.local;
+      $('feedback-pc-only').hidden = S.local;
       break;
   }
 }
@@ -1322,6 +1350,8 @@ async function init() {
   applyTheme(THEMES.includes(th) ? th : 'dark');
   $('theme-btn').addEventListener('click', () => applyTheme(THEMES[(THEMES.indexOf(document.documentElement.dataset.theme) + 1) % 3]));
   $('backup-btn').addEventListener('click', backupNow);
+  document.querySelectorAll('[data-feedback]').forEach((b) => b.addEventListener('click', () => openFeedback(b.dataset.feedback)));
+  $('diag-btn').addEventListener('click', exportDiagnostics);
   loadDismissed();
   window.addEventListener('storage', (ev) => { if (Object.values(DISMISS_KEYS).includes(ev.key)) { loadDismissed(); scheduleRender(); } });
   let sf = 'working';

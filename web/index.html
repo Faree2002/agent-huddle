@@ -120,7 +120,7 @@
         <a class="subnav-item" href="#/ajustes/celular" data-section-link="celular"><span class="subnav-title" data-i18n="lan.button">Celular</span><span class="subnav-hint" data-i18n="settings.phone_hint">Conectar un celular con un QR.</span></a>
         <a class="subnav-item" href="#/ajustes/copias" data-section-link="copias"><span class="subnav-title" data-i18n="settings.backup">Copias de seguridad</span><span class="subnav-hint" data-i18n="settings.backup_hint">Guardar una copia del historial.</span></a>
         <a class="subnav-item" href="#/ajustes/actualizaciones" data-section-link="actualizaciones"><span class="subnav-title" data-i18n="settings.updates">Actualizaciones</span><span class="subnav-hint" data-i18n="settings.updates_hint">Versión instalada y búsqueda automática.</span></a>
-        <a class="subnav-item" href="#/ajustes/ayuda" data-section-link="ayuda"><span class="subnav-title" data-i18n="help.button">Ayuda</span><span class="subnav-hint" data-i18n="settings.help_hint">Cómo leer los estados y las tarjetas.</span></a>
+        <a class="subnav-item" href="#/ajustes/ayuda" data-section-link="ayuda"><span class="subnav-title" data-i18n="help.button">Ayuda</span><span class="subnav-hint" data-i18n="settings.help_hint">Cómo leer los estados y enviar comentarios.</span></a>
       </nav>
       <div class="settings-body">
         <a class="btn ghost back settings-back" href="#/ajustes"><span aria-hidden="true">←</span> <span data-i18n="nav.settings">Ajustes</span></a>
@@ -158,6 +158,20 @@
           <p data-i18n="help.go">«Ir a la sesión» trae al frente la ventana donde corre esa sesión.</p>
           <p data-i18n="help.hide">«Ocultar» saca una sesión de la vista y «Descartar» saca un aviso.</p>
           <p class="hint" data-i18n="help.observe">Agent Huddle solo observa: no aprueba permisos ni escribe en Claude.</p>
+
+          <h2 class="section-title" id="feedback-title" data-i18n="feedback.title">Enviar comentarios</h2>
+          <div id="feedback" hidden>
+            <p data-i18n="feedback.text">Se abre el navegador con un formulario público de GitHub. Agent Huddle completa solo la versión y el sistema operativo; vos escribís el resto y decidís si lo enviás. Hace falta una cuenta de GitHub.</p>
+            <div class="row-actions">
+              <button class="btn" type="button" data-feedback="bug" data-i18n="feedback.bug">Reportar un problema</button>
+              <button class="btn" type="button" data-feedback="idea" data-i18n="feedback.idea">Proponer una idea</button>
+              <button class="btn ghost" type="button" data-feedback="security" data-i18n="feedback.security">Falla de seguridad (privado)</button>
+            </div>
+            <p data-i18n="feedback.diag_text">Si te piden más datos, podés crear un archivo de diagnóstico: versión, sistema, revisión de la instalación, registros y configuración. No incluye eventos, pedidos ni el token. No se envía ni se adjunta solo: revisalo antes de compartirlo.</p>
+            <div class="row-actions"><button class="btn ghost" id="diag-btn" type="button" data-i18n="feedback.diag">Crear archivo de diagnóstico</button></div>
+            <p class="hint path" id="diag-path" role="status" hidden></p>
+          </div>
+          <p class="hint" id="feedback-pc-only" data-i18n="feedback.pc_only" hidden>Los comentarios se envían desde la PC donde corre Agent Huddle.</p>
         </section>
       </div>
     </div>
