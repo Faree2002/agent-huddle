@@ -323,18 +323,22 @@ func (a *applier) upsertSession(pinfo *projects.Info) error {
 		args = append(args, e.PermissionMode)
 	}
 	if e.PPID > 1 && (e.Type == core.SessionStarted || e.Origin == core.OriginLive) {
-		sets = append(sets, "claude_pid=?")
-		args = append(args, e.PPID)
+		// An old start loaded late must not replace the current process.
+		sets = append(sets, "claude_pid=CASE WHEN claude_pid<=1 OR ?>=last_event_at THEN ? ELSE claude_pid END")
+		args = append(args, e.HookTS, e.PPID)
 	}
+	var state string
+	var lastAt, endedAt int64
+	_ = a.tx.QueryRow(`SELECT state,last_event_at,COALESCE(ended_at,0) FROM sessions WHERE session_id=?`, e.SessionID).Scan(&state, &lastAt, &endedAt)
 	args = append(args, e.SessionID)
 	if err := a.exec(`UPDATE sessions SET `+strings.Join(sets, ",")+` WHERE session_id=?`, args...); err != nil {
 		return err
 	}
-	// Any new activity on a lost/ended session means it is alive again (resume, or late events).
+	// New activity on a lost or ended session means it is alive again; an old event loaded late does
+	// not. For a lost one, new means after its last event: ended_at is when the loss was noticed, and
+	// it may have been resumed before that.
 	if e.Type != core.SessionEnded {
-		var state string
-		_ = a.tx.QueryRow(`SELECT state FROM sessions WHERE session_id=?`, e.SessionID).Scan(&state)
-		if state == StateLost || (state == StateEnded && e.Type == core.SessionStarted) {
+		if (state == StateLost && e.HookTS > lastAt) || (state == StateEnded && e.HookTS > endedAt && e.Type == core.SessionStarted) {
 			if err := a.exec(`UPDATE sessions SET ended_at=NULL,end_reason='',state=? WHERE session_id=?`, StateIdle, e.SessionID); err != nil {
 				return err
 			}

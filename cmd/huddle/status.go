@@ -39,21 +39,6 @@ func probeServer(port int) (health map[string]any, answered bool) {
 	return health, true
 }
 
-// spoolPending counts the events waiting in the spool (the hook's *.json files).
-func spoolPending(dir string) (int, error) {
-	ents, err := os.ReadDir(dir)
-	if err != nil {
-		return 0, err
-	}
-	n := 0
-	for _, e := range ents {
-		if strings.HasSuffix(e.Name(), ".json") {
-			n++
-		}
-	}
-	return n, nil
-}
-
 func printStatus(w io.Writer, cfg *config.Config) {
 	fmt.Fprintln(w, "Agent Huddle", version)
 	fmt.Fprintln(w, "Datos:", cfg.DataDir)
@@ -125,8 +110,8 @@ func printStatus(w io.Writer, cfg *config.Config) {
 		}
 	}
 
-	if n, err := spoolPending(cfg.SpoolDir()); err == nil {
-		fmt.Fprintf(w, "Spool: %d eventos pendientes de ingesta\n", n)
+	if si, err := scanSpools(cfg); err == nil {
+		fmt.Fprintf(w, "Spool: %d eventos pendientes de ingesta\n", si.pending)
 	}
 	if _, err := os.Stat(cfg.DBPath()); err == nil {
 		// Read-only: a diagnostic must never migrate or modify the database.

@@ -76,6 +76,8 @@ type Server struct {
 	ingestFn func(core.Envelope, string) error
 	// drainMu keeps spool drains from overlapping; spoolFails counts failures per file (under drainMu).
 	drainMu    sync.Mutex
+	spoolDirs  []string // see Config.SpoolDirs; looked up again every spoolLookup (under drainMu)
+	spoolLook  time.Time
 	spoolFails map[string]int
 }
 
@@ -575,26 +577,34 @@ func (s *Server) loop(every time.Duration, f func()) {
 	}
 }
 
+// spoolLookup is how often the drain looks for new spool folders.
+const spoolLookup = 30 * time.Second
+
 // drainSpool ingests events the hook could not deliver (Huddle was closed or busy).
 func (s *Server) drainSpool() {
 	if !s.drainMu.TryLock() {
 		return // a drain is already running; the next tick picks up what is left
 	}
 	defer s.drainMu.Unlock()
-	dir := s.Cfg.SpoolDir()
-	ents, err := os.ReadDir(dir)
-	if err != nil {
-		return
+	if s.spoolDirs == nil || time.Since(s.spoolLook) > spoolLookup {
+		s.spoolDirs, s.spoolLook = s.Cfg.SpoolDirs(), time.Now()
 	}
-	var names []string
-	for _, e := range ents {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
-			names = append(names, e.Name())
+	var paths []string
+	for _, dir := range s.spoolDirs {
+		ents, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range ents {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
+				paths = append(paths, filepath.Join(dir, e.Name()))
+			}
 		}
 	}
-	sort.Strings(names) // file names start with the zero-padded hook timestamp
-	for _, n := range names {
-		p := filepath.Join(dir, n)
+	// File names start with the zero-padded hook timestamp: oldest first, whatever the folder.
+	sort.Slice(paths, func(i, j int) bool { return filepath.Base(paths[i]) < filepath.Base(paths[j]) })
+	for _, p := range paths {
+		n := filepath.Base(p)
 		b, err := os.ReadFile(p)
 		if err != nil {
 			continue
@@ -644,8 +654,9 @@ func (s *Server) prune() {
 	} else if n["events"]+n["sessions"] > 0 {
 		s.Log.Printf("retención (%d días): %d eventos y %d sesiones eliminadas", days, n["events"], n["sessions"])
 	}
-	bad := filepath.Join(s.Cfg.SpoolDir(), "bad")
-	if ents, err := os.ReadDir(bad); err == nil {
+	for _, dir := range s.Cfg.SpoolDirs() {
+		bad := filepath.Join(dir, "bad")
+		ents, _ := os.ReadDir(bad)
 		for _, e := range ents {
 			if info, err := e.Info(); err == nil && info.ModTime().Before(cut) {
 				_ = os.Remove(filepath.Join(bad, e.Name()))

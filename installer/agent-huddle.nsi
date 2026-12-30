@@ -379,6 +379,16 @@ Section "Uninstall"
   ${If} $KeepData == ${BST_UNCHECKED}
     DetailPrint "Borrando el historial y la configuración de Agent Huddle..."
     RMDir /r "$LOCALAPPDATA\AgentHuddle"
+    ; Hooks run by a packaged app (the Claude desktop app) leave events in that app's private copy.
+    FindFirst $0 $1 "$LOCALAPPDATA\Packages\*"
+    ${DoWhile} $1 != ""
+      ${If} $1 != "."
+      ${AndIf} $1 != ".."
+        RMDir /r "$LOCALAPPDATA\Packages\$1\LocalCache\Local\AgentHuddle"
+      ${EndIf}
+      FindNext $0 $1
+    ${Loop}
+    FindClose $0
   ${Else}
     DetailPrint "Se conservan el historial y la configuración en $LOCALAPPDATA\AgentHuddle."
   ${EndIf}
