@@ -226,7 +226,7 @@ func runUninstall(args []string) error {
 			}
 			fmt.Printf("\nHooks de %s: %s\n", t.Name, p)
 			if *yes || ask("¿Quitarlos también? (los de otros programas no se tocan)", false) {
-				res, err := install.Uninstall(p, false)
+				res, err := t.Uninstall(p, false)
 				if err != nil {
 					return err
 				}
