@@ -90,6 +90,18 @@ func ClaudeDir() (string, error) {
 	return filepath.Join(home, ".claude"), nil
 }
 
+// CodexDir returns Codex's config dir ($CODEX_HOME or ~/.codex).
+func CodexDir() (string, error) {
+	if v := os.Getenv("CODEX_HOME"); v != "" {
+		return v, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".codex"), nil
+}
+
 // Load reads config.json from the data dir, falling back to defaults. It never fails because the
 // file is missing; the hook forwarder must stay cheap and silent.
 func Load() (*Config, error) {

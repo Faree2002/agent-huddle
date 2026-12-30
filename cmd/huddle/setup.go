@@ -211,6 +211,29 @@ func runUninstall(args []string) error {
 			fmt.Println("Copia de seguridad:", res.BackupPath)
 		}
 	}
+	if *settings == "" {
+		for _, t := range install.Targets {
+			if t.Provider == install.Claude.Provider {
+				continue
+			}
+			p, err := t.Path()
+			if err != nil {
+				continue
+			}
+			inst, _, _, err := t.Status(p)
+			if err != nil || len(inst) == 0 {
+				continue
+			}
+			fmt.Printf("\nHooks de %s: %s\n", t.Name, p)
+			if *yes || ask("¿Quitarlos también? (los de otros programas no se tocan)", false) {
+				res, err := install.Uninstall(p, false)
+				if err != nil {
+					return err
+				}
+				fmt.Println(res.DescribeChanges())
+			}
+		}
+	}
 	if setup.ShortcutsSupported {
 		removed, err := removeShortcuts()
 		if err != nil {

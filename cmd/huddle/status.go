@@ -86,6 +86,26 @@ func printStatus(w io.Writer, cfg *config.Config) {
 		}
 	}
 
+	if p, err := install.Codex.Path(); err == nil {
+		inst, missing, _, err := install.Codex.Status(p)
+		trust, terr := install.ReadCodexTrust(p)
+		switch {
+		case err != nil:
+			fmt.Fprintln(w, "Hooks de Codex: no se pudo leer", p, "-", err)
+		case len(inst) == 0: // optional: nothing to report
+		case len(missing) > 0:
+			fmt.Fprintf(w, "Hooks de Codex: incompletos, faltan %s. Ejecutá: huddle install-hooks --provider codex\n", strings.Join(missing, ", "))
+		case terr != nil:
+			fmt.Fprintln(w, "Hooks de Codex: instalados;", terr)
+		case trust.AllOff || len(trust.Off) > 0:
+			fmt.Fprintln(w, "Hooks de Codex: instalados, pero desactivados en Codex")
+		case len(trust.Pending) > 0:
+			fmt.Fprintln(w, "Hooks de Codex: instalados, falta aprobarlos. Abrí Codex y escribí /hooks")
+		default:
+			fmt.Fprintf(w, "Hooks de Codex: instalados (%d eventos), con una aprobación guardada en Codex\n", len(inst))
+		}
+	}
+
 	if n, err := spoolPending(cfg.SpoolDir()); err == nil {
 		fmt.Fprintf(w, "Spool: %d eventos pendientes de ingesta\n", n)
 	}
