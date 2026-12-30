@@ -190,6 +190,16 @@ const DedupWindow = 2 * time.Second
 // the id of the stored event, or dup=true when the event was already recorded (nothing changes).
 // The project is resolved before taking the write lock (it may run git).
 func (s *Store) Apply(e *core.Event) (id int64, dup bool, err error) {
+	if e.SessionFromProcess {
+		err := s.db.QueryRow(`SELECT session_id,provider_session_id FROM sessions WHERE provider=? AND claude_pid=? AND claude_pid>1 ORDER BY last_event_at DESC LIMIT 1`,
+			e.Provider, e.PPID).Scan(&e.SessionID, &e.ProviderSessionID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, true, nil // nobody to attach it to: showing it as a session would be false
+		}
+		if err != nil {
+			return 0, false, err
+		}
+	}
 	var pinfo *projects.Info
 	if e.Cwd != "" {
 		var exists bool
@@ -243,6 +253,9 @@ func (a *applier) exec(q string, args ...any) error {
 
 func (a *applier) run(pinfo *projects.Info) (int64, error) {
 	e := a.e
+	if err := a.nameAskingTool(); err != nil {
+		return 0, err
+	}
 	detail := ""
 	if len(e.Detail) > 0 {
 		b, _ := json.Marshal(e.Detail)
@@ -413,6 +426,11 @@ func (a *applier) rules(fresh bool) error {
 			return err
 		}
 	case core.ToolCompleted, core.ToolFailed:
+		if e.SessionFromProcess {
+			if err := a.settleForSubagent(); err != nil {
+				return err
+			}
+		}
 		ok := e.Type == core.ToolCompleted
 		if !ok {
 			if err := a.exec(`UPDATE agents SET error_count=error_count+1,
@@ -659,6 +677,41 @@ func (a *applier) exists(q string, args ...any) (bool, error) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// nameAskingTool completes a permission request that does not say which tool asks: some providers
+// only notify that they are asking, always for the tool they just started.
+func (a *applier) nameAskingTool() error {
+	e := a.e
+	if e.Type != core.PermissionRequest || e.ToolName != "" {
+		return nil
+	}
+	var tool, detail string
+	err := a.tx.QueryRow(`SELECT current_tool,current_detail FROM agents WHERE session_id=? AND agent_id=?`, e.SessionID, e.AgentID).Scan(&tool, &detail)
+	if errors.Is(err, sql.ErrNoRows) || tool == "" {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var d map[string]any
+	if json.Unmarshal([]byte(detail), &d) == nil && d != nil {
+		e.Detail = d
+	}
+	e.ToolName = tool
+	return nil
+}
+
+// settleForSubagent closes the permission a subagent asked for in the name of the main agent: its
+// tool finished, so somebody answered.
+func (a *applier) settleForSubagent() error {
+	e := a.e
+	if err := a.exec(`UPDATE requests SET resolved_at=?,resolution='closed_without_tool',resolution_confirmed=0
+		WHERE resolved_at IS NULL AND session_id=? AND agent_id=? AND kind='permission' AND created_at<=?`, e.HookTS, e.SessionID, core.MainAgent, e.HookTS); err != nil {
+		return err
+	}
+	return a.exec(`UPDATE agents SET state=?,state_since=? WHERE session_id=? AND agent_id=? AND state=?`,
+		StateTool, e.HookTS, e.SessionID, core.MainAgent, StateWaitingPermission)
 }
 
 func (a *applier) openRequest(kind, detail string) error {
