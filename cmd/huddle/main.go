@@ -400,7 +400,13 @@ func installHooks(args []string, remove bool) (err error) {
 	// already has our hooks, the other providers: removing or refreshing must not leave any of them
 	// running a program that is gone.
 	if *provider == "" && *settings == "" {
-		defer func() { err = errors.Join(err, otherHooks(remove, *exe, *dry)) }()
+		defer func() {
+			// The result of the command is Claude Code's: a problem with an optional provider is only
+			// shown, unless its hooks could not be removed.
+			if oerr := otherHooks(remove, *exe, *dry); oerr != nil {
+				err = errors.Join(err, oerr)
+			}
+		}()
 	}
 	var res *install.Result
 	if remove {
@@ -450,7 +456,10 @@ func installHooks(args []string, remove bool) (err error) {
 		fmt.Println("Backup:", res.BackupPath)
 	}
 	if !remove && target.Provider == install.Codex.Provider {
-		fmt.Println("\nFalta un paso: abrí Codex, escribí /hooks y aprobá los de Agent Huddle. Hasta entonces Codex no los ejecuta.")
+		if res.Unchanged {
+			return nil
+		}
+		fmt.Println(codexApproval)
 		return nil
 	}
 	if !remove && !res.Unchanged {
@@ -460,8 +469,11 @@ func installHooks(args []string, remove bool) (err error) {
 	return nil
 }
 
+// codexApproval is shown whenever the Codex hooks change: Codex drops the previous approval.
+const codexApproval = "\nFalta un paso: abrí Codex, escribí /hooks y aprobá los de Agent Huddle. Hasta entonces Codex no los ejecuta."
+
 // otherHooks removes, or points to exe, the hooks of the providers other than Claude Code. It never
-// adds any: those are opt-in.
+// adds any: those are opt-in. It fails only when hooks of ours may be left behind.
 func otherHooks(remove bool, exe string, dry bool) error {
 	var errs []error
 	for _, t := range install.Targets {
@@ -470,12 +482,20 @@ func otherHooks(remove bool, exe string, dry bool) error {
 		}
 		path, err := t.Path()
 		if err != nil {
-			errs = append(errs, err)
 			continue
 		}
 		inst, _, _, err := t.Status(path)
 		if err != nil {
-			errs = append(errs, err)
+			b, _ := os.ReadFile(path)
+			if !strings.Contains(string(b), install.Marker) {
+				continue // not our problem: the user never registered our hooks there
+			}
+			err = fmt.Errorf("hooks de %s: %w", t.Name, err)
+			if remove {
+				errs = append(errs, err)
+			} else {
+				fmt.Println("\nATENCIÓN:", err)
+			}
 			continue
 		}
 		if len(inst) == 0 {
@@ -496,7 +516,12 @@ func otherHooks(remove bool, exe string, dry bool) error {
 			res, err = t.Install(path, e, inst, dry)
 		}
 		if err != nil {
-			errs = append(errs, fmt.Errorf("hooks de %s: %w", t.Name, err))
+			err = fmt.Errorf("hooks de %s: %w", t.Name, err)
+			if remove {
+				errs = append(errs, err)
+			} else {
+				fmt.Println("\nATENCIÓN:", err)
+			}
 			continue
 		}
 		if res.Unchanged {
@@ -505,6 +530,9 @@ func otherHooks(remove bool, exe string, dry bool) error {
 		fmt.Printf("\n%s\nArchivo: %s\n%s\n", t.Name, res.SettingsPath, res.DescribeChanges())
 		if res.BackupPath != "" {
 			fmt.Println("Backup:", res.BackupPath)
+		}
+		if !remove && t.Provider == install.Codex.Provider {
+			fmt.Println(codexApproval)
 		}
 	}
 	return errors.Join(errs...)
