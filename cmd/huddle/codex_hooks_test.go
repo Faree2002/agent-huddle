@@ -94,9 +94,10 @@ func TestDeclinedHooksKeepTheirExitCode(t *testing.T) {
 		t.Skip("--gui is Windows only")
 	}
 	newSandbox(t)
-	old := hookConfirm
+	oldConfirm, oldInfo := hookConfirm, hookInfo
 	hookConfirm = func(string, string) bool { return false }
-	t.Cleanup(func() { hookConfirm = old })
+	hookInfo = func(string, string) {}
+	t.Cleanup(func() { hookConfirm, hookInfo = oldConfirm, oldInfo })
 	if err := installHooks([]string{"--gui", "--exe", `C:\x\huddlew.exe`}, false); exitCode(err) != exitHooksDeclined {
 		t.Errorf("código %d (%v)", exitCode(err), err)
 	}
