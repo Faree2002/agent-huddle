@@ -446,16 +446,19 @@ type spoolInfo struct {
 	bad     int
 }
 
-func scanSpool(dir string) (spoolInfo, error) {
+// scanSpool skips the names already in seen: a program run by a packaged app sees the files of its
+// private copy in our folder as well.
+func scanSpool(dir string, seen map[string]bool) (spoolInfo, error) {
 	var si spoolInfo
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return si, err
 	}
 	for _, e := range ents {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || seen[e.Name()] {
 			continue
 		}
+		seen[e.Name()] = true
 		si.pending++
 		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
 		if err != nil {
@@ -467,7 +470,12 @@ func scanSpool(dir string) (spoolInfo, error) {
 		}
 	}
 	if bad, err := os.ReadDir(filepath.Join(dir, "bad")); err == nil {
-		si.bad = len(bad)
+		for _, e := range bad {
+			if n := filepath.Join("bad", e.Name()); !seen[n] {
+				seen[n] = true
+				si.bad++
+			}
+		}
 	}
 	return si, nil
 }
@@ -476,8 +484,9 @@ func scanSpool(dir string) (spoolInfo, error) {
 func scanSpools(cfg *config.Config) (spoolInfo, error) {
 	var sum spoolInfo
 	var first error
+	seen := map[string]bool{}
 	for i, dir := range cfg.SpoolDirs() {
-		si, err := scanSpool(dir)
+		si, err := scanSpool(dir, seen)
 		if i == 0 {
 			first = err
 		}

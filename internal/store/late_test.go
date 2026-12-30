@@ -16,8 +16,13 @@ func applyLate(t *testing.T, s *Store, event string, sec int64, pid int) {
 
 func sessionState(t *testing.T, s *Store) (state string, pid int) {
 	t.Helper()
-	if err := s.db.QueryRow(`SELECT a.state,s.claude_pid FROM sessions s JOIN agents a ON a.session_id=s.session_id AND a.agent_id='main'`).Scan(&state, &pid); err != nil {
+	var session string
+	var ended bool
+	if err := s.db.QueryRow(`SELECT a.state,s.state,s.ended_at IS NOT NULL,s.claude_pid FROM sessions s JOIN agents a ON a.session_id=s.session_id AND a.agent_id='main'`).Scan(&state, &session, &ended, &pid); err != nil {
 		t.Fatal(err)
+	}
+	if over := state == StateLost || state == StateEnded; session != state || ended != over {
+		t.Errorf("main agent %q, session %q, ended_at set: %t", state, session, ended)
 	}
 	return state, pid
 }
@@ -52,5 +57,19 @@ func TestOldEventsDoNotReviveASession(t *testing.T) {
 				t.Errorf("after a newer start: state %q pid %d, want %q 30", state, pid, StateIdle)
 			}
 		})
+	}
+}
+
+// MarkLost stamps the time Agent Huddle noticed, not when the process died. A session resumed in
+// between, whose events were still in the spool, is alive.
+func TestLateResumeRevivesALostSession(t *testing.T) {
+	s := testStore(t)
+	applyLate(t, s, "SessionStart", 300, 20)
+	if err := s.MarkLost("s", time.Unix(500, 0)); err != nil {
+		t.Fatal(err)
+	}
+	applyLate(t, s, "SessionStart", 400, 30)
+	if state, pid := sessionState(t, s); state != StateIdle || pid != 30 {
+		t.Errorf("state %q pid %d, want %q 30", state, pid, StateIdle)
 	}
 }
