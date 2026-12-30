@@ -8,9 +8,9 @@ type LimitHit struct {
 
 // LimitHits returns the last limit hit of each provider that reported one.
 func (s *Store) LimitHits() (map[string]LimitHit, error) {
-	rows, err := s.db.Query(`SELECT h.provider,h.at,EXISTS(SELECT 1 FROM events e WHERE e.event='Stop' AND e.provider=h.provider AND e.hook_ts>h.at)
+	rows, err := s.db.Query(`SELECT h.provider,h.at,EXISTS(SELECT 1 FROM events e WHERE e.event_type='turn.completed' AND e.provider=h.provider AND e.hook_ts>h.at)
 		FROM (SELECT provider,max(hook_ts) AS at FROM events
-			WHERE event='StopFailure' AND json_valid(detail) AND json_extract(detail,'$.error')='rate_limit' GROUP BY provider) h`)
+			WHERE event_type='turn.failed' AND json_valid(detail) AND json_extract(detail,'$.error')='rate_limit' GROUP BY provider) h`)
 	if err != nil {
 		return nil, err
 	}

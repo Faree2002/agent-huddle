@@ -41,7 +41,7 @@ func TestStatusOutputUnchanged(t *testing.T) {
 	}
 	want := fmt.Sprintf(`Agent Huddle %s
 Datos: %s
-Proveedores: Claude Code, Codex
+Proveedores: Claude Code, Codex, GitHub Copilot CLI, Gemini CLI
 Servidor: NO responde en 127.0.0.1:%d (los eventos se acumulan en el spool)
 Hooks: instalados en %s (%d eventos)
 Spool: 2 eventos pendientes de ingesta

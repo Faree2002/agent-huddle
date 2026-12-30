@@ -113,11 +113,17 @@ const TOOL_VERB = {
   Grep: 'search', Glob: 'search', LS: 'search',
   WebFetch: 'web', WebSearch: 'web',
   Agent: 'delegate', Task: 'delegate',
+  run_shell_command: 'cmd', powershell: 'cmd', bash: 'cmd',
+  read_file: 'read', read_many_files: 'read', view: 'read',
+  write_file: 'edit', replace: 'edit', create: 'edit', edit: 'edit',
+  list_directory: 'search', glob: 'search', grep: 'search', grep_search: 'search', search_file_content: 'search',
+  google_web_search: 'web', web_fetch: 'web', web_search: 'web',
+  task: 'delegate', invoke_agent: 'delegate', write_todos: 'todo',
   apply_patch: 'edit', view_image: 'read', spawn_agent: 'spawn',
   TodoWrite: 'todo', TaskCreate: 'todo', TaskUpdate: 'todo',
 };
 function toolVerb(tool, form = 'doing') {
-  const k = TOOL_VERB[tool] || (tool?.startsWith('mcp__') ? 'mcp' : '');
+  const k = TOOL_VERB[tool] || (tool?.startsWith('mcp_') ? 'mcp' : '');
   return k ? t(`tool.${k}.${form}`) : t(`tool.other.${form}`, { tool: tool || '?' });
 }
 
@@ -746,8 +752,8 @@ function summary(e) {
     case 'session.started': return t('ev.session.started');
     case 'session.ended': return t('ev.session.ended');
     case 'turn.started': return d.system_turn ? t('ev.system_turn', { text: d.task_summary || d.task_status || '' }) : t('ev.prompt', { text: d.prompt || '' });
-    case 'turn.completed': return t('ev.turn.completed', { text: d.last_message || '' });
-    case 'turn.failed': return t('ev.turn.failed', { error: d.error || '' });
+    case 'turn.completed': return d.last_message ? t('ev.turn.completed', { text: d.last_message }) : t('ev.turn.completed_plain');
+    case 'turn.failed': return d.error === 'rate_limit' ? t('attn.limit') : t('ev.turn.failed', { error: d.error || '' });
     case 'turn.interrupted': return t('ev.turn.interrupted');
     case 'tool.started': return `${toolVerb(e.tool_name)}${tg ? ': ' + tg : ''}`;
     case 'tool.completed': return `${toolVerb(e.tool_name, 'done')}${tg ? ': ' + tg : ''}`;
@@ -993,9 +999,9 @@ function renderHooks() {
   else if (h?.state === 'missing') msg = t('hooks.missing');
   else if (h?.state === 'partial') msg = t('hooks.partial', { list: (h.missing || []).join(', ') });
   else if (h?.state === 'unknown') msg = t('hooks.unknown');
-  // Someone who only uses Codex does not need the Claude Code hooks.
+  // Someone who only uses another tool does not need the Claude Code hooks.
   const cx = h?.codex;
-  if (cx?.installed && h.state === 'missing') msg = '';
+  if (h?.state === 'missing' && ['codex', 'gemini-cli', 'copilot-cli'].some((id) => h[id]?.installed)) msg = '';
   if (!msg && cx?.installed) {
     if (cx.disabled) msg = t('hooks.codex_disabled');
     else if (cx.state === 'review') msg = t('hooks.codex_review');
@@ -1018,6 +1024,8 @@ function renderHooks() {
 const HOOKS = {
   'claude-code': { state: () => S.hooks, command: 'huddle install-hooks', hint: 'providers.install_hint' },
   codex: { state: () => S.hooks?.codex, command: 'huddle install-hooks --provider codex', hint: 'providers.install_hint_codex' },
+  'gemini-cli': { state: () => S.hooks?.['gemini-cli'], command: 'huddle install-hooks --provider gemini-cli', hint: 'providers.install_hint_slow' },
+  'copilot-cli': { state: () => S.hooks?.['copilot-cli'], command: 'huddle install-hooks --provider copilot-cli', hint: 'providers.install_hint_slow' },
 };
 function lastEventOf(id) {
   let m = 0;
@@ -1027,7 +1035,7 @@ function lastEventOf(id) {
 function hooksLine(id) {
   const h = HOOKS[id].state();
   if (!h) return t('providers.hooks.unknown');
-  if (h.disabled) return t(id === 'codex' ? 'providers.hooks.codex_disabled' : 'providers.hooks.disabled');
+  if (h.disabled) return t({ codex: 'providers.hooks.codex_disabled', 'claude-code': 'providers.hooks.disabled' }[id] || 'providers.hooks.off');
   if (h.state === 'partial') return t('providers.hooks.partial', { list: (h.missing || []).join(', ') });
   return t('providers.hooks.' + (['ok', 'missing', 'review'].includes(h.state) ? h.state : 'unknown'));
 }

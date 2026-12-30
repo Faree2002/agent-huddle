@@ -3,7 +3,7 @@
 <h1 align="center">Agent Huddle</h1>
 
 <p align="center">
-Consola local para supervisar en tiempo real a tus agentes de IA (<b>Claude Code</b> y, en prueba, <b>Codex</b>) <b>sin gastar ni un token extra</b>.
+Consola local para supervisar en tiempo real a tus agentes de IA (<b>Claude Code</b> y, en prueba, <b>Codex</b>, <b>Gemini CLI</b> y <b>Copilot CLI</b>) <b>sin gastar ni un token extra</b>.
 </p>
 
 <p align="center">
@@ -34,7 +34,8 @@ No usa modelos de IA para supervisar: escucha los [hooks](https://code.claude.co
 - **Detalle de cada sesión**: quiénes trabajan en ella, el historial de cada agente, alias y roles propios de Huddle (no tocan a Claude) y los datos técnicos. El panel **Qué pasó recién** muestra la actividad en vivo y los errores.
 - **Celular en la red local** (`--lan`): escaneás un QR desde la PC y entrás directo, o usás el código de acceso.
 - **No pierde eventos**: si Huddle está cerrado, el hook los guarda y se cargan al abrirlo, marcados como *diferidos*.
-- **Preparado para varios proveedores**: el núcleo trabaja con eventos canónicos y cada IA entra por un adaptador con su kit de pruebas de conformidad. Lee Claude Code y, en forma experimental, Codex: se activa con `huddle install-hooks --provider codex` y se aprueba en Codex con `/hooks`.
+- **Preparado para varios proveedores**: el núcleo trabaja con eventos canónicos y cada IA entra por un adaptador con su kit de pruebas de conformidad. Lee Claude Code y, en forma experimental, Codex, Gemini CLI y GitHub Copilot CLI. Cada una se activa con `huddle install-hooks --provider codex`, `gemini-cli` o `copilot-cli`; Codex además pide aprobarlo con `/hooks`. Gemini y Copilot esperan a cada hook, así que cada paso puede tardar unas décimas de segundo más.
+- **Límites de uso**: muestra lo que informa cada herramienta, sin estimar. Codex se consulta con un botón (o `huddle limits codex`); el porcentaje de Claude Code (planes Pro, Max y Ultra) se activa con `huddle limits claude on`, que usa su barra de estado solo si no tenés una propia.
 
 <table>
 <tr>
@@ -63,7 +64,7 @@ Claude Code ──hook async (exec, sin shell)──► huddle hook ──► 12
 - **Cero tokens y sin efectos en Claude:** no llama a ningún modelo; los hooks son asíncronos, no producen salida y siempre terminan bien.
 - **Solo metadatos, solo en tu PC:** herramienta, archivo, comando recortado y con secretos redactados, resultado y duración. Nunca el contenido de archivos ni las salidas. Se borran a los 30 días.
 - **Seguro por defecto:** la ingesta solo acepta conexiones locales con token; CSP estricta; el modo celular pide código y bloquea intentos repetidos.
-- **Probado:** tests con `-race`, `go vet`, staticcheck y un kit de conformidad para adaptadores en cada push. Compatible con Claude Code 2.1.325 y 2.1.332; Codex 0.154.0 (experimental).
+- **Probado:** tests con `-race`, `go vet`, staticcheck y un kit de conformidad para adaptadores en cada push. Compatible con Claude Code 2.1.325 y 2.1.332; Codex 0.154.0, Gemini CLI 0.45.2 y Copilot CLI 1.0.69 (experimentales).
 
 [Seguridad](SECURITY.md)
 

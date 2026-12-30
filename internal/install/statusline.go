@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"runtime"
 	"strings"
 )
@@ -39,9 +38,7 @@ func SetStatusLine(settingsPath, exe string, on, dryRun bool) (*Result, error) {
 		if has && !ourStatusLine(cur) {
 			return ErrStatusLineTaken
 		}
-		if dir, name := filepath.Split(exe); strings.EqualFold(name, "huddlew.exe") {
-			exe = dir + "huddle.exe" // its output is the text of the bar
-		}
+		exe = consoleExe(exe) // its output is the text of the bar
 		// Claude Code uses Git Bash or PowerShell; forward slashes work in both.
 		cmd, err := shellCommand(runtime.GOOS, exe, statusLineArgs, shortPath)
 		if err != nil {

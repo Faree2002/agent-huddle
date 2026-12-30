@@ -170,6 +170,8 @@ func doctorChecks(cfg *config.Config, env doctorEnv) []finding {
 	var fs []finding
 	fs = append(fs, checkHooks(env)...)
 	fs = append(fs, checkCodexHooks(env)...)
+	fs = append(fs, checkOptionalHooks(env, install.Gemini)...)
+	fs = append(fs, checkOptionalHooks(env, install.Copilot)...)
 	if env.webview2 != nil {
 		fs = append(fs, checkWebView2(env.webview2))
 	}
@@ -334,6 +336,41 @@ func checkCodexHooks(env doctorEnv) []finding {
 		return fail("Codex todavía no los ejecuta: falta aprobarlos", "abrí Codex, escribí /hooks y aprobá los de Agent Huddle")
 	}
 	return []finding{{level: lvOK, area: area, msg: fmt.Sprintf("%d eventos, con una aprobación guardada en Codex (si no ves sus sesiones, revisala con /hooks)", len(inst))}}
+}
+
+// checkOptionalHooks reports nothing when the user never registered the hooks of t.
+func checkOptionalHooks(env doctorEnv, t install.Target) []finding {
+	area := "Hooks de " + t.Name
+	reinstall := "huddle install-hooks --provider " + t.Provider
+	fail := func(msg, hint string) []finding {
+		return []finding{{level: lvFail, area: area, msg: msg, hint: hint}}
+	}
+	p, err := t.Path()
+	if err != nil {
+		return nil
+	}
+	inst, missing, disabled, err := t.Status(p)
+	if err != nil {
+		if b, _ := os.ReadFile(p); !strings.Contains(string(b), install.Marker) {
+			return nil
+		}
+		return fail(err.Error(), "corregí el archivo a mano; doctor no lo reescribe si no es JSON válido")
+	}
+	if len(inst) == 0 {
+		return nil
+	}
+	if len(missing) > 0 {
+		return fail("faltan "+strings.Join(missing, ", "), reinstall)
+	}
+	if env.hookExe != "" {
+		if res, err := t.Install(p, env.hookExe, nil, true); err != nil || !res.Unchanged {
+			return fail("no ejecutan el programa instalado", reinstall)
+		}
+	}
+	if disabled {
+		return fail("están desactivados en "+t.Name, "activalos de nuevo en su configuración de hooks")
+	}
+	return []finding{{level: lvOK, area: area, msg: fmt.Sprintf("%d eventos", len(inst))}}
 }
 
 func disabledHint(sp string) string {

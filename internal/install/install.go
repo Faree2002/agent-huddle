@@ -47,11 +47,14 @@ func Install(settingsPath, exe string, dryRun bool) (*Result, error) {
 // Agent Huddle entries (including pre-multi-provider ones without --provider) are refreshed in
 // place, never duplicated.
 func InstallFor(settingsPath, exe, provider string, events []string, dryRun bool) (*Result, error) {
-	return installWith(settingsPath, func(string) (map[string]any, error) { return entry(exe, provider), nil }, events, dryRun)
+	return installWith(settingsPath, func(string) (map[string]any, error) { return entry(exe, provider), nil }, false, events, dryRun)
 }
 
-func installWith(settingsPath string, entryFor func(event string) (map[string]any, error), events []string, dryRun bool) (*Result, error) {
-	return modify(settingsPath, dryRun, func(hooks *ordered, r *Result) error {
+func installWith(settingsPath string, entryFor func(event string) (map[string]any, error), versioned bool, events []string, dryRun bool) (*Result, error) {
+	return modifyRoot(settingsPath, dryRun, func(root, hooks *ordered, r *Result) error {
+		if _, ok := root.vals["version"]; versioned && !ok {
+			root.set("version", json.RawMessage("1"))
+		}
 		for _, ev := range events {
 			want, err := entryFor(ev)
 			if err != nil {

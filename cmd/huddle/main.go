@@ -44,7 +44,7 @@ Uso:
                                           (Windows; en otros sistemas equivale a serve --open)
   huddle serve [--port N] [--open] [--lan]  Inicia solo el servidor (--open abre el navegador; no en Windows)
                                           --lan: permite verlo desde el celular en la misma red (con código)
-  huddle install-hooks [--provider codex] [--dry-run] [--gui] [--only-existing]
+  huddle install-hooks [--provider codex|gemini-cli|copilot-cli] [--dry-run] [--gui] [--only-existing]
                                           Registra los hooks de observación (--provider claude-code);
                                           --only-existing solo refresca los ya registrados
   huddle limits [codex | claude on|off]   Límites de uso: «codex» los consulta; «claude on» los lee
@@ -379,7 +379,7 @@ func installHooks(args []string, remove bool) (err error) {
 	dry := fsg.Bool("dry-run", false, "mostrar el resultado sin escribir")
 	settings := fsg.String("settings", "", "ruta del settings.json")
 	exe := fsg.String("exe", "", "ruta del ejecutable de huddle")
-	provider := fsg.String("provider", "", "proveedor de IA cuyos hooks se configuran: claude-code (por defecto) o codex")
+	provider := fsg.String("provider", "", "proveedor de IA cuyos hooks se configuran: claude-code (por defecto), codex, gemini-cli o copilot-cli")
 	gui := fsg.Bool("gui", false, "Windows: mostrar los cambios en un cuadro de diálogo y pedir confirmación (lo usa el instalador)")
 	onlyExisting := fsg.Bool("only-existing", false, "solo actualizar los hooks de Agent Huddle que ya estén registrados; nunca agregarlos (lo usa la actualización silenciosa)")
 	if err := fsg.Parse(args); err != nil {
@@ -417,7 +417,7 @@ func installHooks(args []string, remove bool) (err error) {
 	}
 	var res *install.Result
 	if remove {
-		res, err = install.Uninstall(path, *dry)
+		res, err = target.Uninstall(path, *dry)
 	} else {
 		e := *exe
 		if e == "" {
@@ -470,6 +470,11 @@ func installHooks(args []string, remove bool) (err error) {
 		return nil
 	}
 	if !remove && !res.Unchanged {
+		if target.Provider != claudecode.ID {
+			fmt.Printf("\nLas sesiones nuevas de %s ya enviarán eventos.\n", target.Name)
+			fmt.Printf("%s espera a cada hook, así que cada herramienta puede tardar unas décimas de segundo más.\n", target.Name)
+			return nil
+		}
 		fmt.Println("\nLas sesiones nuevas de Claude Code ya enviarán eventos. Las sesiones abiertas suelen tomar el cambio solas;")
 		fmt.Println("si alguna no aparece, reiniciala. Los eventos se guardan aunque Agent Huddle esté cerrado.")
 	}
@@ -510,7 +515,7 @@ func otherHooks(remove bool, exe string, dry bool) error {
 		}
 		var res *install.Result
 		if remove {
-			res, err = install.Uninstall(path, dry)
+			res, err = t.Uninstall(path, dry)
 		} else {
 			e := exe
 			if e == "" {
