@@ -25,11 +25,15 @@ type fakeInstall struct {
 	healthOK bool
 	closeErr error
 	backup   string
+	jdir     string // updates folder (journal and lock)
+	db       string // stands for the content of the database
+	resume   bool   // the rescue is registered to run at sign-in
 }
 
 func newFakeInstall(t *testing.T) *fakeInstall {
 	t.Helper()
-	f := &fakeInstall{t: t, dir: t.TempDir(), writeNew: true, healthOK: true, backup: "backups/huddle-0.5.0.db"}
+	f := &fakeInstall{t: t, dir: t.TempDir(), writeNew: true, healthOK: true, backup: "backups/huddle-0.5.0.db",
+		jdir: t.TempDir(), db: "old data"}
 	for _, n := range []string{"huddle.exe", "huddlew.exe"} {
 		f.write(n, "old")
 	}
@@ -60,7 +64,9 @@ func (f *fakeInstall) applier() *Apply {
 		AppArgs:    []string{"app"},
 		CloseApp:   func() error { return f.closeErr },
 		BackupDB:   func() (string, error) { return f.backup, nil },
-		RestoreDB:  func(b string) error { f.restored = b; return nil },
+		RestoreDB:  func(b string) error { f.restored, f.db = b, "old data"; return nil },
+		JournalDir: f.jdir,
+		SetResume:  func(on bool) error { f.resume = on; return nil },
 		RestoreVersion: func(v string) error {
 			f.version = v
 			return nil
@@ -73,6 +79,9 @@ func (f *fakeInstall) applier() *Apply {
 					f.write("huddlew.exe", "new")
 				}
 				return f.setupErr
+			}
+			if f.read(filepath.Base(exe)) == "new" {
+				f.db = "migrated by new"
 			}
 			if !f.healthOK {
 				return errors.New("exit status 1")

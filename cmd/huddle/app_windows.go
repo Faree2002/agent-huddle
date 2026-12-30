@@ -78,6 +78,18 @@ func runApp(args []string) error {
 	var quitRequested atomic.Bool
 
 	r, err := startServer(*port, *lan)
+	if errors.Is(err, errUpdatePending) {
+		// Closing now lets the rescue replace the files; it opens the app again.
+		if err := startRecoverFor(true, nil); err != nil {
+			guiInfo(appTitle, "Una actualización quedó a medias y no se pudo deshacer:\n\n"+err.Error())
+			return err
+		}
+		return nil
+	}
+	if errors.Is(err, errUpdateRunning) {
+		guiInfo(appTitle, "Agent Huddle se está actualizando. Esperá un momento y volvé a abrirlo.")
+		return nil
+	}
 	external := errors.Is(err, errAlreadyRunning) // e.g. "huddle serve" open in a console
 	if err != nil && !external {
 		guiInfo(appTitle, "No se pudo iniciar Agent Huddle:\n\n"+err.Error())

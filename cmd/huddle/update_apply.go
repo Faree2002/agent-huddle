@@ -30,20 +30,14 @@ var (
 // this program in the updates folder, so it can replace the installed files and put them back if
 // the new version fails. The copy is huddlew.exe when there is one (no console window).
 func startApply(cfg *config.Config, setup string, reopen bool) error {
-	self, err := os.Executable()
+	src, err := helperSource()
 	if err != nil {
 		return err
-	}
-	src := self
-	if runtime.GOOS == "windows" {
-		if w := filepath.Join(filepath.Dir(self), "huddlew.exe"); pathExists(w) {
-			src = w
-		}
 	}
 	if err := os.MkdirAll(cfg.UpdatesDir(), 0o700); err != nil {
 		return err
 	}
-	dst := filepath.Join(cfg.UpdatesDir(), "huddle-update"+filepath.Ext(src))
+	dst := helperPath(cfg, src)
 	if err := copyExe(src, dst); err != nil {
 		return fmt.Errorf("no se pudo preparar la actualización: %w", err)
 	}
@@ -52,6 +46,25 @@ func startApply(cfg *config.Config, setup string, reopen bool) error {
 		args = append(args, "--reopen")
 	}
 	return launchFn(dst, args...)
+}
+
+// helperSource is the program copied to the updates folder to run update-apply and update-recover:
+// huddlew.exe when there is one (no console window), else this one.
+func helperSource() (string, error) {
+	self, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	if runtime.GOOS == "windows" {
+		if w := filepath.Join(filepath.Dir(self), "huddlew.exe"); pathExists(w) {
+			return w, nil
+		}
+	}
+	return self, nil
+}
+
+func helperPath(cfg *config.Config, src string) string {
+	return filepath.Join(cfg.UpdatesDir(), "huddle-update"+filepath.Ext(src))
 }
 
 func pathExists(p string) bool {
@@ -70,6 +83,11 @@ func copyExe(src, dst string) error {
 		return err
 	}
 	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	// The rescue after a power cut runs from this copy.
+	if err := out.Sync(); err != nil {
 		out.Close()
 		return err
 	}
@@ -98,8 +116,14 @@ func runUpdateApply(args []string) error {
 	defer closeLog()
 	err = newApply(cfg, *setup, *dir, *reopen, lg.Printf).Do(context.Background())
 	if err != nil && *reopen {
-		guiInfo("Agent Huddle", "No se pudo instalar la actualización y se volvió a la versión "+version+
-			". La base de datos quedó como estaba.\n\nEl detalle está en:\n   "+filepath.Join(cfg.LogDir(), updateLogName))
+		msg := "No se pudo instalar la actualización y se volvió a la versión " + version + ". La base de datos quedó como estaba."
+		switch {
+		case errors.Is(err, update.ErrLocked):
+			msg = "Ya hay una actualización de Agent Huddle en curso."
+		case errors.Is(err, update.ErrIncomplete):
+			msg = incompleteMessage
+		}
+		guiInfo("Agent Huddle", msg+"\n\nEl detalle está en:\n   "+filepath.Join(cfg.LogDir(), updateLogName))
 	}
 	return err
 }
@@ -125,6 +149,8 @@ func newApply(cfg *config.Config, setup, dir string, reopen bool, logf func(stri
 		Run:            runWait,
 		Launch:         launchFn,
 		Logf:           logf,
+		JournalDir:     cfg.UpdatesDir(),
+		SetResume:      func(on bool) error { return setRecoverAtSignIn(cfg, dir, on) },
 	}
 }
 
