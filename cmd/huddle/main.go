@@ -299,6 +299,9 @@ func startServer(port int, lan bool) (*running, error) {
 	srv.Command = cmdName
 	srv.Doctor = func() []server.DoctorItem { return doctorItems(cfg, defaultDoctorEnv(false)) }
 	srv.Repair = func(kind string) string { return repairFromUI(cfg, defaultDoctorEnv(false), kind) }
+	srv.ChangeHooks = func(provider string, remove, apply bool) (string, error) {
+		return hooksFromUI(defaultDoctorEnv(false), provider, remove, apply)
+	}
 	srv.ExportDiagnostics = func() (string, error) { return exportDiagnostics("", defaultDoctorEnv(false)) }
 	lg.Printf("Agent Huddle %s escuchando en http://%s (datos: %s)", version, addr, cfg.DataDir)
 	if st.Recovered != "" {

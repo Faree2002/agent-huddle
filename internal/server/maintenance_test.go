@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -91,6 +92,41 @@ func TestDoctorEndpoints(t *testing.T) {
 	}
 }
 
+func TestChangeHooksEndpoint(t *testing.T) {
+	e := start(t)
+	var got []string
+	e.srv.ChangeHooks = func(p string, remove, apply bool) (string, error) {
+		if p == "copilot-cli" {
+			return "", errors.New("no program")
+		}
+		got = append(got, fmt.Sprintf("%s %t %t", p, remove, apply))
+		return "changes", nil
+	}
+	for _, body := range []string{`{}`, `{"provider":"other","apply":true}`, `x`} {
+		if code, _ := postJSON(t, e, "/api/hooks", e.base, body); code != http.StatusBadRequest {
+			t.Errorf("%s: %d", body, code)
+		}
+	}
+	if code, _ := postJSON(t, e, "/api/hooks", "", `{"provider":"codex","apply":true}`); code != http.StatusForbidden {
+		t.Errorf("without origin: %d", code)
+	}
+	if len(got) != 0 {
+		t.Fatalf("a refused request changed hooks: %v", got)
+	}
+	if code, b := postJSON(t, e, "/api/hooks", e.base, `{"provider":"codex"}`); code != 200 || !strings.Contains(b, "changes") {
+		t.Errorf("preview: %d %s", code, b)
+	}
+	if code, _ := postJSON(t, e, "/api/hooks", e.base, `{"provider":"codex","remove":true,"apply":true}`); code != 200 {
+		t.Errorf("remove: %d", code)
+	}
+	if code, b := postJSON(t, e, "/api/hooks", e.base, `{"provider":"copilot-cli","apply":true}`); code != http.StatusConflict || !strings.Contains(b, "no program") {
+		t.Errorf("failure: %d %s", code, b)
+	}
+	if want := "[codex false false codex true true]"; fmt.Sprint(got) != want {
+		t.Errorf("got %v, want %s", got, want)
+	}
+}
+
 // A paired phone can neither see the copies nor repair or restore.
 func TestMaintenanceIsLocalOnly(t *testing.T) {
 	s, h := lanServer(t, true)
@@ -98,12 +134,13 @@ func TestMaintenanceIsLocalOnly(t *testing.T) {
 	s.Doctor = func() []DoctorItem { touched = true; return nil }
 	s.Repair = func(string) string { touched = true; return "" }
 	s.RestoreBackup = func(string) error { touched = true; return nil }
+	s.ChangeHooks = func(string, bool, bool) (string, error) { touched = true; return "", nil }
 	cs := do(h, "POST", "/api/login", phone, lanHost, "code="+url.QueryEscape(s.LAN.Code), nil).Result().Cookies()
 	if len(cs) != 1 {
 		t.Fatalf("login failed: %v", cs)
 	}
-	for path, method := range map[string]string{"/api/backups": "GET", "/api/restore": "POST", "/api/doctor": "POST", "/api/doctor/fix": "POST"} {
-		r := httptest.NewRequest(method, path, strings.NewReader(`{"repair":"hooks","name":"x"}`))
+	for path, method := range map[string]string{"/api/backups": "GET", "/api/restore": "POST", "/api/doctor": "POST", "/api/doctor/fix": "POST", "/api/hooks": "POST"} {
+		r := httptest.NewRequest(method, path, strings.NewReader(`{"repair":"hooks","name":"x","provider":"codex","apply":true}`))
 		r.RemoteAddr, r.Host = phone, lanHost
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Origin", "http://"+lanHost)

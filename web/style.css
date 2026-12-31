@@ -261,11 +261,11 @@ select { font: inherit; color: var(--text); background: var(--panel); border: 1p
 .provider { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .provider h3 { display: flex; align-items: center; gap: 8px; }
 .provider .hint { margin: 0; }
-.install-how { margin-top: 8px; }
+.connect { display: grid; gap: 8px; justify-items: start; }
+.connect p { margin: 0; }
 pre { overflow-x: auto; }
-.install-how pre { white-space: pre-wrap; }
-.install-how pre, .banner, .hint, .note { overflow-wrap: anywhere; } /* a command with its full path is long */
-.install-how pre, .note pre { margin: 6px 0 0; padding: 9px 12px; background: var(--code); border: 1px solid var(--line); border-radius: var(--radius-s); font: 13px/1.45 var(--mono); color: var(--text); user-select: all; }
+.banner, .hint, .note { overflow-wrap: anywhere; } /* a command with its full path is long */
+.note pre { margin: 6px 0 0; padding: 9px 12px; background: var(--code); border: 1px solid var(--line); border-radius: var(--radius-s); font: 13px/1.45 var(--mono); color: var(--text); user-select: all; }
 
 /* settings */
 .settings { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: 24px; align-items: start; }

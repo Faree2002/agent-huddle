@@ -61,8 +61,11 @@ type Server struct {
 	// Doctor reviews the installation and Repair runs one confirmed repair (repairKinds), returning
 	// what it did. RestoreBackup closes the app, restores that copy and opens it again; only the
 	// Windows app sets it, because it owns the database. LastRestore is how that went.
-	Doctor        func() []DoctorItem
-	Repair        func(kind string) string
+	Doctor func() []DoctorItem
+	Repair func(kind string) string
+	// ChangeHooks connects a provider or, with remove, disconnects it; without apply it only
+	// describes the change.
+	ChangeHooks   func(provider string, remove, apply bool) (string, error)
 	RestoreBackup func(path string) error
 	LastRestore   *RestoreNote
 	repairMu      sync.Mutex // one repair at a time
@@ -127,6 +130,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/providers", s.handleProviders)
 	mux.HandleFunc("GET /api/diagnostics", s.handleDiagnostics)
 	mux.HandleFunc("GET /api/hooks", s.handleHooks)
+	mux.HandleFunc("POST /api/hooks", s.handleHooksChange)
 	mux.HandleFunc("GET /api/limits", s.handleLimits)
 	mux.HandleFunc("POST /api/limits/codex", s.handleCodexLimits)
 	mux.HandleFunc("GET /api/tasks", s.handleTasks)
