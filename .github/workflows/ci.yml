@@ -52,7 +52,18 @@ jobs:
       - name: App de macOS (instalar, abrir, salir y desinstalar)
         if: runner.os == 'macOS'
         timeout-minutes: 5
-        run: scripts/test-macos-app.sh ./huddle-ci
+        run: |
+          scripts/build-macos-app.sh "$(cat scripts/next-version)-dev.${GITHUB_SHA::7}"
+          scripts/test-macos-app.sh ./huddle-ci dist/AgentHuddle-*-macos.zip
+
+      # To try this commit on a Mac before publishing anything.
+      - name: Guardar el instalador de macOS
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: AgentHuddle-macos
+          path: dist/AgentHuddle-*-macos.zip
+          retention-days: 14
 
   govulncheck:
     name: Vulnerabilidades (govulncheck)

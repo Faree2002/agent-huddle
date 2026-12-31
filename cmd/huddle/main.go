@@ -99,6 +99,10 @@ func main() {
 		}
 	}
 	if len(os.Args) < 2 {
+		if inInstallerApp() { // macOS: a person double-clicked the downloaded installer
+			exitIf(runInstallerApp(nil))
+			return
+		}
 		switch noArgsAction(runtime.GOOS, stdinIsConsole()) {
 		case noArgsSilent:
 			os.Exit(0) // e.g. a hook that lost its arguments: never disturb the AI tool
@@ -136,6 +140,8 @@ func main() {
 		exitIf(runApp(args))
 	case "setup":
 		exitIf(runSetup(args))
+	case "install-app":
+		exitIf(runInstallerApp(args))
 	case "uninstall":
 		exitIf(runUninstall(args))
 	case "install-hooks":

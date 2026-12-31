@@ -135,6 +135,15 @@ func RemoveShortcuts() ([]string, error) {
 	return []string{app}, nil
 }
 
+// QuitApp closes the app if it is open, as "Quit" in the Dock does.
+func QuitApp() error {
+	app, err := appPath()
+	if err != nil || !isOurApp(app) {
+		return err
+	}
+	return tool("osascript", "-e", `if application id "`+bundleID+`" is running then tell application id "`+bundleID+`" to quit`)
+}
+
 func isOurApp(app string) bool {
 	out, err := exec.Command("plutil", "-extract", "CFBundleIdentifier", "raw", "-o", "-", filepath.Join(app, "Contents", "Info.plist")).Output()
 	return err == nil && strings.TrimSpace(string(out)) == bundleID
