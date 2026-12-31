@@ -113,10 +113,10 @@ type Manager struct {
 	Timeout time.Duration
 	// Gemini is the other worker; nil when it is not available.
 	Gemini GeminiTool
-	// Admin builds the Claude process that makes the plans, AdminLogin checks its session and
+	// Admin builds the Claude process that makes the plans, AdminLogin says how it is signed in and
 	// ClaudeLimits returns the last usage it reported, if any.
 	Admin        func(ctx context.Context, args ...string) (*exec.Cmd, error)
-	AdminLogin   func(context.Context) error
+	AdminLogin   func(context.Context) (string, error)
 	ClaudeLimits func() (*limits.Reading, error)
 	// OnChange runs after every change, without the lock.
 	OnChange func(Task)

@@ -65,7 +65,11 @@ Claude Code ──async hook (exec, no shell)──► huddle hook ──► 127
                                                  └── Huddle closed ──► spool ──┘
 ```
 
-Hooks are asynchronous, print nothing and always exit 0, so Claude's behavior is unchanged. No `prompt` or `agent` hooks are used. The only exception to "no extra tokens" is task sharing, which is off by default: the plan, the report and the tasks Claude proposes from its sessions use your Claude account, and each task you approve uses the account of the AI that does it.
+Hooks are asynchronous, print nothing and always exit 0, so Claude's behavior is unchanged. No `prompt` or `agent` hooks are used. The only exception to "no extra tokens" is task sharing, which is off by default: the plan, the report and the tasks Claude proposes from its sessions use the account, key or provider set in Claude Code, and each task you approve uses the account of the AI that does it.
+
+## Independent project
+
+Agent Huddle is an independent project: it is not made or endorsed by Anthropic. It runs the Claude Code you installed, with your own account, key or provider. The usage is yours and follows your terms with Anthropic or that provider. Claude and Claude Code are trademarks of Anthropic.
 
 ## License
 

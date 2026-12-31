@@ -49,7 +49,7 @@ func planManager(t *testing.T, codex, claude string, answer bool) (*Manager, *as
 	t.Helper()
 	m, a := newManager(t, codex, answer)
 	t.Setenv("HUDDLE_FAKE_CLAUDE", claude)
-	m.AdminLogin = func(context.Context) error { return nil }
+	m.AdminLogin = func(context.Context) (string, error) { return accountPlan, nil }
 	m.Admin = func(ctx context.Context, args ...string) (*exec.Cmd, error) {
 		cmd := exec.CommandContext(ctx, os.Args[0], args...)
 		// The real environment drops HUDDLE_FAKE_CODEX, which would win.
@@ -206,7 +206,7 @@ func TestPlanFailures(t *testing.T) {
 		}
 	}
 	m, _ := planManager(t, "edit", "ok", true)
-	m.AdminLogin = func(context.Context) error { return UserError("sin sesión") }
+	m.AdminLogin = func(context.Context) (string, error) { return "", UserError("sin sesión") }
 	if _, err := m.StartPlan(t.Context(), "x", repo); err == nil || m.plan != "" {
 		t.Error("it must not start without a session, nor keep the turn")
 	}
@@ -252,8 +252,8 @@ func TestPlanStops(t *testing.T) {
 }
 
 func TestClaudeEnvAndArgs(t *testing.T) {
-	env := claudeEnv([]string{"ANTHROPIC_API_KEY=a", "ANTHROPIC_BASE_URL=b", "CLAUDE_CODE_USE_BEDROCK=1", "CLAUDECODE=1", "CLAUDE_CONFIG_DIR=c", "HOME=h"})
-	if got := strings.Join(env, " "); got != "CLAUDE_CONFIG_DIR=c HOME=h "+EnvMarker+"=1 NoDefaultCurrentDirectoryInExePath=1" {
+	env := claudeEnv([]string{"ANTHROPIC_API_KEY=a", "ANTHROPIC_BASE_URL=b", "CLAUDE_CODE_USE_BEDROCK=1", "CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID=s", "CLAUDE_CONFIG_DIR=c", "HOME=h"})
+	if got := strings.Join(env, " "); got != "ANTHROPIC_API_KEY=a ANTHROPIC_BASE_URL=b CLAUDE_CODE_USE_BEDROCK=1 CLAUDE_CONFIG_DIR=c HOME=h "+EnvMarker+"=1 NoDefaultCurrentDirectoryInExePath=1" {
 		t.Error(got)
 	}
 	for _, schema := range []string{"", "{}"} {
@@ -261,6 +261,58 @@ func TestClaudeEnvAndArgs(t *testing.T) {
 		i := slices.Index(args, "--tools")
 		if want := map[string]string{"": "", "{}": "Read,Grep,Glob"}[schema]; !slices.Contains(args, "--restricted") || !slices.Contains(args, "--safe-mode") || args[i+1] != want {
 			t.Errorf("%q", args)
+		}
+	}
+}
+
+// Claude runs without the user's settings, but keeps how they sign in; a key never goes in the arguments.
+func TestClaudeAccessFromSettings(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("ANTHROPIC_API_KEY", "old")
+	must(os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"apiKeyHelper":"print-key","hooks":{"Stop":[]},"permissions":{"allow":["Bash"]},
+		"env":{"ANTHROPIC_API_KEY":"new","AWS_REGION":"r","CLAUDE_CONFIG_DIR":"x","CLAUDE_CODE_SHELL":"y","OTHER":"z"}}`), 0o600))
+	cmd := exec.Command("claude", "-p")
+	claudeAccess(cmd, dir)
+	if got, want := strings.Join(cmd.Args, " "), `claude --settings {"apiKeyHelper":"print-key"} -p`; got != want {
+		t.Errorf("%s", got)
+	}
+	for _, kv := range []string{"ANTHROPIC_API_KEY=new", "AWS_REGION=r"} {
+		if !slices.Contains(cmd.Env, kv) {
+			t.Errorf("missing %s", kv)
+		}
+	}
+	for _, kv := range []string{"ANTHROPIC_API_KEY=old", "CLAUDE_CONFIG_DIR=x", "CLAUDE_CODE_SHELL=y", "OTHER=z"} {
+		if slices.Contains(cmd.Env, kv) {
+			t.Errorf("unexpected %s", kv)
+		}
+	}
+	cmd = exec.Command("claude", "-p")
+	if claudeAccess(cmd, t.TempDir()); len(cmd.Args) != 2 || !slices.Contains(cmd.Env, "ANTHROPIC_API_KEY=old") {
+		t.Errorf("without settings: %q", cmd.Args)
+	}
+}
+
+// What is not the user's Claude plan may be billed apart: the app asks before spending, and the
+// limits of the plan do not count.
+func TestPlanWithAnotherAccount(t *testing.T) {
+	repo := newRepo(t)
+	for _, yes := range []bool{false, true} {
+		m, a := planManager(t, "edit", "ok", yes)
+		m.AdminLogin = func(context.Context) (string, error) { return "api_key", nil }
+		m.ClaudeLimits = func() (*limits.Reading, error) { return used(100)(t.Context()) }
+		p, err := m.StartPlan(t.Context(), "x", repo)
+		if len(a.texts) != 1 || !strings.Contains(a.texts[0], "clave de API") {
+			t.Fatalf("it must ask: %q", a.texts)
+		}
+		if !yes {
+			if !errors.Is(err, ErrDeclined) || len(m.Plans()) != 0 || m.plan != "" {
+				t.Fatalf("%v", err)
+			}
+			continue
+		}
+		must(err)
+		if p = waitPlan(t, m, p.ID); p.State != Pending || p.Account != "api_key" {
+			t.Fatalf("%+v", p)
 		}
 	}
 }

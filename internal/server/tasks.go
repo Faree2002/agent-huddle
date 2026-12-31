@@ -125,7 +125,7 @@ func (s *Server) handleTasksEnable(w http.ResponseWriter, r *http.Request) {
 
 const enableText = "¿Permitir que Claude reparta tareas a otras IAs?\n\n" +
 	"• Cada tarea o plan espera tu aprobación en un cuadro como este.\n" +
-	"• Gasta uso de tu cuenta de Claude y de la IA que hace cada tarea.\n" +
+	"• Gasta uso de la cuenta, la clave o el proveedor que tengas en Claude Code y de la IA que hace cada tarea.\n" +
 	"• Trabajan en una copia aparte: tu proyecto no cambia.\n" +
 	"• Codex puede leer otros archivos de esta PC y usar la red.\n" +
 	"• Gemini se activa por separado.\n\n" +

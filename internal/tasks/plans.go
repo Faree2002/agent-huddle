@@ -53,6 +53,7 @@ type Plan struct {
 	Error     string   `json:"error,omitempty"`
 	Overlap   []string `json:"overlap,omitempty"` // files that more than one task changed
 	Usage     *Usage   `json:"usage,omitempty"`   // of Claude
+	Account   string   `json:"account,omitempty"` // how Claude Code was signed in
 	CreatedAt int64    `json:"created_at"`
 	EndedAt   int64    `json:"ended_at,omitempty"`
 }
@@ -140,9 +141,9 @@ func (m *Manager) updatePlan(id string, f func(*Plan) error) error {
 }
 
 // claudeUsage returns the last usage Claude reported, nil when unknown, or an error when it has none
-// left.
-func (m *Manager) claudeUsage() (*limits.Reading, error) {
-	if m.ClaudeLimits == nil {
+// left. The limits are those of a plan: they say nothing about a key or a provider.
+func (m *Manager) claudeUsage(account string) (*limits.Reading, error) {
+	if m.ClaudeLimits == nil || (account != "" && account != accountPlan) {
 		return nil, nil
 	}
 	r, _ := m.ClaudeLimits()
@@ -210,14 +211,19 @@ func (m *Manager) StartPlan(ctx context.Context, prompt, dir string) (Plan, erro
 			return nil, nil, err
 		}
 		p.Repo, p.Base, p.Dirty = repo, base, dirty
-		if err := m.AdminLogin(ctx); err != nil {
+		if p.Account, err = m.AdminLogin(ctx); err != nil {
 			return nil, nil, err
 		}
-		claude, err := m.claudeUsage()
+		claude, err := m.claudeUsage(p.Account)
 		if err != nil {
 			return nil, nil, err
 		}
 		crew, err := m.available(ctx) // before spending on a plan nobody could do
+		if err == nil && p.Account != accountPlan && !m.Ask("Agent Huddle: con qué se paga el plan",
+			"Claude Code está configurado con "+accountName(p.Account)+", no con tu plan de Claude.\n\n"+
+				"El plan y el informe pueden cobrarse aparte. ¿Seguir?") {
+			err = ErrDeclined
+		}
 		return claude, crew, err
 	}()
 	m.mu.Lock()
@@ -432,7 +438,7 @@ func (m *Manager) ApprovePlan(ctx context.Context, id string, rev int) error {
 	if err != nil {
 		return err
 	}
-	claude, _ := m.claudeUsage() // only the report needs it
+	claude, _ := m.claudeUsage(p.Account) // only the report needs it
 	var crew []worker
 	for _, id := range workersOf(p.Items) {
 		w, err := m.look(ctx, id)
@@ -561,7 +567,7 @@ func (m *Manager) runItem(p Plan, it Item) (Task, error) {
 }
 
 func (m *Manager) report(ctx context.Context, p Plan, done []Task, stopped error) (string, *Usage, error) {
-	if _, err := m.claudeUsage(); err != nil {
+	if _, err := m.claudeUsage(p.Account); err != nil {
 		return "", nil, err
 	}
 	type result struct {
@@ -685,6 +691,9 @@ func PlanText(p Plan, claude *limits.Reading, crew []worker) string {
 	}
 	for _, w := range crew {
 		fmt.Fprintf(&b, "Sesión de %s: %s\nUso de %s: %s\n", w.name(), w.login, w.name(), describe(w.usage))
+	}
+	if p.Account != "" {
+		fmt.Fprintf(&b, "Claude se usa con: %s\n", accountName(p.Account))
 	}
 	fmt.Fprintf(&b, "Uso de Claude: %s\n\nCada tarea gasta uso de quien la hace, y el informe final, de Claude.\n", describe(claude))
 	for _, w := range crew {

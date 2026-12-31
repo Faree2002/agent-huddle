@@ -609,9 +609,11 @@ function planCard(x, on) {
       x.state === 'pending' ? el('p', { class: 'hint', text: t('plans.edit') }) : null,
       items,
       kids.length ? el('ul', { class: 'rows' }, ...kids.map((k) => taskCard(k, on))) : null,
+      x.account ? el('p', { class: 'hint', text: t('plans.account', { account: t('plans.account.' + (CLAUDE_ACCOUNTS.has(x.account) ? x.account : 'other')) }) }) : null,
       u ? el('p', { class: 'hint', text: t('plans.usage', { input: u.input_tokens.toLocaleString(), cached: u.cached_input_tokens.toLocaleString(), output: u.output_tokens.toLocaleString() }) }) : null,
       el('div', { class: 'row-actions' }, ...actions)));
 }
+const CLAUDE_ACCOUNTS = new Set(['claude.ai', 'api_key', 'api_key_helper', 'oauth_token', 'third_party']);
 function renderPlanForm(on) {
   $('plan-form').hidden = !on;
   const roots = [...new Set([...S.projects.values()].map((p) => p.root).filter(Boolean))].sort();

@@ -68,12 +68,16 @@ Claude Code ──hook async (exec, sin shell)──► huddle hook ──► 12
                                                   └── si Huddle está cerrado ──► spool ──┘
 ```
 
-- **Cero tokens y sin efectos en Claude:** no llama a ningún modelo; los hooks son asíncronos, no producen salida y siempre terminan bien. La única excepción es el reparto de tareas, que viene apagado: el plan y el informe gastan uso de tu cuenta de Claude, igual que las tareas que Claude propone desde sus sesiones, y cada tarea que aprobás gasta de la IA que la hace.
+- **Cero tokens y sin efectos en Claude:** no llama a ningún modelo; los hooks son asíncronos, no producen salida y siempre terminan bien. La única excepción es el reparto de tareas, que viene apagado: el plan y el informe gastan uso de la cuenta, la clave o el proveedor que tengas en Claude Code, igual que las tareas que Claude propone desde sus sesiones, y cada tarea que aprobás gasta de la IA que la hace.
 - **Solo metadatos, solo en tu PC:** herramienta, archivo, comando recortado y con secretos redactados, resultado y duración. Nunca el contenido de archivos ni las salidas. Se borran a los 30 días.
 - **Seguro por defecto:** la ingesta solo acepta conexiones locales con token; CSP estricta; el modo celular pide código y bloquea intentos repetidos.
 - **Probado:** tests con `-race`, `go vet`, staticcheck y un kit de conformidad para adaptadores en cada push. Compatible con Claude Code 2.1.325 y 2.1.332; Codex 0.154.0, Gemini CLI 0.45.2 y Copilot CLI 1.0.69 (experimentales).
 
 [Seguridad](SECURITY.md)
+
+## Proyecto independiente
+
+Agent Huddle es un proyecto independiente: no es de Anthropic ni está avalado por ella. Ejecuta el Claude Code que vos instalaste, con tu propia cuenta, clave o proveedor. El uso corre por tu cuenta y se rige por tus términos con Anthropic o con ese proveedor. Claude y Claude Code son marcas de Anthropic.
 
 ## Licencia
 

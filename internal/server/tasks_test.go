@@ -111,7 +111,7 @@ func TestTasksNeedTheDialog(t *testing.T) {
 // A plan comes only from the app window, with the feature on, and also waits for the dialog.
 func TestPlansNeedTheWindow(t *testing.T) {
 	m := taskManager(t, func(string, string) bool { t.Error("asked too soon"); return true })
-	m.AdminLogin = func(context.Context) error { return nil }
+	m.AdminLogin = func(context.Context) (string, error) { return "claude.ai", nil }
 	m.Admin = func(context.Context, ...string) (*exec.Cmd, error) { return nil, tasks.UserError("sin Claude") }
 	e := start(t, func(s *Server) { s.Tasks = m })
 	body := `{"prompt":"P","dir":"` + filepath.ToSlash(gitRepo(t)) + `"}`
