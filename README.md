@@ -59,6 +59,8 @@ No usa modelos de IA para supervisar: escucha los [hooks](https://code.claude.co
 
 **Desde el código** (Go 1.26+, sin compilador de C; Windows, Linux o macOS): `go build -trimpath -o huddle ./cmd/huddle` y `./huddle setup`.
 
+Los comandos `huddle …` se escriben en una terminal. El instalador no agrega `huddle` al PATH: Agent Huddle los muestra con la ruta completa, listos para copiar.
+
 ## Cómo funciona y privacidad
 
 ```

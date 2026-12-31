@@ -8,6 +8,7 @@
 import { parseIds, withId, withoutId, noticeKey, keepCurrent, splitNotices } from './dismiss.js';
 
 const S = {
+  cmd: 'huddle', // how to run it from a terminal; api/providers says it
   projects: new Map(), sessions: new Map(), agents: new Map(), requests: new Map(),
   recent: [], errors: [], skewMs: 0, loaded: false,
   providers: new Map(), capKeys: null, rejects: [],
@@ -200,6 +201,7 @@ async function loadProviders() {
   S.providers = new Map(d.providers.map((p) => [p.id, p]));
   S.capKeys = d.capability_keys;
   S.controlEnabled = !!d.control_enabled;
+  if (d.command) S.cmd = d.command;
 }
 // Interface preferences saved in config.json (GET/POST api/ui). Only hidden_providers is used
 // here; the rest is sent back unchanged.
@@ -404,7 +406,7 @@ async function loadBackups() {
   let d;
   try { d = await (await fetch('api/backups')).json(); } catch { return; }
   if (d.last) note('restore-note', d.last.error ? t('restore.failed', d.last) : t('restore.ok', d.last), !!d.last.error);
-  $('restore-hint').textContent = t(!d.can_restore ? 'restore.no_app' : d.backups.length ? 'restore.hint' : 'restore.none');
+  $('restore-hint').textContent = t(!d.can_restore ? 'restore.no_app' : d.backups.length ? 'restore.hint' : 'restore.none', { cmd: S.cmd });
   $('restore-list').replaceChildren(...(d.can_restore ? d.backups : []).map((b) => {
     const li = el('li', { class: 'row' },
       el('div', { class: 'row-main' },
@@ -1116,7 +1118,7 @@ function providerSection(s) {
   if (!s) return null;
   const p = providerInfo(s.provider);
   return el('section', {}, el('h2', {}, providerBadge(s.provider), t('detail.provider', { name: p.name })),
-    s.identity === 'legacy' ? el('div', { class: 'note', text: t('identity.legacy.hint') }) : null,
+    s.identity === 'legacy' ? el('div', { class: 'note', text: t('identity.legacy.hint', { cmd: S.cmd }) }) : null,
     capabilityList(p));
 }
 async function refreshDetailEvents() {
@@ -1177,8 +1179,8 @@ function renderHooks() {
   const h = S.hooks;
   let msg = '';
   if (h?.disabled) msg = t('hooks.disabled');
-  else if (h?.state === 'missing') msg = t('hooks.missing');
-  else if (h?.state === 'partial') msg = t('hooks.partial', { list: (h.missing || []).join(', ') });
+  else if (h?.state === 'missing') msg = t('hooks.missing', { cmd: S.cmd });
+  else if (h?.state === 'partial') msg = t('hooks.partial', { cmd: S.cmd, list: (h.missing || []).join(', ') });
   else if (h?.state === 'unknown') msg = t('hooks.unknown');
   // Someone who only uses another tool does not need the Claude Code hooks.
   const cx = h?.codex;
@@ -1186,7 +1188,7 @@ function renderHooks() {
   if (!msg && cx?.installed) {
     if (cx.disabled) msg = t('hooks.codex_disabled');
     else if (cx.state === 'review') msg = t('hooks.codex_review');
-    else if (cx.state === 'partial') msg = t('hooks.codex_partial', { list: cx.missing.join(', ') });
+    else if (cx.state === 'partial') msg = t('hooks.codex_partial', { cmd: S.cmd, list: cx.missing.join(', ') });
   }
   let b = $('hooks-banner');
   if (!msg) { if (b) b.hidden = true; return; }
@@ -1203,10 +1205,10 @@ function renderHooks() {
 // provider is a display preference saved in config.json: its events are still received and stored.
 // How each provider's hooks are read from api/hooks and registered from a terminal.
 const HOOKS = {
-  'claude-code': { state: () => S.hooks, command: 'huddle install-hooks', hint: 'providers.install_hint' },
-  codex: { state: () => S.hooks?.codex, command: 'huddle install-hooks --provider codex', hint: 'providers.install_hint_codex' },
-  'gemini-cli': { state: () => S.hooks?.['gemini-cli'], command: 'huddle install-hooks --provider gemini-cli', hint: 'providers.install_hint_slow' },
-  'copilot-cli': { state: () => S.hooks?.['copilot-cli'], command: 'huddle install-hooks --provider copilot-cli', hint: 'providers.install_hint_slow' },
+  'claude-code': { state: () => S.hooks, args: 'install-hooks', hint: 'providers.install_hint' },
+  codex: { state: () => S.hooks?.codex, args: 'install-hooks --provider codex', hint: 'providers.install_hint_codex' },
+  'gemini-cli': { state: () => S.hooks?.['gemini-cli'], args: 'install-hooks --provider gemini-cli', hint: 'providers.install_hint_slow' },
+  'copilot-cli': { state: () => S.hooks?.['copilot-cli'], args: 'install-hooks --provider copilot-cli', hint: 'providers.install_hint_slow' },
 };
 function lastEventOf(id) {
   let m = 0;
@@ -1246,7 +1248,7 @@ function providerCard(p) {
   if (hooks) {
     const how = el('div', { class: 'install-how', hidden: true },
       el('p', { class: 'hint', text: t(hooks.hint) }),
-      el('pre', { text: hooks.command }));
+      el('pre', { text: `${S.cmd} ${hooks.args}` }));
     const btn = el('button', { type: 'button', class: 'btn small', 'aria-expanded': 'false', text: t('providers.install_button'), onclick: () => {
       how.hidden = !how.hidden;
       btn.setAttribute('aria-expanded', String(!how.hidden));
@@ -1308,7 +1310,7 @@ function limitsView(id) {
   if (l?.hit_at) lines.push(t(l.hit_over ? 'limits.hit_past' : 'limits.hit', { when: nsDate(l.hit_at) }));
   const box = el('dd', {}, ...(lines.length ? lines : [t('limits.none')]).map((x) => el('div', { text: x })));
   if (id === 'codex' && S.local) box.append(el('button', { type: 'button', class: 'btn small', text: t('limits.ask_codex'), title: t('limits.ask_codex_hint'), onclick: (e) => askCodexLimits(e.currentTarget) }));
-  if (id === 'claude-code' && !l?.reading) box.append(el('div', { class: 'hint', text: t('limits.claude_how') }));
+  if (id === 'claude-code' && !l?.reading) box.append(el('div', { class: 'hint', text: t('limits.claude_how', { cmd: S.cmd }) }));
   return box;
 }
 
@@ -1635,7 +1637,7 @@ async function init() {
   window.addEventListener('hashchange', () => applyRoute(true));
   applyRoute(false);
 
-  await Promise.all([loadProviders().catch(console.error), loadDiagnostics(), loadHooks(), loadUI(), loadUpdate(), loadTasks()]);
+  await Promise.all([loadProviders().then(renderHooks).catch(console.error), loadDiagnostics(), loadHooks(), loadUI(), loadUpdate(), loadTasks()]);
   try { await loadSnapshot(); } catch (e) { console.error(e); }
   connect();
   if (S.route.name === 'settings') showSettings(); // again, now that the providers are loaded

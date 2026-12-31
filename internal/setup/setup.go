@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"unicode"
 )
 
 // Executable names. huddlew.exe is the same program built as a Windows GUI-subsystem binary:
@@ -54,6 +56,40 @@ func HookExe(dir string) string {
 		}
 	}
 	return MainExe(dir)
+}
+
+// Command is how to run the program self from a terminal. The installer does not add it to the PATH,
+// so the short name only works when the terminal finds this same program.
+func Command(self string) string {
+	exe := MainExe(filepath.Dir(self))
+	if !fileExists(exe) {
+		exe = self
+	}
+	if p, err := exec.LookPath("huddle"); err == nil {
+		a, errA := os.Stat(p)
+		b, errB := os.Stat(exe)
+		if errA == nil && errB == nil && os.SameFile(a, b) {
+			return "huddle"
+		}
+	}
+	return terminalPath(exe, runtime.GOOS == "windows")
+}
+
+// terminalPath writes exe so that it can be pasted in a terminal. On Windows the same text has to
+// work in cmd and in PowerShell, which does not run a quoted path: "cmd /c" does in both.
+func terminalPath(exe string, windows bool) string {
+	plain := strings.IndexFunc(exe, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune(`/\:._-`, r)
+	}) < 0
+	switch {
+	case windows && plain:
+		return exe
+	case windows:
+		return `cmd /c "` + exe + `"`
+	case plain && !strings.Contains(exe, `\`):
+		return exe
+	}
+	return "'" + strings.ReplaceAll(exe, "'", `'\''`) + "'"
 }
 
 // Install copies the running executable (and huddlew.exe if it sits next to it) into dir.

@@ -263,6 +263,8 @@ select { font: inherit; color: var(--text); background: var(--panel); border: 1p
 .provider .hint { margin: 0; }
 .install-how { margin-top: 8px; }
 pre { overflow-x: auto; }
+.install-how pre { white-space: pre-wrap; }
+.install-how pre, .banner, .hint, .note { overflow-wrap: anywhere; } /* a command with its full path is long */
 .install-how pre, .note pre { margin: 6px 0 0; padding: 9px 12px; background: var(--code); border: 1px solid var(--line); border-radius: var(--radius-s); font: 13px/1.45 var(--mono); color: var(--text); user-select: all; }
 
 /* settings */

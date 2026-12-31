@@ -48,6 +48,8 @@ Setup copies the program to `%LOCALAPPDATA%\Programs\AgentHuddle\`, **shows the 
 
 **Mac (experimental):** download `macos-arm64` (Apple Silicon) or `macos-amd64` (Intel) from [Releases](https://github.com/Faree2002/agent-huddle/releases), unpack it and run `./huddle setup` in a terminal in that folder. The program is not signed with an Apple account: if macOS blocks it, allow it in *System Settings → Privacy & Security → Open Anyway*. It creates **Agent Huddle** in your user's Applications folder; the interface opens in the browser, and *Quit* in the Dock closes it. There is no tray icon, and new versions are installed by hand.
 
+Setup does not add `huddle` to the PATH: Agent Huddle shows its commands with the full path, ready to copy.
+
 From source (Go 1.26+): `go build -trimpath -o huddle ./cmd/huddle && ./huddle setup`.
 
 ## Privacy

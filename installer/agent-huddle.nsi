@@ -297,7 +297,7 @@ Section "Agent Huddle" SecMain
   ${EndIf}
   ${If} $0 != 0
   ${AndIf} $0 != 3
-    DetailPrint "No se pudieron registrar los hooks (código $0). Probá después con: huddle install-hooks"
+    DetailPrint "No se pudieron registrar los hooks (código $0). Probá después con: cmd /c $\"$INSTDIR\huddle.exe$\" install-hooks"
   ${EndIf}
 
   DetailPrint "Accesos directos..."
