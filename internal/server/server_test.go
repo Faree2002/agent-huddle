@@ -29,7 +29,8 @@ type env struct {
 	cfg  *config.Config
 }
 
-func start(t *testing.T) *env {
+// start runs a server; setup sets its fields before Run, whose goroutines read them.
+func start(t *testing.T, setup ...func(*Server)) *env {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("AGENT_HUDDLE_HOME", home)
@@ -49,6 +50,9 @@ func start(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	s := New(cfg, st, tok, nil, "test", log.New(io.Discard, "", 0))
+	for _, f := range setup {
+		f(s)
+	}
 	go s.Run(ln)
 	t.Cleanup(func() { s.Stop(); ln.Close(); st.Close() })
 	return &env{srv: s, base: "http://127.0.0.1:" + itoa(port), cfg: cfg}

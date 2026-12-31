@@ -69,6 +69,8 @@ type Server struct {
 	// Tasks are the ones Claude proposes for Codex; only the Windows app sets it (before Run),
 	// because the approval is a dialog of the app.
 	Tasks *tasks.Manager
+	// Command is how to run huddle from a terminal; the UI shows it in its instructions.
+	Command string
 	// MCPCommand is what the user runs once to connect Claude with the tasks.
 	MCPCommand string
 	// Notify shows a desktop notification; only the Windows app sets it (before Run). It must not block.
@@ -288,7 +290,7 @@ func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 		out = append(out, entry{a.Info(), a.Delivery(), a.Capabilities()})
 	}
 	writeJSON(w, r, map[string]any{"schema_version": core.SchemaVersion, "envelope_version": core.EnvelopeVersion,
-		"control_enabled": core.ControlEnabled, "capability_keys": core.AllCapabilityKeys, "providers": out})
+		"control_enabled": core.ControlEnabled, "capability_keys": core.AllCapabilityKeys, "providers": out, "command": s.Command})
 }
 
 func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {

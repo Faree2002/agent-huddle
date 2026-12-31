@@ -62,9 +62,9 @@ func printStatus(w io.Writer, cfg *config.Config) {
 		case len(missing) == 0:
 			fmt.Fprintf(w, "Hooks: instalados en %s (%d eventos)\n", sp, len(inst))
 		case len(inst) == 0:
-			fmt.Fprintln(w, "Hooks: NO instalados. Ejecutá: huddle install-hooks")
+			fmt.Fprintln(w, "Hooks: NO instalados. Ejecutá: "+cmdName+" install-hooks")
 		default:
-			fmt.Fprintf(w, "Hooks: incompletos, faltan %s. Ejecutá: huddle install-hooks\n", strings.Join(missing, ", "))
+			fmt.Fprintf(w, "Hooks: incompletos, faltan %s. Ejecutá: %s install-hooks\n", strings.Join(missing, ", "), cmdName)
 		}
 		if disabled {
 			fmt.Fprintln(w, "ATENCIÓN: disableAllHooks=true en settings.json; Claude Code no ejecutará ningún hook.")
@@ -79,7 +79,7 @@ func printStatus(w io.Writer, cfg *config.Config) {
 			fmt.Fprintln(w, "Hooks de Codex: no se pudo leer", p, "-", err)
 		case len(inst) == 0: // optional: nothing to report
 		case len(missing) > 0:
-			fmt.Fprintf(w, "Hooks de Codex: incompletos, faltan %s. Ejecutá: huddle install-hooks --provider codex\n", strings.Join(missing, ", "))
+			fmt.Fprintf(w, "Hooks de Codex: incompletos, faltan %s. Ejecutá: %s install-hooks --provider codex\n", strings.Join(missing, ", "), cmdName)
 		case terr != nil:
 			fmt.Fprintln(w, "Hooks de Codex: instalados;", terr)
 		case trust.AllOff || len(trust.Off) > 0:
@@ -102,7 +102,7 @@ func printStatus(w io.Writer, cfg *config.Config) {
 			fmt.Fprintf(w, "Hooks de %s: no se pudo leer %s - %v\n", t.Name, p, err)
 		case len(inst) == 0: // optional: nothing to report
 		case len(missing) > 0:
-			fmt.Fprintf(w, "Hooks de %s: incompletos, faltan %s. Ejecutá: huddle install-hooks --provider %s\n", t.Name, strings.Join(missing, ", "), t.Provider)
+			fmt.Fprintf(w, "Hooks de %s: incompletos, faltan %s. Ejecutá: %s install-hooks --provider %s\n", t.Name, strings.Join(missing, ", "), cmdName, t.Provider)
 		case disabled:
 			fmt.Fprintf(w, "Hooks de %s: instalados, pero desactivados ahí\n", t.Name)
 		default:

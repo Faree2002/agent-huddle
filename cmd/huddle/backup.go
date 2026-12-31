@@ -35,7 +35,7 @@ func runBackup(args []string) error {
 		return err
 	}
 	fmt.Println("Copia de seguridad guardada en:", p)
-	fmt.Println("Para volver a ella: cerrá Agent Huddle y ejecutá: huddle restore", quoteArg(p))
+	fmt.Println("Para volver a ella: cerrá Agent Huddle y ejecutá:", cmdName, "restore", quoteArg(p))
 	return nil
 }
 

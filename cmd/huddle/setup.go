@@ -152,7 +152,7 @@ func runSetup(args []string) error {
 				fmt.Println("   Listo.")
 			}
 		} else {
-			fmt.Println("   No se modificó nada. Podés hacerlo después con: huddle install-hooks")
+			fmt.Println("   No se modificó nada. Podés hacerlo después con: " + setup.Command(exe) + " install-hooks")
 		}
 	}
 

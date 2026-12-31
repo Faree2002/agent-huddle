@@ -51,9 +51,9 @@ func gitRepo(t *testing.T) string {
 // Claude has the token and can forge the Origin of the app's window. Neither can turn the feature
 // on, approve a task or delete work: that takes a yes in the dialog.
 func TestTasksNeedTheDialog(t *testing.T) {
-	e := start(t)
 	asked := 0
-	e.srv.Tasks = taskManager(t, func(string, string) bool { asked++; return false })
+	m := taskManager(t, func(string, string) bool { asked++; return false })
+	e := start(t, func(s *Server) { s.Tasks = m })
 	repo := gitRepo(t)
 	body := `{"title":"T","prompt":"P","mode":"write","dir":"` + filepath.ToSlash(repo) + `"}`
 	token := func(method, path, body string) (int, string) {

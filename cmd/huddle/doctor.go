@@ -162,7 +162,7 @@ func printSummary(w io.Writer, n int, fixed bool) {
 	case fixed:
 		fmt.Fprintf(w, "\nQuedan %d problema(s) que hay que resolver a mano (ver arriba).\n", n)
 	default:
-		fmt.Fprintf(w, "\nSe encontraron %d problema(s). Para intentar repararlos: huddle doctor --fix\n", n)
+		fmt.Fprintf(w, "\nSe encontraron %d problema(s). Para intentar repararlos: %s doctor --fix\n", n, cmdName)
 	}
 }
 
@@ -254,7 +254,7 @@ func checkHooks(env doctorEnv) []finding {
 		return []finding{{level: lvFail, area: area, msg: err.Error()}}
 	}
 	var fs []finding
-	reinstall := "huddle doctor --fix los vuelve a registrar (pide confirmación)"
+	reinstall := cmdName + " doctor --fix los vuelve a registrar (pide confirmación)"
 	if len(missing) > 0 {
 		msg := "faltan " + strings.Join(missing, ", ")
 		if len(ents) == 0 {
@@ -303,7 +303,7 @@ func checkHooks(env doctorEnv) []finding {
 // the hook changes and only Codex knows. It reports nothing when the user never registered the Codex hooks: they are optional.
 func checkCodexHooks(env doctorEnv) []finding {
 	const area = "Hooks de Codex"
-	const reinstall = "huddle install-hooks --provider codex"
+	reinstall := cmdName + " install-hooks --provider codex"
 	fail := func(msg, hint string) []finding {
 		return []finding{{level: lvFail, area: area, msg: msg, hint: hint}}
 	}
@@ -341,7 +341,7 @@ func checkCodexHooks(env doctorEnv) []finding {
 // checkOptionalHooks reports nothing when the user never registered the hooks of t.
 func checkOptionalHooks(env doctorEnv, t install.Target) []finding {
 	area := "Hooks de " + t.Name
-	reinstall := "huddle install-hooks --provider " + t.Provider
+	reinstall := cmdName + " install-hooks --provider " + t.Provider
 	fail := func(msg, hint string) []finding {
 		return []finding{{level: lvFail, area: area, msg: msg, hint: hint}}
 	}
@@ -374,7 +374,7 @@ func checkOptionalHooks(env doctorEnv, t install.Target) []finding {
 }
 
 func disabledHint(sp string) string {
-	return fmt.Sprintf(`abrí %s y cambiá "disableAllHooks": true por "disableAllHooks": false (o borrá esa línea), o corré huddle doctor --fix; esa opción apaga también los hooks de otros programas`, sp)
+	return fmt.Sprintf(`abrí %s y cambiá "disableAllHooks": true por "disableAllHooks": false (o borrá esa línea), o corré %s doctor --fix; esa opción apaga también los hooks de otros programas`, sp, cmdName)
 }
 
 func appendOnce(list []string, s string) []string {
@@ -418,7 +418,7 @@ func checkDatabase(cfg *config.Config) finding {
 	if _, err := os.Stat(cfg.DBPath()); errors.Is(err, os.ErrNotExist) {
 		return finding{level: lvInfo, area: area, msg: "todavía no existe", hint: "se crea al abrir Agent Huddle"}
 	}
-	restore := "al abrir Agent Huddle se aparta la base dañada y se crea una nueva; podés recuperar una copia con: huddle restore <archivo>"
+	restore := "al abrir Agent Huddle se aparta la base dañada y se crea una nueva; podés recuperar una copia con: " + cmdName + " restore <archivo>"
 	st, err := store.OpenReadOnly(cfg.DBPath())
 	if err != nil {
 		return finding{level: lvFail, area: area, msg: "no se pudo abrir: " + err.Error(), hint: restore}
@@ -525,7 +525,7 @@ func checkSpool(cfg *config.Config) []finding {
 	}
 	if len(si.corrupt) > 0 {
 		fs = append(fs, finding{level: lvFail, area: area, msg: fmt.Sprintf("%d dañado(s) que no se pueden leer", len(si.corrupt)),
-			hint: "huddle doctor --fix los aparta en spool\\bad (no los borra)", repair: repairSpool})
+			hint: cmdName + " doctor --fix los aparta en spool\\bad (no los borra)", repair: repairSpool})
 	}
 	if si.bad > 0 {
 		fs = append(fs, finding{level: lvInfo, area: area, msg: fmt.Sprintf("%d archivo(s) apartados en spool\\bad", si.bad),
