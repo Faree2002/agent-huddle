@@ -71,11 +71,30 @@ func installApp() error {
 		return err
 	}
 	for _, p := range paths {
-		if out, err := exec.Command("open", p).CombinedOutput(); err != nil {
-			return fmt.Errorf("se instaló, pero no se pudo abrir: %s", strings.TrimSpace(string(out)))
+		if err := openInstalled(p, cfg.Port); err != nil {
+			return fmt.Errorf("se instaló, pero no se pudo abrir: %w. Abrilo desde tu carpeta Aplicaciones", err)
 		}
 	}
 	return nil
+}
+
+// openInstalled opens the app and waits until it answers. It tries twice: macOS may still be
+// closing the previous one, and then "open" starts nothing, with or without an error.
+func openInstalled(app string, port int) error {
+	var last error
+	for range 2 {
+		out, err := exec.Command("open", app).CombinedOutput()
+		if last = errors.New("no respondió"); err != nil {
+			last = errors.New(strings.TrimSpace(string(out)))
+		}
+		for range 40 {
+			if healthy(port) {
+				return nil
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+	}
+	return last
 }
 
 // macDialog shows a dialog and reports whether the last button was pressed. The text goes as an

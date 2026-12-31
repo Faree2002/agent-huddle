@@ -38,7 +38,11 @@ ditto -x -k "$ZIP" "$TMP"
 INST="$TMP/Instalar Agent Huddle.app"
 codesign --verify --strict "$INST"
 lipo "$INST/Contents/MacOS/huddle" -verify_arch arm64 x86_64
-install_app() { open -W "$INST" --args install-app --yes; wait_for up || { echo "el instalador no abrió Agent Huddle" >&2; exit 1; }; }
+install_app() {
+  # A quick installer can end before "open" finds it to wait for it: what counts is the result.
+  open -W --stdout "$TMP/log" --stderr "$TMP/log" "$INST" --args install-app --yes || true
+  wait_for up || { echo "el instalador no abrió Agent Huddle:" >&2; cat "$TMP/log" >&2; exit 1; }
+}
 install_app
 codesign --verify --strict "$APP"
 ! grep -qs "$EXE" "$HOME/.claude/settings.json"
