@@ -117,8 +117,16 @@
 
   <!-- Tareas: what Claude proposes for Codex (only on this PC) -->
   <section class="screen" data-screen="tasks" aria-labelledby="tasks-title" hidden>
-    <h1 class="screen-title" id="tasks-title" tabindex="-1" data-i18n="tasks.title">Tareas para Codex</h1>
-    <p class="hint" data-i18n="tasks.hint">Claude las propone y ninguna empieza sin tu aprobación. Codex trabaja en una copia: tu proyecto no cambia.</p>
+    <h1 class="screen-title" id="tasks-title" tabindex="-1" data-i18n="tasks.title">Tareas</h1>
+    <p class="hint" data-i18n="tasks.hint">Nada empieza sin tu aprobación. Codex trabaja en una copia: tu proyecto no cambia.</p>
+    <form id="plan-form" class="plan-form" aria-labelledby="plan-new" hidden>
+      <h2 class="sub-title" id="plan-new" data-i18n="plans.new">Nuevo pedido</h2>
+      <label class="field"><span data-i18n="plans.prompt">¿Qué querés hacer?</span><textarea id="plan-prompt" rows="4" maxlength="8000" required></textarea></label>
+      <label class="field"><span data-i18n="plans.dir">Carpeta del proyecto</span><input type="text" id="plan-dir" list="plan-dirs" autocomplete="off" spellcheck="false" required></label>
+      <datalist id="plan-dirs"></datalist>
+      <p class="hint" data-i18n="plans.roles">Claude administra y Codex trabaja. Claude lee el último commit del proyecto y divide el pedido; armar el plan ya gasta uso de tu cuenta de Claude.</p>
+      <button type="submit" class="btn primary" id="plan-start" data-i18n="plans.start">Armar el plan</button>
+    </form>
     <ul id="tasks-list" class="rows"></ul>
   </section>
 
@@ -163,12 +171,12 @@
 
         <section class="settings-section" data-section="reparto" data-kind="sharing" aria-labelledby="sharing-title" hidden>
           <h2 class="section-title" id="sharing-title" tabindex="-1" data-i18n="settings.sharing">Reparto de tareas</h2>
-          <p data-i18n="sharing.text">Claude puede proponerte una tarea para Codex. Vos la aprobás, Codex la hace en una copia aparte del proyecto y acá ves el resultado y los cambios. Agent Huddle nunca los aplica ni los sube.</p>
-          <p data-i18n="sharing.cost">A diferencia del resto de Agent Huddle, esto gasta: uso de tu cuenta de Codex y algunos tokens de Claude. Codex puede leer otros archivos de esta PC y usar la red.</p>
+          <p data-i18n="sharing.text">Escribís un pedido en la pantalla Tareas, Claude lo divide y Codex hace cada parte en una copia aparte del proyecto. Nada empieza sin tu aprobación, y Agent Huddle nunca aplica ni sube los cambios. Claude también puede proponerte tareas desde sus propias sesiones.</p>
+          <p data-i18n="sharing.cost">A diferencia del resto de Agent Huddle, esto gasta uso de tu cuenta de Codex y de la de Claude. Codex puede leer otros archivos de esta PC y usar la red.</p>
           <div id="sharing" class="maint" hidden>
-            <label class="check"><input type="checkbox" id="sharing-on"> <span data-i18n="sharing.on">Permitir que Claude proponga tareas</span></label>
+            <label class="check"><input type="checkbox" id="sharing-on"> <span data-i18n="sharing.on">Permitir que Claude reparta tareas</span></label>
             <div id="sharing-connect" hidden>
-              <h3 class="sub-title" data-i18n="sharing.connect">Conectar Claude</h3>
+              <h3 class="sub-title" data-i18n="sharing.connect">Que Claude proponga tareas desde sus sesiones (opcional)</h3>
               <p class="hint" data-i18n="sharing.connect_text">Ejecutá esto una sola vez en una terminal y abrí una sesión nueva de Claude. Codex tiene que estar instalado y con la sesión iniciada.</p>
               <pre class="code" id="sharing-command" tabindex="0"></pre>
             </div>

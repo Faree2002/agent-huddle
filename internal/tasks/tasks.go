@@ -1,5 +1,5 @@
-// Package tasks lets Claude hand a task to Codex. Claude only proposes: nothing runs until the user
-// says yes in a dialog of the app. Codex works in its own copy of the project (a Git worktree) and
+// Package tasks lets Claude hand tasks to Codex, one by one or as a plan made from a request of the
+// user. Claude only proposes: Codex does nothing until the user says yes in a dialog of the app. Codex works in its own copy of the project (a Git worktree) and
 // nothing here merges, pushes or applies its changes.
 package tasks
 
@@ -80,6 +80,7 @@ type Task struct {
 	Usage     *Usage `json:"usage,omitempty"`
 	Blocked   bool   `json:"blocked,omitempty"` // some command could not run in Codex's sandbox
 	GitDir    string `json:"git_dir,omitempty"` // of the copy, noted before Codex could touch it
+	Plan      string `json:"plan,omitempty"`    // the plan it belongs to
 }
 
 // Closed reports whether nothing else will happen to the task by itself.
@@ -108,26 +109,36 @@ type Manager struct {
 	// Command builds the Codex process.
 	Command func(ctx context.Context, args ...string) (*exec.Cmd, error)
 	Timeout time.Duration
+	// Admin builds the Claude process that makes the plans, AdminLogin checks its session and
+	// ClaudeLimits returns the last usage it reported, if any.
+	Admin        func(ctx context.Context, args ...string) (*exec.Cmd, error)
+	AdminLogin   func(context.Context) error
+	ClaudeLimits func() (*limits.Reading, error)
 	// OnChange runs after every change, without the lock.
 	OnChange func(Task)
+	// OnPlan runs when a plan is ready to be reviewed or ends by itself, also without the lock.
+	OnPlan func(Plan)
 
-	dir     string
-	mu      sync.Mutex
-	tasks   map[string]*Task
-	running string
-	cancel  context.CancelFunc
-	closed  bool
-	wg      sync.WaitGroup
-	dialog  sync.Mutex
+	dir        string
+	mu         sync.Mutex
+	tasks      map[string]*Task
+	plans      map[string]*Plan
+	running    string // task
+	cancel     context.CancelFunc
+	plan       string // the one Claude or Codex are working on: nothing else runs meanwhile
+	cancelPlan context.CancelFunc
+	closed     bool
+	wg         sync.WaitGroup
+	dialog     sync.Mutex
 }
 
 var validID = regexp.MustCompile(`^[0-9a-f]{12}$`)
 
 // Open reads the tasks kept in dir. One that was running is marked as interrupted, never resumed.
 func Open(dir string) (*Manager, error) {
-	m := &Manager{dir: dir, tasks: map[string]*Task{}, Timeout: 20 * time.Minute,
+	m := &Manager{dir: dir, tasks: map[string]*Task{}, plans: map[string]*Plan{}, Timeout: 20 * time.Minute,
 		Login: CodexLogin, Limits: func(ctx context.Context) (*limits.Reading, error) { return limits.Codex(ctx, time.Now) },
-		Command: codexCommand}
+		Command: codexCommand, Admin: claudeCommand, AdminLogin: ClaudeLogin}
 	ents, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return m, nil
@@ -141,6 +152,9 @@ func Open(dir string) (*Manager, error) {
 		}
 		b, err := os.ReadFile(filepath.Join(dir, e.Name(), "task.json"))
 		if err != nil {
+			if err := m.openPlan(e.Name()); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		var t Task
@@ -164,19 +178,27 @@ func (m *Manager) path(id string, name ...string) string {
 	return filepath.Join(append([]string{m.dir, id}, name...)...)
 }
 
-func (m *Manager) save(t *Task) error {
-	b, err := json.MarshalIndent(t, "", "  ")
+func (m *Manager) save(t *Task) error { return m.write(t.ID, "task.json", t) }
+
+func (m *Manager) write(id, name string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(m.path(t.ID), 0o700); err != nil {
+	if err := os.MkdirAll(m.path(id), 0o700); err != nil {
 		return err
 	}
-	tmp := m.path(t.ID, "task.json.tmp")
+	tmp := m.path(id, name+".tmp")
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, m.path(t.ID, "task.json"))
+	return os.Rename(tmp, m.path(id, name))
+}
+
+func newID() (string, error) {
+	var id [6]byte
+	_, err := rand.Read(id[:])
+	return hex.EncodeToString(id[:]), err
 }
 
 func (m *Manager) changed(t Task) {
@@ -209,28 +231,22 @@ func (m *Manager) Get(id string) (Task, error) {
 
 // Propose records a task for the user to decide. dir is any folder of the project.
 func (m *Manager) Propose(ctx context.Context, title, prompt, mode, dir string) (Task, error) {
-	title, prompt = strings.TrimSpace(clean(title, false)), strings.TrimSpace(clean(prompt, true))
-	switch {
-	case title == "" || prompt == "":
-		return Task{}, UserError("faltan el título o el pedido")
-	case utf8.RuneCountInString(title) > maxTitle:
-		return Task{}, UserError(fmt.Sprintf("el título pasa de %d caracteres", maxTitle))
-	case utf8.RuneCountInString(prompt) > maxPrompt:
-		return Task{}, UserError(fmt.Sprintf("el pedido pasa de %d caracteres", maxPrompt))
-	case mode != Read && mode != Write:
-		return Task{}, UserError("el modo tiene que ser read o write")
-	case !filepath.IsAbs(dir):
+	title, prompt, err := checkText(title, prompt, mode)
+	if err != nil {
+		return Task{}, err
+	}
+	if !filepath.IsAbs(dir) {
 		return Task{}, UserError("falta la carpeta del proyecto")
 	}
 	repo, base, dirty, err := inspect(ctx, dir)
 	if err != nil {
 		return Task{}, err
 	}
-	var id [6]byte
-	if _, err := rand.Read(id[:]); err != nil {
+	id, err := newID()
+	if err != nil {
 		return Task{}, err
 	}
-	t := &Task{ID: hex.EncodeToString(id[:]), State: Pending, Mode: mode, Title: title, Prompt: prompt,
+	t := &Task{ID: id, State: Pending, Mode: mode, Title: title, Prompt: prompt,
 		Repo: repo, Base: base, Dirty: dirty, CreatedAt: time.Now().UnixNano()}
 	m.mu.Lock()
 	n := 0
@@ -252,6 +268,22 @@ func (m *Manager) Propose(ctx context.Context, title, prompt, mode, dir string) 
 	m.mu.Unlock()
 	m.changed(out)
 	return out, nil
+}
+
+// checkText returns the title and the request of a task as they will be shown and sent.
+func checkText(title, prompt, mode string) (string, string, error) {
+	title, prompt = strings.TrimSpace(clean(title, false)), strings.TrimSpace(clean(prompt, true))
+	switch {
+	case title == "" || prompt == "":
+		return "", "", UserError("faltan el título o el pedido")
+	case utf8.RuneCountInString(title) > maxTitle:
+		return "", "", UserError(fmt.Sprintf("el título pasa de %d caracteres", maxTitle))
+	case utf8.RuneCountInString(prompt) > maxPrompt:
+		return "", "", UserError(fmt.Sprintf("el pedido pasa de %d caracteres", maxPrompt))
+	case mode != Read && mode != Write:
+		return "", "", UserError("el modo tiene que ser read o write")
+	}
+	return title, prompt, nil
 }
 
 // clean drops what could make a text look different from what it is: control and invisible
@@ -306,7 +338,8 @@ func (m *Manager) Approve(ctx context.Context, id string) error {
 	if !m.Confirm("Agent Huddle: darle una tarea a Codex", ApprovalText(t, login, usage)) {
 		return ErrDeclined
 	}
-	return m.start(id)
+	_, err = m.start(id)
+	return err
 }
 
 // Ask shows one more question of the app; false when another is open or there is no app.
@@ -331,26 +364,30 @@ func (m *Manager) readyLocked(id string) (Task, error) {
 		return Task{}, ErrNotFound
 	case t.State != Pending || m.closed:
 		return Task{}, ErrState
-	case m.running != "":
+	case m.running != "" || m.plan != t.Plan:
 		return Task{}, ErrBusy
+	case t.Plan != "" && m.plans[t.Plan].Closed(): // stopped between two tasks
+		return Task{}, ErrState
 	}
 	return *t, nil
 }
 
-func (m *Manager) start(id string) error {
+// start runs a task and returns a channel that closes when it has ended.
+func (m *Manager) start(id string) (<-chan struct{}, error) {
 	m.mu.Lock()
 	if _, err := m.readyLocked(id); err != nil { // it may have changed while the dialog was open
 		m.mu.Unlock()
-		return err
+		return nil, err
 	}
 	t := m.tasks[id]
 	next := *t
 	next.State, next.StartedAt = Running, time.Now().UnixNano()
 	if err := m.save(&next); err != nil {
 		m.mu.Unlock()
-		return err
+		return nil, err
 	}
 	*t = next
+	end := make(chan struct{})
 	ctx, cancel := context.WithTimeout(context.Background(), m.Timeout)
 	m.running, m.cancel = id, cancel
 	m.wg.Add(1)
@@ -358,6 +395,7 @@ func (m *Manager) start(id string) error {
 	m.changed(next)
 	go func() {
 		defer m.wg.Done()
+		defer close(end)
 		defer cancel()
 		res := m.run(ctx, next)
 		res.EndedAt = time.Now().UnixNano()
@@ -373,7 +411,7 @@ func (m *Manager) start(id string) error {
 		m.mu.Unlock()
 		m.changed(res)
 	}()
-	return nil
+	return end, nil
 }
 
 func minutes(d time.Duration) string { return fmt.Sprintf("%d minutos", int(d.Minutes())) }
@@ -494,6 +532,11 @@ func (m *Manager) Prune(ctx context.Context, cut time.Time) {
 			_ = m.remove(ctx, t)
 		}
 	}
+	for _, p := range m.Plans() {
+		if p.Closed() && p.EndedAt < cut.UnixNano() {
+			_ = m.DiscardPlan(p.ID)
+		}
+	}
 }
 
 // Close stops the running task, which is left as interrupted, and waits for it.
@@ -504,6 +547,13 @@ func (m *Manager) Close() {
 		t.State, t.Error = Interrupted, "Agent Huddle se cerró mientras la tarea estaba en curso."
 		m.cancel()
 	}
+	if p := m.plans[m.plan]; p != nil && m.cancelPlan != nil {
+		if !p.Closed() {
+			p.State, p.Error, p.EndedAt = Interrupted, "Agent Huddle se cerró mientras el plan estaba en curso.", time.Now().UnixNano()
+			_ = m.savePlan(p)
+		}
+		m.cancelPlan()
+	}
 	m.mu.Unlock()
 	m.wg.Wait()
 }
@@ -512,12 +562,16 @@ func exhausted(r *limits.Reading, now time.Time) bool {
 	if r == nil {
 		return false
 	}
+	renewed := false
 	for _, w := range r.Windows {
-		if w.UsedPercent >= 100 && (w.ResetsAt == 0 || w.ResetsAt > now.Unix()) {
-			return true
+		if w.UsedPercent >= 100 {
+			if w.ResetsAt == 0 || w.ResetsAt > now.Unix() {
+				return true
+			}
+			renewed = true
 		}
 	}
-	return r.Reached
+	return r.Reached && !renewed // a saved reading keeps saying it after the reset
 }
 
 // The dialog must fit on the screen; a longer request is shown in part, saying so.
@@ -596,11 +650,14 @@ func ApprovalText(t Task, login string, usage *limits.Reading) string {
 }
 
 func describe(r *limits.Reading) string {
-	if r == nil || len(r.Windows) == 0 {
+	if r == nil {
 		return "sin datos"
 	}
 	var parts []string
 	for _, w := range r.Windows {
+		if w.ResetsAt != 0 && w.ResetsAt <= time.Now().Unix() {
+			continue // renewed since it was read
+		}
 		name := "uso"
 		switch {
 		case w.Minutes > 0 && w.Minutes%1440 == 0:
@@ -609,6 +666,9 @@ func describe(r *limits.Reading) string {
 			name = fmt.Sprintf("%d h", w.Minutes/60)
 		}
 		parts = append(parts, fmt.Sprintf("%.0f %% (%s)", w.UsedPercent, name))
+	}
+	if len(parts) == 0 {
+		return "sin datos"
 	}
 	return strings.Join(parts, ", ")
 }

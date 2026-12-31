@@ -21,6 +21,8 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/Faree2002/agent-huddle/assets/branding"
+	"github.com/Faree2002/agent-huddle/internal/limits"
+	"github.com/Faree2002/agent-huddle/internal/providers/claudecode"
 	"github.com/Faree2002/agent-huddle/internal/server"
 	"github.com/Faree2002/agent-huddle/internal/setup"
 	"github.com/Faree2002/agent-huddle/internal/tasks"
@@ -137,7 +139,8 @@ func runApp(args []string) error {
 		if m, err := tasks.Open(r.cfg.TasksDir()); err != nil {
 			r.srv.Log.Printf("tareas: %v", err)
 		} else {
-			m.Confirm, m.OnChange = guiConfirm, r.srv.WatchTasks
+			m.Confirm, m.OnChange, m.OnPlan = guiConfirm, r.srv.WatchTasks, r.srv.AnnouncePlan
+			m.ClaudeLimits = func() (*limits.Reading, error) { return limits.Load(r.cfg.DataDir, claudecode.ID) }
 			r.srv.Tasks = m
 			if self, err := selfPath(); err == nil {
 				r.srv.MCPCommand = `claude mcp add --scope user agent-huddle -- "` + setup.HookExe(filepath.Dir(self)) + `" mcp`
