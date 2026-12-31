@@ -29,7 +29,8 @@ func postFocus(t *testing.T, e *env, origin, body string) (int, string) {
 func TestFocusSession(t *testing.T) {
 	e := start(t)
 	var got int
-	focusFn = func(pid int) error { got = pid; return nil }
+	var dir string
+	focusFn = func(pid int, d string) error { got, dir = pid, d; return nil }
 	t.Cleanup(func() { focusFn = proc.Focus })
 
 	// The hook records its parent process (Claude Code) as the session's pid.
@@ -41,15 +42,21 @@ func TestFocusSession(t *testing.T) {
 	if code, _ := postFocus(t, e, e.base, `{"session_id":"nope"}`); code != http.StatusNotFound {
 		t.Fatalf("unknown session: %d", code)
 	}
-	if code, _ := postFocus(t, e, e.base, `{"session_id":"f1"}`); code != http.StatusOK || got != os.Getppid() {
-		t.Fatalf("focus: %d pid=%d want %d", code, got, os.Getppid())
+	if code, reason := postFocus(t, e, e.base, `{"session_id":"f1"}`); code != http.StatusOK || reason != "" || got != os.Getppid() || dir != "/w" {
+		t.Fatalf("focus: %d %q pid=%d want %d, dir=%q", code, reason, got, os.Getppid(), dir)
 	}
 
-	focusFn = func(int) error { return proc.ErrNoWindow }
+	// A window came to the front, but it may not be the session's: never reported as a plain success.
+	focusFn = func(int, string) error { return proc.ErrUnsure }
+	if code, reason := postFocus(t, e, e.base, `{"session_id":"f1"}`); code != http.StatusOK || reason != "unsure" {
+		t.Fatalf("unsure: %d %q", code, reason)
+	}
+
+	focusFn = func(int, string) error { return proc.ErrNoWindow }
 	if code, reason := postFocus(t, e, e.base, `{"session_id":"f1"}`); code != http.StatusConflict || reason != "no_window" {
 		t.Fatalf("no window: %d %q", code, reason)
 	}
-	focusFn = func(int) error { return proc.ErrUnsupported }
+	focusFn = func(int, string) error { return proc.ErrUnsupported }
 	if code, reason := postFocus(t, e, e.base, `{"session_id":"f1"}`); code != http.StatusNotImplemented || reason != "unsupported" {
 		t.Fatalf("unsupported: %d %q", code, reason)
 	}

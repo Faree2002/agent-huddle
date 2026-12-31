@@ -9,7 +9,7 @@ const FocusSupported = true
 
 // Focus brings to the front the app where the process pid runs (Terminal, iTerm, VS Code…). macOS
 // shows the app, not the exact tab: choosing a tab needs a permission to control other apps.
-func Focus(pid int) error {
+func Focus(pid int, _ string) error {
 	if Check(pid) == Gone {
 		return ErrGone
 	}
