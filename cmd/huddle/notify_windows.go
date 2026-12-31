@@ -147,6 +147,9 @@ func putUTF16(dst []uint16, s string) {
 
 // noticeText is what the notification says, in the language of Windows.
 func noticeText(n server.Notice) (title, text string) {
+	if n.Task {
+		return trayT("notify.task", "agent", n.Agent), n.Project
+	}
 	if n.SessionID == "" {
 		return trayT("notify.sample_title"), trayT("notify.sample_text")
 	}
@@ -160,11 +163,17 @@ func noticeText(n server.Notice) (title, text string) {
 	return trayT(key, "agent", n.Agent), text
 }
 
+// taskNotice stands for the session in the notices about a task for Codex.
+const taskNotice = "tareas"
+
 // sessionPanel is the route of a session's detail. The escaped id is safe inside the script that
 // opens it: url.PathEscape leaves no quote except the apostrophe, escaped here.
 func sessionPanel(id string) string {
-	if id == "" {
+	switch id {
+	case "":
 		return ""
+	case taskNotice:
+		return "/tareas"
 	}
 	return "/sesiones/" + strings.ReplaceAll(url.PathEscape(id), "'", "%27")
 }

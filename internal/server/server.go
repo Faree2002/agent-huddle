@@ -3,6 +3,7 @@ package server
 
 import (
 	"compress/gzip"
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -28,6 +29,7 @@ import (
 	"github.com/Faree2002/agent-huddle/internal/providers"
 	"github.com/Faree2002/agent-huddle/internal/sanitize"
 	"github.com/Faree2002/agent-huddle/internal/store"
+	"github.com/Faree2002/agent-huddle/internal/tasks"
 )
 
 const maxBody = pipeline.MaxPayload + 64<<10
@@ -64,6 +66,11 @@ type Server struct {
 	RestoreBackup func(path string) error
 	LastRestore   *RestoreNote
 	repairMu      sync.Mutex // one repair at a time
+	// Tasks are the ones Claude proposes for Codex; only the Windows app sets it (before Run),
+	// because the approval is a dialog of the app.
+	Tasks *tasks.Manager
+	// MCPCommand is what the user runs once to connect Claude with the tasks.
+	MCPCommand string
 	// Notify shows a desktop notification; only the Windows app sets it (before Run). It must not block.
 	Notify  func(Notice)
 	notices noticeState
@@ -120,6 +127,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/hooks", s.handleHooks)
 	mux.HandleFunc("GET /api/limits", s.handleLimits)
 	mux.HandleFunc("POST /api/limits/codex", s.handleCodexLimits)
+	mux.HandleFunc("GET /api/tasks", s.handleTasks)
+	mux.HandleFunc("POST /api/tasks", s.handleTaskAction)
+	mux.HandleFunc("GET /api/tasks/{id}/patch", s.handleTaskPatch)
+	mux.HandleFunc("POST /api/tasks/enable", s.handleTasksEnable)
+	mux.HandleFunc("POST /api/tasks/propose", s.handleTaskPropose)
+	mux.HandleFunc("GET /api/tasks/{id}/result", s.handleTaskResult)
 	mux.HandleFunc("POST /api/backup", s.handleBackup)
 	mux.HandleFunc("GET /api/backups", s.handleBackups)
 	mux.HandleFunc("POST /api/restore", s.handleRestore)
@@ -655,6 +668,9 @@ func (s *Server) prune() {
 		s.Log.Printf("retención: %v", err)
 	} else if n["events"]+n["sessions"] > 0 {
 		s.Log.Printf("retención (%d días): %d eventos y %d sesiones eliminadas", days, n["events"], n["sessions"])
+	}
+	if s.Tasks != nil {
+		s.Tasks.Prune(context.Background(), cut)
 	}
 	for _, dir := range s.Cfg.SpoolDirs() {
 		bad := filepath.Join(dir, "bad")
