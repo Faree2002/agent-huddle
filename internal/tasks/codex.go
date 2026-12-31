@@ -195,7 +195,7 @@ func (m *Manager) runCodex(cmd *exec.Cmd, t *Task) error {
 	case werr != nil:
 		return errors.New("Codex terminó con un error: " + strings.TrimSpace(errTail.String()))
 	}
-	return errors.New("Codex terminó sin completar la tarea")
+	return errors.New("la tarea quedó sin completar: Codex terminó antes")
 }
 
 type outcome struct {
