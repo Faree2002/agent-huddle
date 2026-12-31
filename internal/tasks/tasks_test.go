@@ -26,6 +26,10 @@ func TestMain(m *testing.M) {
 		fakeCodex(kind)
 		os.Exit(0)
 	}
+	if kind := os.Getenv("HUDDLE_FAKE_CLAUDE"); kind != "" && slices.Contains(os.Args, "-p") {
+		fakeClaude(kind)
+		os.Exit(0)
+	}
 	os.Exit(m.Run())
 }
 
