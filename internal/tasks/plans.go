@@ -419,7 +419,9 @@ func (m *Manager) ApprovePlan(ctx context.Context, id string, rev int) error {
 		p.State = Running
 		return nil
 	}); err != nil {
-		m.endPlan(id, func(*Plan) {})
+		m.mu.Lock()
+		m.plan, m.cancelPlan = "", nil
+		m.mu.Unlock()
 		cancel()
 		m.wg.Done()
 		return err

@@ -188,6 +188,15 @@ func TestPlanLimits(t *testing.T) {
 	}
 }
 
+// Claude's usage is the last one saved: one from before its reset says nothing about today.
+func TestRenewedLimitIsIgnored(t *testing.T) {
+	now := time.Now()
+	old := &limits.Reading{Reached: true, Windows: []limits.Window{{Minutes: 300, UsedPercent: 100, ResetsAt: now.Unix() - 1}}}
+	if exhausted(old, now) || low(old, now) || describe(old) != "sin datos" {
+		t.Errorf("%v %v %s", exhausted(old, now), low(old, now), describe(old))
+	}
+}
+
 func TestPlanFailures(t *testing.T) {
 	repo := newRepo(t)
 	for kind, want := range map[string]string{"limit": string(errClaudeLimit), "bad": "no devolvió un plan"} {

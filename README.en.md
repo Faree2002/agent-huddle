@@ -65,7 +65,7 @@ Claude Code ──async hook (exec, no shell)──► huddle hook ──► 127
                                                  └── Huddle closed ──► spool ──┘
 ```
 
-Hooks are asynchronous, print nothing and always exit 0, so Claude's behavior is unchanged. No `prompt` or `agent` hooks are used. The only exception to "no extra tokens" is task sharing, which is off by default: making a plan uses your Claude account, and each task you approve uses your Codex account.
+Hooks are asynchronous, print nothing and always exit 0, so Claude's behavior is unchanged. No `prompt` or `agent` hooks are used. The only exception to "no extra tokens" is task sharing, which is off by default: the plan, the report and the tasks Claude proposes from its sessions use your Claude account, and each task you approve uses your Codex account.
 
 ## License
 

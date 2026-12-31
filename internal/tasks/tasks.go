@@ -562,12 +562,16 @@ func exhausted(r *limits.Reading, now time.Time) bool {
 	if r == nil {
 		return false
 	}
+	renewed := false
 	for _, w := range r.Windows {
-		if w.UsedPercent >= 100 && (w.ResetsAt == 0 || w.ResetsAt > now.Unix()) {
-			return true
+		if w.UsedPercent >= 100 {
+			if w.ResetsAt == 0 || w.ResetsAt > now.Unix() {
+				return true
+			}
+			renewed = true
 		}
 	}
-	return r.Reached
+	return r.Reached && !renewed // a saved reading keeps saying it after the reset
 }
 
 // The dialog must fit on the screen; a longer request is shown in part, saying so.
@@ -646,11 +650,14 @@ func ApprovalText(t Task, login string, usage *limits.Reading) string {
 }
 
 func describe(r *limits.Reading) string {
-	if r == nil || len(r.Windows) == 0 {
+	if r == nil {
 		return "sin datos"
 	}
 	var parts []string
 	for _, w := range r.Windows {
+		if w.ResetsAt != 0 && w.ResetsAt <= time.Now().Unix() {
+			continue // renewed since it was read
+		}
 		name := "uso"
 		switch {
 		case w.Minutes > 0 && w.Minutes%1440 == 0:
@@ -659,6 +666,9 @@ func describe(r *limits.Reading) string {
 			name = fmt.Sprintf("%d h", w.Minutes/60)
 		}
 		parts = append(parts, fmt.Sprintf("%.0f %% (%s)", w.UsedPercent, name))
+	}
+	if len(parts) == 0 {
+		return "sin datos"
 	}
 	return strings.Join(parts, ", ")
 }
