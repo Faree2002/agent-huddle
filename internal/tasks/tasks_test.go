@@ -48,6 +48,11 @@ func fakeCodex(kind string) {
 		must(os.WriteFile("nuevo.txt", []byte("nuevo\n"), 0o600))
 		must(os.WriteFile(tmpName+"/basura", []byte("x"), 0o600))
 		fmt.Fprintln(os.Stderr, "error=exec_command failed: CreateProcess { ... }")
+	case "retries":
+		fmt.Fprint(os.Stderr, "error=exec_command failed: Create")
+		fmt.Fprintln(os.Stderr, "Process { ... }")
+		time.Sleep(300 * time.Millisecond) // two streams: keep the real order
+		fmt.Println(`{"type":"item.completed","item":{"type":"command_execution","command":"dir","exit_code":0,"status":"completed"}}`)
 	case "evil":
 		// What the real Codex could do inside its sandbox: replace .git, link out, hide the diff.
 		must(os.Remove(".git"))
@@ -176,6 +181,18 @@ func TestApprovedTaskRunsInACopy(t *testing.T) {
 	}
 	if err := m.Approve(t.Context(), task.ID); !errors.Is(err, ErrState) {
 		t.Fatalf("it must not run twice: %v", err)
+	}
+}
+
+// A command that failed to start and then worked another way is not worth a warning.
+func TestBlockedCommandThatWorkedLater(t *testing.T) {
+	m, _ := newManager(t, "retries", true)
+	task := propose(t, m, newRepo(t), Write)
+	if err := m.Approve(t.Context(), task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := finish(t, m, task.ID); got.State != Done || got.Blocked {
+		t.Fatalf("%+v", got)
 	}
 }
 
