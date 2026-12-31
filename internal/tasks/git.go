@@ -183,7 +183,7 @@ func checkSubmodules(run func(...string) (string, error), copyDir string) error 
 	for _, l := range strings.Split(list, "\x00") {
 		if _, name, ok := strings.Cut(l, "\t"); ok && strings.HasPrefix(l, "160000 ") {
 			if ents, _ := os.ReadDir(filepath.Join(copyDir, filepath.FromSlash(name))); len(ents) > 0 {
-				return errors.New("Codex escribió dentro de un submódulo: revisalo en la copia")
+				return errors.New("hay archivos nuevos dentro de un submódulo: revisalos en la copia")
 			}
 		}
 	}
