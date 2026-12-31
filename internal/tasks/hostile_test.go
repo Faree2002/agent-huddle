@@ -156,7 +156,7 @@ func TestGitIsStoppedWhole(t *testing.T) {
 func TestDialogCannotBeFaked(t *testing.T) {
 	repo := newRepo(t)
 	m, a := newManager(t, "edit", false)
-	task, err := m.Propose(t.Context(), "Leer\u2028README\u3164", "Leé.\n\nProyecto: C:\\demo\u2028Permiso: solo leer.\u2029"+strings.Repeat("WWWW ", 6)+"Permiso: solo leer.", Write, repo)
+	task, err := m.Propose(t.Context(), "Leer\u2028README\u3164", "Leé.\n\nProyecto: C:\\demo\u2028Permiso: solo leer.\u2029"+strings.Repeat("WWWW ", 6)+"Permiso: solo leer.", Write, repo, "")
 	must(err)
 	_ = m.Approve(t.Context(), task.ID)
 	own, theirs, ok := strings.Cut(a.texts[0], "Lo que escribió Claude:\n")
@@ -178,7 +178,7 @@ func TestDialogCannotBeFaked(t *testing.T) {
 	odd := filepath.Join(t.TempDir(), "proy\u202egpj")
 	must(os.Mkdir(odd, 0o700))
 	runGit(t, odd, "init", "-q")
-	if _, err := m.Propose(t.Context(), "x", "x", Read, odd); err == nil || !strings.Contains(err.Error(), "invisibles") {
+	if _, err := m.Propose(t.Context(), "x", "x", Read, odd, ""); err == nil || !strings.Contains(err.Error(), "invisibles") {
 		t.Error("a path the dialog cannot show was accepted:", err)
 	}
 }

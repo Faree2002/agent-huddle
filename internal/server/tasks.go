@@ -9,17 +9,18 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Faree2002/agent-huddle/internal/gemini"
 	"github.com/Faree2002/agent-huddle/internal/tasks"
 )
 
-// Tasks for Codex. Two callers use these routes: the app window (same origin, on this PC) and
+// Tasks for other AIs. Two callers use these routes: the app window (same origin, on this PC) and
 // `huddle mcp`, which Claude runs (the ingest token). Claude's can only propose and read a result.
 // A program on this PC can forge an Origin, so approving, enabling and deleting work go through a
 // native dialog of the app: a request opens it but cannot answer it.
 
 func (s *Server) tasksReady(w http.ResponseWriter) bool {
 	if s.Tasks == nil {
-		http.Error(w, "las tareas para Codex solo están disponibles en la app de Windows", http.StatusNotImplemented)
+		http.Error(w, "las tareas solo están disponibles en la app de Windows", http.StatusNotImplemented)
 		return false
 	}
 	return true
@@ -27,12 +28,13 @@ func (s *Server) tasksReady(w http.ResponseWriter) bool {
 
 func (s *Server) taskError(w http.ResponseWriter, err error) {
 	var ue tasks.UserError
+	var ge gemini.UserError
 	switch {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, tasks.ErrNotFound):
 		http.Error(w, err.Error(), http.StatusNotFound)
-	case errors.As(err, &ue):
+	case errors.As(err, &ue), errors.As(err, &ge):
 		http.Error(w, err.Error(), http.StatusConflict)
 	default:
 		s.Log.Printf("tareas: %v", err)
@@ -45,7 +47,10 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"available": s.Tasks != nil && isLoopback(r), "on": false, "tasks": []tasks.Task{}, "plans": []tasks.Plan{}}
 	if s.Tasks != nil && isLoopback(r) {
 		out["on"], out["tasks"], out["command"] = s.Cfg.TaskSharingEnabled(), s.Tasks.List(), s.MCPCommand
-		out["plans"] = s.Tasks.Plans()
+		out["plans"], out["workers"] = s.Tasks.Plans(), s.Tasks.Workers()
+		if s.Gemini != nil {
+			out["gemini"] = s.Gemini.Status()
+		}
 	}
 	writeJSON(w, r, out)
 }
@@ -112,15 +117,75 @@ func (s *Server) handleTasksEnable(w http.ResponseWriter, r *http.Request) {
 		s.taskError(w, tasks.ErrDeclined)
 		return
 	}
+	if !*in.On && s.Gemini != nil {
+		s.Gemini.Cancel() // a download or a sign-in nobody is waiting for
+	}
 	s.taskError(w, s.Cfg.SaveTaskSharing(*in.On))
 }
 
-const enableText = "¿Permitir que Claude reparta tareas a Codex?\n\n" +
+const enableText = "¿Permitir que Claude reparta tareas a otras IAs?\n\n" +
 	"• Cada tarea o plan espera tu aprobación en un cuadro como este.\n" +
-	"• Gasta uso de tu cuenta de Codex y de la de Claude.\n" +
-	"• Codex trabaja en una copia aparte: tu proyecto no cambia.\n" +
-	"• Codex puede leer otros archivos de esta PC y usar la red.\n\n" +
+	"• Gasta uso de tu cuenta de Claude y de la IA que hace cada tarea.\n" +
+	"• Trabajan en una copia aparte: tu proyecto no cambia.\n" +
+	"• Codex puede leer otros archivos de esta PC y usar la red.\n" +
+	"• Gemini se activa por separado.\n\n" +
 	"Se apaga cuando quieras."
+
+// handleGemini turns Gemini on as a worker, or off. What downloads, signs in or deletes is first
+// asked in a dialog of the app.
+func (s *Server) handleGemini(w http.ResponseWriter, r *http.Request) {
+	if !s.localPost(w, r) || !s.tasksReady(w) {
+		return
+	}
+	if s.Gemini == nil {
+		http.Error(w, "Gemini no está disponible", http.StatusNotImplemented)
+		return
+	}
+	var in struct {
+		Action string `json:"action"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 256)).Decode(&in); err != nil {
+		http.Error(w, "datos inválidos", http.StatusBadRequest)
+		return
+	}
+	switch in.Action {
+	case "start":
+		if !s.sharingOn(w) {
+			return
+		}
+		if !s.Cfg.GeminiWorkerEnabled() && !s.Tasks.Ask("Agent Huddle: usar Gemini", geminiText) {
+			s.taskError(w, tasks.ErrDeclined)
+			return
+		}
+		s.taskError(w, s.Gemini.Start())
+	case "cancel":
+		s.Gemini.Cancel()
+		w.WriteHeader(http.StatusNoContent)
+	case "off":
+		s.taskError(w, s.Gemini.TurnOff())
+	case "remove":
+		if s.Tasks.Busy() {
+			s.taskError(w, tasks.ErrBusy)
+			return
+		}
+		if !s.Tasks.Ask("Agent Huddle: borrar Gemini", "¿Borrar de esta PC el programa de Google y cerrar su sesión?\n\n"+
+			"Si usás Antigravity con la misma cuenta por fuera de Agent Huddle, puede pedirte entrar de nuevo. Las tareas que hizo quedan.") {
+			s.taskError(w, tasks.ErrDeclined)
+			return
+		}
+		s.taskError(w, s.Gemini.Remove(r.Context()))
+	default:
+		http.Error(w, "acción desconocida", http.StatusBadRequest)
+	}
+}
+
+const geminiText = "¿Usar Gemini para algunas tareas?\n\n" +
+	"• Se baja el programa oficial de Google, Antigravity CLI (337 MB), y se abre tu navegador para que inicies sesión. Agent Huddle no ve tu contraseña.\n" +
+	"• Trabaja encerrado en una copia del proyecto y sin Internet, pero ese encierro es menos firme que el de Codex. Agent Huddle controla cada acción y lo corta si algo no pasó por ese control.\n" +
+	"• Google recibe lo que lee del proyecto y la ruta de la carpeta, que incluye tu usuario de Windows, y puede usarlos según tu cuenta: no lo uses con proyectos privados si eso te preocupa.\n" +
+	"• El cupo gratuito es chico: alcanza para pocas tareas por semana.\n" +
+	"• Cada tarea sigue esperando tu aprobación.\n\n" +
+	"Se apaga o se borra cuando quieras, en Ajustes."
 
 // fromClaude admits only `huddle mcp` running on this PC.
 func (s *Server) fromClaude(w http.ResponseWriter, r *http.Request) bool {
@@ -142,18 +207,18 @@ func (s *Server) handleTaskPropose(w http.ResponseWriter, r *http.Request) {
 	if !s.fromClaude(w, r) {
 		return
 	}
-	var in struct{ Title, Prompt, Mode, Dir string }
+	var in struct{ Title, Prompt, Mode, Dir, Worker string }
 	if err := json.NewDecoder(io.LimitReader(r.Body, 128<<10)).Decode(&in); err != nil {
 		http.Error(w, "datos inválidos", http.StatusBadRequest)
 		return
 	}
-	t, err := s.Tasks.Propose(r.Context(), in.Title, in.Prompt, in.Mode, in.Dir)
+	t, err := s.Tasks.Propose(r.Context(), in.Title, in.Prompt, in.Mode, in.Dir, in.Worker)
 	if err != nil {
 		s.taskError(w, err)
 		return
 	}
 	if s.Notify != nil && s.Cfg.NotificationsEnabled() {
-		go s.Notify(Notice{Task: true, Agent: "Codex", Project: filepath.Base(t.Repo)})
+		go s.Notify(Notice{Task: true, Agent: tasks.WorkerName(t.Worker), Project: filepath.Base(t.Repo)})
 	}
 	writeJSON(w, r, map[string]string{"id": t.ID, "state": t.State})
 }
@@ -169,7 +234,7 @@ func (s *Server) handleTaskResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, r, map[string]any{"id": t.ID, "state": t.State, "summary": t.Summary, "error": strings.TrimSpace(t.Error),
-		"stat": t.Stat, "blocked": t.Blocked})
+		"stat": t.Stat, "blocked": t.Blocked, "worker": t.Worker})
 }
 
 // WatchTasks tells the open windows that a task changed; they ask for the list again.

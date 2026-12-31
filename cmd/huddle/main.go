@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Faree2002/agent-huddle/internal/config"
+	"github.com/Faree2002/agent-huddle/internal/gemini"
 	"github.com/Faree2002/agent-huddle/internal/hookcli"
 	"github.com/Faree2002/agent-huddle/internal/install"
 	"github.com/Faree2002/agent-huddle/internal/logfile"
@@ -74,8 +76,11 @@ Opciones de install/uninstall:
 Uso interno (lo invoca Claude Code, no lo ejecutes a mano):
   huddle hook
 
-  huddle mcp                              Conexión para que Claude proponga tareas para Codex (se
+  huddle mcp                              Conexión para que Claude proponga tareas a otras IAs (se
                                           enciende en Ajustes, Reparto de tareas)
+  huddle gemini-guard                     Control de cada acción de Gemini durante una tarea
+  huddle gemini-remove                    Cierra la sesión de Google de Gemini y borra su programa
+                                          (lo usa el desinstalador)
 
 Uso interno del actualizador:
   huddle --healthcheck                    Abre y migra la base, responde /api/health en un puerto libre
@@ -93,7 +98,7 @@ Uso interno del actualizador:
 `
 
 func main() {
-	if len(os.Args) < 2 || (os.Args[1] != "hook" && os.Args[1] != "statusline") { // those only have to be fast
+	if len(os.Args) < 2 || (os.Args[1] != "hook" && os.Args[1] != "statusline" && os.Args[1] != "gemini-guard") { // those only have to be fast
 		if self, err := selfPath(); err == nil {
 			cmdName = setup.Command(self)
 		}
@@ -130,6 +135,11 @@ func main() {
 	case "statusline":
 		runStatusLine(os.Stdin, os.Stdout)
 		os.Exit(0) // like "hook": never an error in the AI tool
+	case "gemini-guard":
+		gemini.Guard(os.Stdin, os.Stdout, ".") // Antigravity CLI starts it in the folder of its settings
+		os.Exit(0)
+	case "gemini-remove":
+		exitIf(removeGemini())
 	case "mcp":
 		exitIf(runMCP())
 	case "limits":
@@ -632,6 +642,17 @@ func selfPath() (string, error) {
 		p = r
 	}
 	return filepath.Abs(p)
+}
+
+// removeGemini leaves nothing of Google's program; its session is not in the data folder.
+func removeGemini() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	g := gemini.New(cfg.GeminiWorkerDir(), "")
+	g.Enabled, g.Enable = cfg.GeminiWorkerEnabled, cfg.SaveGeminiWorker
+	return g.Remove(context.Background())
 }
 
 func openBrowser(url string) error {

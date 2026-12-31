@@ -1,6 +1,7 @@
-// Package tasks lets Claude hand tasks to Codex, one by one or as a plan made from a request of the
-// user. Claude only proposes: Codex does nothing until the user says yes in a dialog of the app. Codex works in its own copy of the project (a Git worktree) and
-// nothing here merges, pushes or applies its changes.
+// Package tasks lets Claude hand tasks to Codex or Gemini, the workers, one by one or as a plan made
+// from a request of the user. Claude only proposes: they do nothing until the user says yes in a
+// dialog of the app. They work in their own copy of the project (a Git worktree) and nothing here
+// merges, pushes or applies its changes.
 package tasks
 
 import (
@@ -67,6 +68,7 @@ type Task struct {
 	Mode      string `json:"mode"`
 	Title     string `json:"title"`
 	Prompt    string `json:"prompt"`
+	Worker    string `json:"worker,omitempty"` // empty in the tasks of earlier versions: Codex
 	Repo      string `json:"repo"`
 	Base      string `json:"base"`  // commit the copy starts from
 	Dirty     bool   `json:"dirty"` // the project had uncommitted changes, which the copy lacks
@@ -78,8 +80,8 @@ type Task struct {
 	Stat      string `json:"stat,omitempty"` // git diff --stat
 	Patch     string `json:"patch,omitempty"`
 	Usage     *Usage `json:"usage,omitempty"`
-	Blocked   bool   `json:"blocked,omitempty"` // some command could not run in Codex's sandbox
-	GitDir    string `json:"git_dir,omitempty"` // of the copy, noted before Codex could touch it
+	Blocked   bool   `json:"blocked,omitempty"` // some command could not run in the sandbox
+	GitDir    string `json:"git_dir,omitempty"` // of the copy, noted before the worker could touch it
 	Plan      string `json:"plan,omitempty"`    // the plan it belongs to
 }
 
@@ -109,6 +111,8 @@ type Manager struct {
 	// Command builds the Codex process.
 	Command func(ctx context.Context, args ...string) (*exec.Cmd, error)
 	Timeout time.Duration
+	// Gemini is the other worker; nil when it is not available.
+	Gemini GeminiTool
 	// Admin builds the Claude process that makes the plans, AdminLogin checks its session and
 	// ClaudeLimits returns the last usage it reported, if any.
 	Admin        func(ctx context.Context, args ...string) (*exec.Cmd, error)
@@ -125,7 +129,7 @@ type Manager struct {
 	plans      map[string]*Plan
 	running    string // task
 	cancel     context.CancelFunc
-	plan       string // the one Claude or Codex are working on: nothing else runs meanwhile
+	plan       string // the one being made or done: nothing else runs meanwhile
 	cancelPlan context.CancelFunc
 	closed     bool
 	wg         sync.WaitGroup
@@ -229,10 +233,14 @@ func (m *Manager) Get(id string) (Task, error) {
 	return Task{}, ErrNotFound
 }
 
-// Propose records a task for the user to decide. dir is any folder of the project.
-func (m *Manager) Propose(ctx context.Context, title, prompt, mode, dir string) (Task, error) {
+// Propose records a task for the user to decide. dir is any folder of the project; worker is who
+// would do it, Codex when empty.
+func (m *Manager) Propose(ctx context.Context, title, prompt, mode, dir, worker string) (Task, error) {
 	title, prompt, err := checkText(title, prompt, mode)
 	if err != nil {
+		return Task{}, err
+	}
+	if worker, err = m.checkWorker(worker); err != nil {
 		return Task{}, err
 	}
 	if !filepath.IsAbs(dir) {
@@ -246,7 +254,7 @@ func (m *Manager) Propose(ctx context.Context, title, prompt, mode, dir string) 
 	if err != nil {
 		return Task{}, err
 	}
-	t := &Task{ID: id, State: Pending, Mode: mode, Title: title, Prompt: prompt,
+	t := &Task{ID: id, State: Pending, Mode: mode, Title: title, Prompt: prompt, Worker: worker,
 		Repo: repo, Base: base, Dirty: dirty, CreatedAt: time.Now().UnixNano()}
 	m.mu.Lock()
 	n := 0
@@ -307,7 +315,7 @@ func clean(s string, lines bool) string {
 	}, s)
 }
 
-// Approve checks Codex, asks the user and starts the task. Whoever calls it cannot answer for the
+// Approve checks the worker, asks the user and starts the task. Whoever calls it cannot answer for the
 // user: the yes comes only from Confirm.
 func (m *Manager) Approve(ctx context.Context, id string) error {
 	if m.Confirm == nil {
@@ -321,25 +329,28 @@ func (m *Manager) Approve(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	login, err := m.Login(ctx)
+	w, err := m.look(ctx, t.Worker)
 	if err != nil {
 		return err
 	}
-	usage, err := m.Limits(ctx)
-	if err != nil {
-		usage = nil // the dialog says that there is no data
-	}
-	if exhausted(usage, time.Now()) {
-		return UserError("Codex llegó a su límite de uso. La tarea queda esperando.")
+	if exhausted(w.usage, time.Now()) {
+		return UserError(w.name() + " llegó a su límite de uso. La tarea queda esperando.")
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if !m.Confirm("Agent Huddle: darle una tarea a Codex", ApprovalText(t, login, usage)) {
+	if !m.Confirm("Agent Huddle: darle una tarea a "+w.name(), ApprovalText(t, w.login, w.usage)) {
 		return ErrDeclined
 	}
 	_, err = m.start(id)
 	return err
+}
+
+// Busy reports whether a task or a plan is in progress.
+func (m *Manager) Busy() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.running != "" || m.plan != ""
 }
 
 // Ask shows one more question of the app; false when another is open or there is no app.
@@ -467,7 +478,7 @@ func (m *Manager) Discard(ctx context.Context, id string) error {
 		return ErrState
 	}
 	if t.StartedAt != 0 {
-		if !m.Ask("Agent Huddle: borrar una tarea", "¿Borrar la tarea «"+t.Title+"», con la respuesta y los cambios de Codex?\n\n"+
+		if !m.Ask("Agent Huddle: borrar una tarea", "¿Borrar la tarea «"+t.Title+"», con la respuesta y los cambios de "+WorkerName(t.Worker)+"?\n\n"+
 			"No se pueden recuperar. Tu proyecto no se toca.") {
 			return ErrDeclined
 		}
@@ -501,7 +512,7 @@ func (m *Manager) remove(ctx context.Context, t Task) error {
 // removeCopy deletes the copy and what was needed to compare it.
 func (m *Manager) removeCopy(ctx context.Context, t Task) error {
 	// RemoveAll deletes a link itself, never what it points to; git might follow it.
-	for _, name := range []string{"copy", "objects", "index"} {
+	for _, name := range []string{"copy", "objects", "index", asideName} {
 		if err := os.RemoveAll(m.path(t.ID, name)); err != nil {
 			return fmt.Errorf("no se pudo borrar la copia: %w", err)
 		}
@@ -512,7 +523,7 @@ func (m *Manager) removeCopy(ctx context.Context, t Task) error {
 	return nil
 }
 
-// Patch returns the changes Codex made.
+// Patch returns the changes the worker made.
 func (m *Manager) Patch(id string) ([]byte, error) {
 	t, err := m.Get(id)
 	if err != nil {
@@ -630,7 +641,8 @@ func quote(s string, maxLines int) (string, int) {
 // the app knows goes first; what Claude wrote, last and marked.
 func ApprovalText(t Task, login string, usage *limits.Reading) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Claude propone una tarea para Codex.\n\nProyecto: %s\n", t.Repo)
+	name := WorkerName(t.Worker)
+	fmt.Fprintf(&b, "Claude propone una tarea para %s.\n\nProyecto: %s\n", name, t.Repo)
 	if t.Mode == Write {
 		b.WriteString("Permiso: cambiar archivos, solo en una copia aparte.\n")
 	} else {
@@ -639,8 +651,8 @@ func ApprovalText(t Task, login string, usage *limits.Reading) string {
 	if t.Dirty {
 		b.WriteString("La copia sale del último commit: no incluye tus cambios sin guardar en Git.\n")
 	}
-	fmt.Fprintf(&b, "Sesión de Codex: %s\nUso de Codex: %s\n", login, describe(usage))
-	b.WriteString("\nGasta uso de tu cuenta de Codex. Codex puede leer otros archivos de esta PC y usar la red.\n")
+	fmt.Fprintf(&b, "Sesión de %s: %s\nUso de %s: %s\n", name, login, name, describe(usage))
+	fmt.Fprintf(&b, "\nGasta uso de tu cuenta de %s. %s\n", name, risk(t.Worker))
 	shown, left := quote(t.Title+"\n\n"+t.Prompt, dialogLines)
 	if left > 0 {
 		fmt.Fprintf(&b, "\nATENCIÓN: faltan unos %d caracteres. Leé el pedido completo en la pantalla Tareas antes de aceptar.\n", left)

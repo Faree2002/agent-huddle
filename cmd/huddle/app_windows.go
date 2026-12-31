@@ -21,6 +21,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/Faree2002/agent-huddle/assets/branding"
+	"github.com/Faree2002/agent-huddle/internal/gemini"
 	"github.com/Faree2002/agent-huddle/internal/limits"
 	"github.com/Faree2002/agent-huddle/internal/providers/claudecode"
 	"github.com/Faree2002/agent-huddle/internal/server"
@@ -143,6 +144,11 @@ func runApp(args []string) error {
 			m.ClaudeLimits = func() (*limits.Reading, error) { return limits.Load(r.cfg.DataDir, claudecode.ID) }
 			r.srv.Tasks = m
 			if self, err := selfPath(); err == nil {
+				g := gemini.New(r.cfg.GeminiWorkerDir(), setup.MainExe(filepath.Dir(self)))
+				g.Open, g.Enabled, g.Enable = openBrowser, r.cfg.GeminiWorkerEnabled, r.cfg.SaveGeminiWorker
+				g.OnChange = func() { r.srv.WatchTasks(tasks.Task{}) }
+				m.Gemini, r.srv.Gemini = g, g
+				defer g.Cancel()
 				r.srv.MCPCommand = `claude mcp add --scope user agent-huddle -- "` + setup.HookExe(filepath.Dir(self)) + `" mcp`
 			}
 			defer m.Close()
