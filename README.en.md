@@ -3,7 +3,7 @@
 <h1 align="center">Agent Huddle</h1>
 
 <p align="center">
-A local console to watch your AI coding agents (today: <b>Claude Code</b>) in real time, <b>without spending a single extra token</b>.
+A local console to watch your AI coding agents (<b>Claude Code</b> and, experimentally, <b>Codex</b>, <b>Gemini CLI</b> and <b>Copilot CLI</b>) in real time, <b>without spending a single extra token</b>.
 </p>
 
 <p align="center">
@@ -31,9 +31,12 @@ It uses no AI model to supervise: it listens to the [hooks](https://code.claude.
 - **Live agents**: main session, subagents and teammates, with the current tool and how long it has run, grouped by Git repository (worktrees together).
 - **Confirmed vs. inferred**: every fact says where it comes from. A parent → subagent link stays *inferred* until Claude Code confirms it.
 - **On-demand detail** per agent, Huddle-only aliases and roles (they never touch Claude), error history and live activity.
+- **Windows notifications**: when an agent waits for your permission or answer and you are not looking at Agent Huddle, you get a notification; click it to open that session. It never shows the command, and you can turn it off in Settings → Notifications.
 - **Phone view on your LAN** (`serve --lan`): scan a one-time QR code from the PC to open it, or use the access code. Separate screens for Home, Sessions, Activity and Settings.
 - **No lost events**: if Huddle is closed, the hook spools events and they are loaded later, marked as *deferred*.
-- **Multi-provider ready**: the core works on canonical events and each AI plugs in through an adapter with a conformance test kit. Claude Code is the first one.
+- **Maintenance without a terminal**: in Settings you can back up the history, go back to a copy and check the installation. Before repairing anything it shows what will change and asks you to confirm.
+- **Multi-provider ready**: the core works on canonical events and each AI plugs in through an adapter with a conformance test kit. It reads Claude Code and, experimentally, Codex, Gemini CLI and GitHub Copilot CLI. Turn each one on with `huddle install-hooks --provider codex`, `gemini-cli` or `copilot-cli`; Codex also asks you to approve it with `/hooks`. Gemini and Copilot wait for each hook, so every step may take a few tenths of a second longer.
+- **Usage limits**: shows what each tool reports, with no estimates. Codex is checked with a button (or `huddle limits codex`); the Claude Code percentage (Pro, Max and Ultra plans) is turned on with `huddle limits claude on`, which uses its status line only if you do not have your own.
 
 ## Install (Windows)
 
@@ -41,6 +44,8 @@ It uses no AI model to supervise: it listens to the [hooks](https://code.claude.
 2. Double-click **`huddle.exe`** (or run `huddle.exe setup`).
 
 Setup copies the program to `%LOCALAPPDATA%\Programs\AgentHuddle\`, **shows the changes to `~/.claude/settings.json` and asks before applying them** (with a backup, keeping any other hooks), and creates an **Agent Huddle** shortcut. Hooks use `huddlew.exe`, a console-less build, so no windows flash on each event. `huddle.exe uninstall` removes only Huddle's hooks and shortcuts.
+
+**Mac (experimental):** download `macos-arm64` (Apple Silicon) or `macos-amd64` (Intel) from [Releases](https://github.com/Faree2002/agent-huddle/releases), unpack it and run `./huddle setup` in a terminal in that folder. The program is not signed with an Apple account: if macOS blocks it, allow it in *System Settings → Privacy & Security → Open Anyway*. It creates **Agent Huddle** in your user's Applications folder; the interface opens in the browser, and *Quit* in the Dock closes it. There is no tray icon, and new versions are installed by hand.
 
 From source (Go 1.26+): `go build -trimpath -o huddle ./cmd/huddle && ./huddle setup`.
 

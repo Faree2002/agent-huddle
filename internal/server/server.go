@@ -43,6 +43,7 @@ type Server struct {
 
 	hub        *hub
 	uiMu       sync.Mutex
+	codexAsk   sync.Mutex // one query to Codex at a time
 	logMu      sync.Mutex
 	rejectSeen map[string]int
 	stopOnce   sync.Once
@@ -51,6 +52,21 @@ type Server struct {
 	LAN *LAN
 	// Updates is set by the Windows app before Run; nil = no update notice in the UI.
 	Updates Updates
+	// OpenFeedback opens the report page of that kind (feedbackKinds) in the browser, and
+	// ExportDiagnostics writes the support zip and returns its path. nil = not available.
+	OpenFeedback      func(kind string) error
+	ExportDiagnostics func() (string, error)
+	// Doctor reviews the installation and Repair runs one confirmed repair (repairKinds), returning
+	// what it did. RestoreBackup closes the app, restores that copy and opens it again; only the
+	// Windows app sets it, because it owns the database. LastRestore is how that went.
+	Doctor        func() []DoctorItem
+	Repair        func(kind string) string
+	RestoreBackup func(path string) error
+	LastRestore   *RestoreNote
+	repairMu      sync.Mutex // one repair at a time
+	// Notify shows a desktop notification; only the Windows app sets it (before Run). It must not block.
+	Notify  func(Notice)
+	notices noticeState
 	// lanAddrs lists the PC's private addresses for the pairing QR (LANAddrs; replaced in tests).
 	lanAddrs func() []string
 	// LostGrace: a session is only marked lost if its process is gone AND it was quiet this long.
@@ -60,6 +76,8 @@ type Server struct {
 	ingestFn func(core.Envelope, string) error
 	// drainMu keeps spool drains from overlapping; spoolFails counts failures per file (under drainMu).
 	drainMu    sync.Mutex
+	spoolDirs  []string // see Config.SpoolDirs; looked up again every spoolLookup (under drainMu)
+	spoolLook  time.Time
 	spoolFails map[string]int
 }
 
@@ -80,6 +98,7 @@ func New(cfg *config.Config, st *store.Store, token string, static fs.FS, versio
 		hub: newHub(), stop: make(chan struct{}), LostGrace: 20 * time.Second, rejectSeen: map[string]int{},
 		spoolFails: map[string]int{}}
 	s.ingestFn = s.ingest
+	s.notices = newNoticeState()
 	s.lanAddrs = LANAddrs
 	return s
 }
@@ -99,7 +118,17 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/providers", s.handleProviders)
 	mux.HandleFunc("GET /api/diagnostics", s.handleDiagnostics)
 	mux.HandleFunc("GET /api/hooks", s.handleHooks)
+	mux.HandleFunc("GET /api/limits", s.handleLimits)
+	mux.HandleFunc("POST /api/limits/codex", s.handleCodexLimits)
 	mux.HandleFunc("POST /api/backup", s.handleBackup)
+	mux.HandleFunc("GET /api/backups", s.handleBackups)
+	mux.HandleFunc("POST /api/restore", s.handleRestore)
+	mux.HandleFunc("GET /api/notify", s.handleNotifyGet)
+	mux.HandleFunc("POST /api/notify", s.handleNotifySet)
+	mux.HandleFunc("POST /api/doctor", s.handleDoctor)
+	mux.HandleFunc("POST /api/doctor/fix", s.handleDoctorFix)
+	mux.HandleFunc("POST /api/feedback", s.handleFeedback)
+	mux.HandleFunc("POST /api/diagnostics/export", s.handleDiagnosticsExport)
 	mux.HandleFunc("GET /api/update", s.handleUpdateGet)
 	mux.HandleFunc("POST /api/update", s.handleUpdatePost)
 	mux.HandleFunc("GET /login", s.handleLoginPage)
@@ -212,6 +241,12 @@ func (s *Server) ingest(env core.Envelope, origin string) error {
 		}
 		if !dup {
 			s.broadcastSession(e.SessionID, id)
+			if origin == core.OriginLive {
+				s.watchRequests(e.SessionID, s.notices.delay)
+				if e.StillWaiting {
+					s.announceWaiting(e.SessionID)
+				}
+			}
 		}
 	}
 	return nil
@@ -387,11 +422,9 @@ func (s *Server) uiPrefs() config.UIPrefs {
 }
 
 // handleBackup copies the database to backups\ (the "Copia de seguridad" button). Only from this
-// PC: a phone on the LAN must not write files on it. Restoring needs the app closed, so it is a
-// command (huddle restore), not a button.
+// PC: a phone on the LAN must not write files on it.
 func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
-	if !isLoopback(r) || !s.sameOrigin(r) || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
-		http.Error(w, "origen no permitido", http.StatusForbidden)
+	if !s.localPost(w, r) {
 		return
 	}
 	p, err := s.Store.BackupTo(s.Cfg.BackupDir())
@@ -544,26 +577,34 @@ func (s *Server) loop(every time.Duration, f func()) {
 	}
 }
 
+// spoolLookup is how often the drain looks for new spool folders.
+const spoolLookup = 30 * time.Second
+
 // drainSpool ingests events the hook could not deliver (Huddle was closed or busy).
 func (s *Server) drainSpool() {
 	if !s.drainMu.TryLock() {
 		return // a drain is already running; the next tick picks up what is left
 	}
 	defer s.drainMu.Unlock()
-	dir := s.Cfg.SpoolDir()
-	ents, err := os.ReadDir(dir)
-	if err != nil {
-		return
+	if s.spoolDirs == nil || time.Since(s.spoolLook) > spoolLookup {
+		s.spoolDirs, s.spoolLook = s.Cfg.SpoolDirs(), time.Now()
 	}
-	var names []string
-	for _, e := range ents {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
-			names = append(names, e.Name())
+	var paths []string
+	for _, dir := range s.spoolDirs {
+		ents, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range ents {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
+				paths = append(paths, filepath.Join(dir, e.Name()))
+			}
 		}
 	}
-	sort.Strings(names) // file names start with the zero-padded hook timestamp
-	for _, n := range names {
-		p := filepath.Join(dir, n)
+	// File names start with the zero-padded hook timestamp: oldest first, whatever the folder.
+	sort.Slice(paths, func(i, j int) bool { return filepath.Base(paths[i]) < filepath.Base(paths[j]) })
+	for _, p := range paths {
+		n := filepath.Base(p)
 		b, err := os.ReadFile(p)
 		if err != nil {
 			continue
@@ -573,7 +614,12 @@ func (s *Server) drainSpool() {
 			s.quarantine(p, n)
 			continue
 		}
-		if err := s.ingestFn(env, core.OriginDeferred); err != nil {
+		// Tools that wait for their hooks always deliver through the spool: that alone is not late.
+		origin := core.OriginDeferred
+		if ad, ok := providers.Get(env.Provider); ok && ad.Delivery() == core.DeliverySpoolFirst && time.Since(time.Unix(0, env.HookTS)) < 10*time.Second {
+			origin = core.OriginLive
+		}
+		if err := s.ingestFn(env, origin); err != nil {
 			if store.IsTransient(err) {
 				// Storage outage (disk full, locked…): keep everything and retry on the next cycle.
 				s.Log.Printf("spool %s: %v (se reintentará)", n, err)
@@ -608,8 +654,9 @@ func (s *Server) prune() {
 	} else if n["events"]+n["sessions"] > 0 {
 		s.Log.Printf("retención (%d días): %d eventos y %d sesiones eliminadas", days, n["events"], n["sessions"])
 	}
-	bad := filepath.Join(s.Cfg.SpoolDir(), "bad")
-	if ents, err := os.ReadDir(bad); err == nil {
+	for _, dir := range s.Cfg.SpoolDirs() {
+		bad := filepath.Join(dir, "bad")
+		ents, _ := os.ReadDir(bad)
 		for _, e := range ents {
 			if info, err := e.Info(); err == nil && info.ModTime().Before(cut) {
 				_ = os.Remove(filepath.Join(bad, e.Name()))

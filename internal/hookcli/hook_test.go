@@ -134,3 +134,28 @@ func TestSpooledPayloadIsSlimmed(t *testing.T) {
 		t.Errorf("file contents reached the spool: %s", b)
 	}
 }
+
+// Codex runs hooks through a shell: the session's process is Codex, never that shell, and an
+// ancestor that cannot be found is reported as unknown.
+func TestCodexHookReportsTheCodexProcess(t *testing.T) {
+	old := findAncestor
+	t.Cleanup(func() { findAncestor = old })
+	for _, pid := range []int{4321, 0} {
+		cfg := offline(t)
+		findAncestor = func(name string) int {
+			if name != "codex" {
+				t.Errorf("busca %q", name)
+			}
+			return pid
+		}
+		Run(strings.NewReader(`{"session_id":"s1","hook_event_name":"SessionEnd","reason":"other"}`), []string{"--provider", "codex", SpoolFirst})
+		files, _ := filepath.Glob(filepath.Join(cfg.SpoolDir(), "*.json"))
+		if len(files) != 1 {
+			t.Fatalf("spool = %v", files)
+		}
+		b, _ := os.ReadFile(files[0])
+		if !strings.Contains(string(b), fmt.Sprintf(`"ppid":%d,`, pid)) {
+			t.Errorf("sobre = %s, want ppid %d", b, pid)
+		}
+	}
+}

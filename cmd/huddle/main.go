@@ -44,9 +44,11 @@ Uso:
                                           (Windows; en otros sistemas equivale a serve --open)
   huddle serve [--port N] [--open] [--lan]  Inicia solo el servidor (--open abre el navegador; no en Windows)
                                           --lan: permite verlo desde el celular en la misma red (con código)
-  huddle install-hooks [--dry-run] [--gui] [--only-existing]
+  huddle install-hooks [--provider codex|gemini-cli|copilot-cli] [--dry-run] [--gui] [--only-existing]
                                           Registra los hooks de observación (--provider claude-code);
                                           --only-existing solo refresca los ya registrados
+  huddle limits [codex | claude on|off]   Límites de uso: «codex» los consulta; «claude on» los lee
+                                          de su barra de estado (solo si no tenés una propia)
   huddle uninstall-hooks [--dry-run]      Quita únicamente los hooks de Agent Huddle
   huddle status                           Diagnóstico: servidor, hooks, base de datos, spool
   huddle doctor [--fix] [--yes]           status + revisión: programa de los hooks, args/async,
@@ -78,6 +80,11 @@ Uso interno del actualizador:
   huddle update-apply --setup S --install-dir D [--reopen]
                                           Instala S desde una copia en updates\: cierra la app, respalda
                                           la base, aparta los .exe como *.old y vuelve atrás si falla
+  huddle update-recover --install-dir D [--reopen]
+                                          Deshace una actualización que quedó cortada a la mitad (se
+                                          lanza sola al abrir la app o al iniciar sesión)
+  huddle update-discard [--timeout 30s]   Olvida una actualización a medias (la usa el instalador
+                                          antes de instalar otra versión por encima)
   huddle close-app --dir D [--timeout 30s]
                                           Cierra solo la app instalada en D (la usa el instalador)
 `
@@ -108,6 +115,11 @@ func main() {
 	case "hook":
 		hookcli.Run(os.Stdin, args)
 		os.Exit(0) // always: the hook must never disturb the AI tool
+	case "statusline":
+		runStatusLine(os.Stdin, os.Stdout)
+		os.Exit(0) // like "hook": never an error in the AI tool
+	case "limits":
+		exitIf(runLimits(args))
 	case "serve":
 		exitIf(serve(args))
 	case "app":
@@ -136,6 +148,10 @@ func main() {
 		exitIf(runHealthcheck())
 	case "update-apply":
 		exitIf(runUpdateApply(args))
+	case "update-recover":
+		exitIf(runUpdateRecover(args))
+	case "update-discard":
+		exitIf(runUpdateDiscard(args))
 	case "close-app":
 		exitIf(runCloseApp(args))
 	case "version", "--version", "-v":
@@ -229,6 +245,10 @@ func startServer(port int, lan bool) (*running, error) {
 	if err := cfg.EnsureDirs(); err != nil {
 		return nil, err
 	}
+	// Before the database is opened (and migrated).
+	if err := checkUpdateState(cfg); err != nil {
+		return nil, err
+	}
 	token, err := cfg.Token(true)
 	if err != nil {
 		return nil, err
@@ -265,6 +285,10 @@ func startServer(port int, lan bool) (*running, error) {
 	}
 	srv := server.New(cfg, st, token, static, version, lg)
 	srv.LAN = lanAuth
+	srv.OpenFeedback = openFeedback
+	srv.Doctor = func() []server.DoctorItem { return doctorItems(cfg, defaultDoctorEnv(false)) }
+	srv.Repair = func(kind string) string { return repairFromUI(cfg, defaultDoctorEnv(false), kind) }
+	srv.ExportDiagnostics = func() (string, error) { return exportDiagnostics("", defaultDoctorEnv(false)) }
 	lg.Printf("Agent Huddle %s escuchando en http://%s (datos: %s)", version, addr, cfg.DataDir)
 	if st.Recovered != "" {
 		fmt.Fprintf(os.Stderr, "\nATENCIÓN: la base de datos estaba dañada. Se guardó en %s y se empezó una nueva.\n\n", st.Recovered)
@@ -316,10 +340,13 @@ func serve(args []string) error {
 	r, err := startServer(*port, *lan)
 	if errors.Is(err, errAlreadyRunning) {
 		if *open {
-			openBrowser(r.url)
+			_ = openBrowser(r.url)
 		}
 		//lint:ignore ST1005 the message starts with the product name and is shown to the user as is
 		return fmt.Errorf("Agent Huddle ya está abierto en %s", r.url)
+	}
+	if errors.Is(err, errUpdatePending) {
+		return startRecoverFor(false, err)
 	}
 	if err != nil {
 		return err
@@ -335,17 +362,19 @@ func serve(args []string) error {
 			fmt.Printf("  Abrí en el navegador del celular:  %s\n", u)
 		}
 		fmt.Printf("  Código de acceso:                  %s\n", r.lan.Code)
-		fmt.Println("  Si Windows pregunta por el firewall, permití el acceso en redes PRIVADAS.")
+		if runtime.GOOS == "windows" {
+			fmt.Println("  Si Windows pregunta por el firewall, permití el acceso en redes PRIVADAS.")
+		}
 		fmt.Println("  La conexión no está cifrada: usalo solo en una red Wi-Fi de confianza.")
 		fmt.Println()
 	}
 	if *open {
-		go func() { time.Sleep(300 * time.Millisecond); openBrowser(r.url) }()
+		go func() { time.Sleep(300 * time.Millisecond); _ = openBrowser(r.url) }()
 	}
 	return r.Run()
 }
 
-func installHooks(args []string, remove bool) error {
+func installHooks(args []string, remove bool) (err error) {
 	name := "install-hooks"
 	if remove {
 		name = "uninstall-hooks"
@@ -354,7 +383,7 @@ func installHooks(args []string, remove bool) error {
 	dry := fsg.Bool("dry-run", false, "mostrar el resultado sin escribir")
 	settings := fsg.String("settings", "", "ruta del settings.json")
 	exe := fsg.String("exe", "", "ruta del ejecutable de huddle")
-	provider := fsg.String("provider", claudecode.ID, "proveedor de IA cuyos hooks se configuran")
+	provider := fsg.String("provider", "", "proveedor de IA cuyos hooks se configuran: claude-code (por defecto), codex, gemini-cli o copilot-cli")
 	gui := fsg.Bool("gui", false, "Windows: mostrar los cambios en un cuadro de diálogo y pedir confirmación (lo usa el instalador)")
 	onlyExisting := fsg.Bool("only-existing", false, "solo actualizar los hooks de Agent Huddle que ya estén registrados; nunca agregarlos (lo usa la actualización silenciosa)")
 	if err := fsg.Parse(args); err != nil {
@@ -363,24 +392,36 @@ func installHooks(args []string, remove bool) error {
 	if *gui && runtime.GOOS != "windows" {
 		return errors.New("--gui solo está disponible en Windows")
 	}
-	if *provider != claudecode.ID {
-		if _, ok := providers.Get(*provider); !ok {
+	target := install.Claude
+	if *provider != "" {
+		t, ok := install.TargetFor(*provider)
+		if !ok {
 			return fmt.Errorf("proveedor desconocido %q", *provider)
 		}
-		return fmt.Errorf("el proveedor %q todavía no tiene instalador", *provider)
+		target = t
 	}
 	path := *settings
 	if path == "" {
-		dir, err := config.ClaudeDir()
-		if err != nil {
+		var err error
+		if path, err = target.Path(); err != nil {
 			return err
 		}
-		path = filepath.Join(dir, "settings.json")
+	}
+	// Without --provider or --settings the command covers Claude Code and, only where the user
+	// already has our hooks, the other providers: removing or refreshing must not leave any of them
+	// running a program that is gone.
+	if *provider == "" && *settings == "" {
+		defer func() {
+			// The result of the command is Claude Code's: a problem with an optional provider is only
+			// shown, unless its hooks could not be removed.
+			if oerr := otherHooks(remove, *exe, *dry); oerr != nil {
+				err = errors.Join(err, oerr)
+			}
+		}()
 	}
 	var res *install.Result
-	var err error
 	if remove {
-		res, err = install.Uninstall(path, *dry)
+		res, err = target.Uninstall(path, *dry)
 	} else {
 		e := *exe
 		if e == "" {
@@ -392,7 +433,7 @@ func installHooks(args []string, remove bool) error {
 		}
 		if *onlyExisting {
 			// The user's earlier "No" (or a manual removal) must survive silent updates.
-			inst, _, _, serr := install.Status(path)
+			inst, _, _, serr := target.Status(path)
 			if serr != nil {
 				return serr
 			}
@@ -402,11 +443,14 @@ func installHooks(args []string, remove bool) error {
 			}
 			// Refresh only the events already registered: events the user removed, or that a
 			// newer version observes, are never added by a silent update.
-			res, err = install.InstallFor(path, e, claudecode.ID, inst, *dry)
+			res, err = target.Install(path, e, inst, *dry)
 		} else if *gui && !*dry {
+			if target.Provider != claudecode.ID {
+				return errors.New("--gui solo configura Claude Code")
+			}
 			return installHooksGUI(path, e)
 		} else {
-			res, err = install.Install(path, e, *dry)
+			res, err = target.Install(path, e, nil, *dry)
 		}
 	}
 	if err != nil {
@@ -422,11 +466,92 @@ func installHooks(args []string, remove bool) error {
 	if res.BackupPath != "" {
 		fmt.Println("Backup:", res.BackupPath)
 	}
+	if !remove && target.Provider == install.Codex.Provider {
+		if res.Unchanged {
+			return nil
+		}
+		fmt.Println(codexApproval)
+		return nil
+	}
 	if !remove && !res.Unchanged {
+		if target.Provider != claudecode.ID {
+			fmt.Printf("\nLas sesiones nuevas de %s ya enviarán eventos.\n", target.Name)
+			fmt.Printf("%s espera a cada hook, así que cada herramienta puede tardar unas décimas de segundo más.\n", target.Name)
+			return nil
+		}
 		fmt.Println("\nLas sesiones nuevas de Claude Code ya enviarán eventos. Las sesiones abiertas suelen tomar el cambio solas;")
 		fmt.Println("si alguna no aparece, reiniciala. Los eventos se guardan aunque Agent Huddle esté cerrado.")
 	}
 	return nil
+}
+
+// codexApproval is shown whenever the Codex hooks change: Codex drops the previous approval.
+const codexApproval = "\nFalta un paso: abrí Codex, escribí /hooks y aprobá los de Agent Huddle. Hasta entonces Codex no los ejecuta."
+
+// otherHooks removes, or points to exe, the hooks of the providers other than Claude Code. It never
+// adds any: those are opt-in. It fails only when hooks of ours may be left behind.
+func otherHooks(remove bool, exe string, dry bool) error {
+	var errs []error
+	for _, t := range install.Targets {
+		if t.Provider == claudecode.ID {
+			continue
+		}
+		path, err := t.Path()
+		if err != nil {
+			continue
+		}
+		inst, _, _, err := t.Status(path)
+		if err != nil {
+			b, _ := os.ReadFile(path)
+			if !strings.Contains(string(b), install.Marker) {
+				continue // not our problem: the user never registered our hooks there
+			}
+			err = fmt.Errorf("hooks de %s: %w", t.Name, err)
+			if remove {
+				errs = append(errs, err)
+			} else {
+				fmt.Println("\nATENCIÓN:", err)
+			}
+			continue
+		}
+		if len(inst) == 0 {
+			continue
+		}
+		var res *install.Result
+		if remove {
+			res, err = t.Uninstall(path, dry)
+		} else {
+			e := exe
+			if e == "" {
+				self, serr := selfPath()
+				if serr != nil {
+					return serr
+				}
+				e = setup.HookExe(filepath.Dir(self))
+			}
+			res, err = t.Install(path, e, inst, dry)
+		}
+		if err != nil {
+			err = fmt.Errorf("hooks de %s: %w", t.Name, err)
+			if remove {
+				errs = append(errs, err)
+			} else {
+				fmt.Println("\nATENCIÓN:", err)
+			}
+			continue
+		}
+		if res.Unchanged {
+			continue
+		}
+		fmt.Printf("\n%s\nArchivo: %s\n%s\n", t.Name, res.SettingsPath, res.DescribeChanges())
+		if res.BackupPath != "" {
+			fmt.Println("Backup:", res.BackupPath)
+		}
+		if !remove && t.Provider == install.Codex.Provider {
+			fmt.Println(codexApproval)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // installHooksGUI shows the planned changes in a dialog and applies them only on "Sí". The
@@ -482,7 +607,7 @@ func selfPath() (string, error) {
 	return filepath.Abs(p)
 }
 
-func openBrowser(url string) {
+func openBrowser(url string) error {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
@@ -492,5 +617,5 @@ func openBrowser(url string) {
 	default:
 		cmd = exec.Command("xdg-open", url)
 	}
-	_ = cmd.Start()
+	return cmd.Start()
 }

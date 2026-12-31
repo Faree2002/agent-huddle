@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"time"
+
+	"github.com/Faree2002/agent-huddle/internal/config"
 )
 
 // Outside Windows there is no Setup.exe: these keep update-apply buildable and testable.
@@ -32,6 +34,8 @@ func installDir() string {
 func installedAppArgs() []string { return []string{"app"} }
 
 func restoreInstalledVersion(dir, ver string) error { return nil }
+
+func setRecoverAtSignIn(cfg *config.Config, dir string, on bool) error { return nil }
 
 // closeApp: there is no tray app to close outside Windows.
 func closeApp(dir string, timeout time.Duration, logf func(string, ...any)) error { return nil }

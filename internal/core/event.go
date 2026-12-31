@@ -133,6 +133,13 @@ type Event struct {
 	ParentProvenance Provenance `json:"parent_provenance,omitempty"`
 	SpawnedAgentID   string     `json:"spawned_agent_id,omitempty"` // child named in a tool response (confirmed)
 
+	// SessionFromProcess marks a subagent whose provider reports it as a session of its own, without
+	// naming the real one: the store looks for the session that runs in the same process (PPID).
+	SessionFromProcess bool `json:"-"`
+
+	// StillWaiting: the provider reports that a permission was not answered after a while.
+	StillWaiting bool `json:"-"`
+
 	Cwd            string `json:"cwd,omitempty"`
 	TranscriptPath string `json:"transcript_path,omitempty"`
 	PermissionMode string `json:"permission_mode,omitempty"`

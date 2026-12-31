@@ -152,6 +152,22 @@ func TestManagerInstallsOnExit(t *testing.T) {
 	}
 }
 
+// With automatic updates off, a version found with "Buscar actualizaciones" and answered "No" is not
+// installed on exit; asking for it still works.
+func TestManagerOnExitRespectsAutoOff(t *testing.T) {
+	e := newManagerEnv(t, true)
+	e.auto = false
+	if st, err := e.m.Check(context.Background()); err != nil || st.State != StateAvailable {
+		t.Fatalf("%+v %v", st, err)
+	}
+	if e.m.OnExit() || len(e.startsCopy()) != 0 {
+		t.Fatal("installed on exit with automatic updates off")
+	}
+	if err := e.m.Install(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // S3: "Posponer" hides the notice and does not install, not even on exit, until the delay passes.
 func TestManagerPostpone(t *testing.T) {
 	e := newManagerEnv(t, true)

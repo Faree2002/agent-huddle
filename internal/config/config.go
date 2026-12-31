@@ -30,6 +30,8 @@ type Config struct {
 	UI *UIPrefs `json:"ui,omitempty"`
 	// AutoUpdate: the Windows app installs new releases by itself. nil = on; false turns it off.
 	AutoUpdate *bool `json:"auto_update,omitempty"`
+	// Notifications: the Windows app announces the agents that wait for the user. nil = on.
+	Notifications *bool `json:"notifications,omitempty"`
 	// UpdateChannel: "stable" (final versions only) or "beta" (also prereleases). Empty = deduced
 	// from the installed version, as before: a prerelease install stays in beta.
 	UpdateChannel string `json:"update_channel,omitempty"`
@@ -50,6 +52,24 @@ func (c *Config) SaveAutoUpdate(on bool) error {
 		return err
 	}
 	c.AutoUpdate = &on
+	return nil
+}
+
+// NotificationsEnabled reports whether to announce the agents that wait for the user (default: yes).
+func (c *Config) NotificationsEnabled() bool {
+	saveMu.Lock()
+	defer saveMu.Unlock()
+	return c.Notifications == nil || *c.Notifications
+}
+
+// SaveNotifications writes "notifications" into config.json (keeping every other key) and applies it.
+func (c *Config) SaveNotifications(on bool) error {
+	saveMu.Lock()
+	defer saveMu.Unlock()
+	if err := c.saveKey("notifications", on); err != nil {
+		return err
+	}
+	c.Notifications = &on
 	return nil
 }
 
@@ -90,6 +110,42 @@ func ClaudeDir() (string, error) {
 	return filepath.Join(home, ".claude"), nil
 }
 
+// GeminiDir returns Gemini CLI's config dir (.gemini in $GEMINI_CLI_HOME or in the home).
+func GeminiDir() (string, error) {
+	home := os.Getenv("GEMINI_CLI_HOME")
+	if home == "" {
+		var err error
+		if home, err = os.UserHomeDir(); err != nil {
+			return "", err
+		}
+	}
+	return filepath.Join(home, ".gemini"), nil
+}
+
+// CopilotDir returns Copilot CLI's config dir ($COPILOT_HOME or ~/.copilot).
+func CopilotDir() (string, error) {
+	if v := os.Getenv("COPILOT_HOME"); v != "" {
+		return v, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".copilot"), nil
+}
+
+// CodexDir returns Codex's config dir ($CODEX_HOME or ~/.codex).
+func CodexDir() (string, error) {
+	if v := os.Getenv("CODEX_HOME"); v != "" {
+		return v, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".codex"), nil
+}
+
 // Load reads config.json from the data dir, falling back to defaults. It never fails because the
 // file is missing; the hook forwarder must stay cheap and silent.
 func Load() (*Config, error) {
@@ -124,8 +180,29 @@ func Load() (*Config, error) {
 	return c, nil
 }
 
-func (c *Config) DBPath() string    { return filepath.Join(c.DataDir, "huddle.db") }
-func (c *Config) SpoolDir() string  { return filepath.Join(c.DataDir, "spool") }
+func (c *Config) DBPath() string   { return filepath.Join(c.DataDir, "huddle.db") }
+func (c *Config) SpoolDir() string { return filepath.Join(c.DataDir, "spool") }
+
+// SpoolDirs returns every folder where the hooks may have left events: SpoolDir and, on Windows,
+// its private copies. Windows redirects what a packaged app (such as the Claude desktop app) and
+// the programs it runs write in %LOCALAPPDATA% to a folder of that app, so a hook that believes it
+// writes in SpoolDir leaves the event there.
+func (c *Config) SpoolDirs() []string {
+	dirs := []string{c.SpoolDir()}
+	local := os.Getenv("LOCALAPPDATA")
+	if runtime.GOOS != "windows" || local == "" || !strings.EqualFold(filepath.Clean(c.DataDir), filepath.Join(local, appDirName)) {
+		return dirs
+	}
+	apps, _ := os.ReadDir(filepath.Join(local, "Packages"))
+	for _, a := range apps {
+		d := filepath.Join(local, "Packages", a.Name(), "LocalCache", "Local", appDirName, "spool")
+		if fi, err := os.Lstat(d); err == nil && fi.IsDir() {
+			dirs = append(dirs, d)
+		}
+	}
+	return dirs
+}
+
 func (c *Config) LogDir() string    { return filepath.Join(c.DataDir, "logs") }
 func (c *Config) BackupDir() string { return filepath.Join(c.DataDir, "backups") }
 func (c *Config) TokenPath() string { return filepath.Join(c.DataDir, "token") }

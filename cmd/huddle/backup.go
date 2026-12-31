@@ -82,6 +82,9 @@ func runRestore(args []string) error {
 		//lint:ignore ST1005 the message starts with the product name and is shown to the user as is
 		return fmt.Errorf("Agent Huddle está abierto (o algo usa el puerto %d): cerrá Agent Huddle con «Salir» en la bandeja y volvé a intentarlo", cfg.Port)
 	}
+	if err := checkUpdateState(cfg); err != nil {
+		return err
+	}
 	fmt.Println("Base actual:", cfg.DBPath())
 	fmt.Println("Se reemplaza por:", src)
 	fmt.Println("Antes se guarda una copia de la base actual en", cfg.BackupDir())

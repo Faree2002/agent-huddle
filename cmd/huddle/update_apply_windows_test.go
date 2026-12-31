@@ -13,6 +13,7 @@ import (
 
 	"github.com/Faree2002/agent-huddle/internal/config"
 	"github.com/Faree2002/agent-huddle/internal/store"
+	"github.com/Faree2002/agent-huddle/internal/update"
 )
 
 // TestMain lets copies of this test binary play the fake Setup.exe and the fake new huddlew.exe
@@ -20,6 +21,11 @@ import (
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 {
 		switch {
+		case os.Args[1] == "wait-stdin":
+			_, _ = os.Stdin.Read(make([]byte, 1))
+			os.Exit(0)
+		case os.Args[1] == "cut-update":
+			os.Exit(cutUpdate(os.Args[2], os.Args[3], os.Args[4]))
 		case os.Args[1] == "/S" && os.Getenv("HUDDLE_FAKE_SETUP") != "":
 			os.Exit(fakeSetup())
 		case os.Args[1] == "--healthcheck" && os.Getenv("HUDDLE_FAKE_HEALTH") != "":
@@ -106,12 +112,18 @@ func newApplyEnv(t *testing.T, setupMode, healthMode string) *applyEnv {
 	return e
 }
 
+// isolate keeps the tests away from this user's registry.
+func isolate(a *update.Apply) {
+	a.RestoreVersion = nil // the real "Aplicaciones instaladas" entry
+	a.SetResume = nil      // the real RunOnce entry
+}
+
 func (e *applyEnv) run(t *testing.T) error {
 	t.Helper()
 	a := newApply(e.cfg, e.setup, e.dir, true, func(f string, args ...any) {
 		e.log = append(e.log, fmt.Sprintf(f, args...))
 	})
-	a.RestoreVersion = nil // never touch the real "Aplicaciones instaladas" entry
+	isolate(a)
 	a.Launch = func(exe string, args ...string) error {
 		b, _ := os.ReadFile(exe)
 		kind := "new"

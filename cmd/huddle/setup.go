@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/Faree2002/agent-huddle/internal/config"
@@ -95,6 +96,11 @@ func runSetup(args []string) error {
 	// 1. Program files.
 	fmt.Println("1) Programa")
 	fmt.Println("   Carpeta:", dir)
+	if !setup.SameDir(filepath.Dir(self), dir) {
+		if err := runUpdateDiscard(nil); err != nil {
+			return err
+		}
+	}
 	wrote, err := setup.Install(self, dir)
 	if err != nil {
 		return err
@@ -157,7 +163,11 @@ func runSetup(args []string) error {
 		if !lanSet && !*yes {
 			lan = ask("   ¿Querés ver Huddle también desde el celular (misma red Wi-Fi, con código)?", false)
 		}
-		if confirm(fmt.Sprintf("   ¿Crear el acceso directo %q en el Escritorio y en el menú Inicio?", setup.ShortcutName), true) {
+		where := "en el Escritorio y en el menú Inicio"
+		if runtime.GOOS == "darwin" {
+			where = "en Aplicaciones, en tu carpeta de usuario"
+		}
+		if confirm(fmt.Sprintf("   ¿Crear el acceso directo %q %s?", setup.ShortcutName, where), true) {
 			paths, err := setup.CreateShortcuts(hookExe, setup.AppArgs(lan), dir)
 			if err != nil {
 				fmt.Println("   No se pudo crear el acceso directo:", err)
@@ -204,6 +214,29 @@ func runUninstall(args []string) error {
 		}
 		if res.BackupPath != "" {
 			fmt.Println("Copia de seguridad:", res.BackupPath)
+		}
+	}
+	if *settings == "" {
+		for _, t := range install.Targets {
+			if t.Provider == install.Claude.Provider {
+				continue
+			}
+			p, err := t.Path()
+			if err != nil {
+				continue
+			}
+			inst, _, _, err := t.Status(p)
+			if err != nil || len(inst) == 0 {
+				continue
+			}
+			fmt.Printf("\nHooks de %s: %s\n", t.Name, p)
+			if *yes || ask("¿Quitarlos también? (los de otros programas no se tocan)", false) {
+				res, err := t.Uninstall(p, false)
+				if err != nil {
+					return err
+				}
+				fmt.Println(res.DescribeChanges())
+			}
 		}
 	}
 	if setup.ShortcutsSupported {

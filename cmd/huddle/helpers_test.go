@@ -51,6 +51,7 @@ func newSandbox(t *testing.T) *sandbox {
 	t.Setenv("LOCALAPPDATA", sb.localApp)
 	t.Setenv("AGENT_HUDDLE_HOME", sb.data)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CODEX_HOME", "")
 	t.Setenv("XDG_DATA_HOME", "")
 	t.Setenv("AGENT_HUDDLE_PORT", strconv.Itoa(sb.port))
 

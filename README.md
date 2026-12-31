@@ -3,7 +3,7 @@
 <h1 align="center">Agent Huddle</h1>
 
 <p align="center">
-Consola local para supervisar en tiempo real a tus agentes de IA (hoy <b>Claude Code</b>) <b>sin gastar ni un token extra</b>.
+Consola local para supervisar en tiempo real a tus agentes de IA (<b>Claude Code</b> y, en prueba, <b>Codex</b>, <b>Gemini CLI</b> y <b>Copilot CLI</b>) <b>sin gastar ni un token extra</b>.
 </p>
 
 <p align="center">
@@ -32,9 +32,12 @@ No usa modelos de IA para supervisar: escucha los [hooks](https://code.claude.co
 - **Una tarjeta por sesión**, agrupadas por repositorio Git (los worktrees quedan juntos): qué está haciendo ahora («Ejecutando un comando: npm test»), sus ayudantes (subagentes y teammates) y cuánto lleva.
 - **Confirmado vs. inferido**: cada dato dice de dónde sale. La relación padre → subagente, por ejemplo, se marca *inferida* hasta que Claude Code la confirma.
 - **Detalle de cada sesión**: quiénes trabajan en ella, el historial de cada agente, alias y roles propios de Huddle (no tocan a Claude) y los datos técnicos. El panel **Qué pasó recién** muestra la actividad en vivo y los errores.
+- **Avisos de Windows**: si un agente espera tu permiso o tu respuesta y no estás mirando Agent Huddle, te llega un aviso; al tocarlo se abre esa sesión. No muestra el comando y se apaga en Ajustes → Avisos.
 - **Celular en la red local** (`--lan`): escaneás un QR desde la PC y entrás directo, o usás el código de acceso.
 - **No pierde eventos**: si Huddle está cerrado, el hook los guarda y se cargan al abrirlo, marcados como *diferidos*.
-- **Preparado para varios proveedores**: el núcleo trabaja con eventos canónicos y cada IA entra por un adaptador con su kit de pruebas de conformidad. Hoy el único proveedor es Claude Code.
+- **Mantenimiento sin terminal**: en Ajustes podés hacer una copia del historial, volver a una y revisar la instalación. Antes de reparar algo te muestra qué va a cambiar y te pide confirmación.
+- **Preparado para varios proveedores**: el núcleo trabaja con eventos canónicos y cada IA entra por un adaptador con su kit de pruebas de conformidad. Lee Claude Code y, en forma experimental, Codex, Gemini CLI y GitHub Copilot CLI. Cada una se activa con `huddle install-hooks --provider codex`, `gemini-cli` o `copilot-cli`; Codex además pide aprobarlo con `/hooks`. Gemini y Copilot esperan a cada hook, así que cada paso puede tardar unas décimas de segundo más.
+- **Límites de uso**: muestra lo que informa cada herramienta, sin estimar. Codex se consulta con un botón (o `huddle limits codex`); el porcentaje de Claude Code (planes Pro, Max y Ultra) se activa con `huddle limits claude on`, que usa su barra de estado solo si no tenés una propia.
 
 <table>
 <tr>
@@ -51,6 +54,8 @@ No usa modelos de IA para supervisar: escucha los [hooks](https://code.claude.co
 
 **Windows:** bajá **`AgentHuddle-Setup-<versión>.exe`** de [Releases](https://github.com/Faree2002/agent-huddle/releases) y ejecutalo. Es un asistente que no pide permisos de administrador: te muestra los cambios en la configuración de Claude Code y **pregunta antes de aplicarlos** (con copia de seguridad y sin tocar otros hooks), y crea **Agent Huddle** en el menú Inicio. Se abre en su propia ventana y, al cerrarla, sigue en la bandeja del sistema. Después usás Claude Code como siempre: las sesiones aparecen solas. Para actualizar no hace falta desinstalar: la app descarga y verifica la versión nueva, te avisa y la instala cuando confirmás o al salir (o ejecutás el Setup.exe nuevo encima). Para desinstalar: *Configuración → Aplicaciones → Agent Huddle* (por defecto conserva tu historial; podés pedir que lo borre).
 
+**Mac (experimental):** bajá de [Releases](https://github.com/Faree2002/agent-huddle/releases) el archivo `macos-arm64` (Apple Silicon) o `macos-amd64` (Intel), descomprimilo y, en una terminal dentro de esa carpeta, ejecutá `./huddle setup`. El programa no está firmado con una cuenta de Apple: si macOS lo bloquea, permitilo en *Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente*. Crea **Agent Huddle** en la carpeta Aplicaciones de tu usuario; al abrirla, la interfaz aparece en el navegador, y se cierra con *Salir* desde el Dock. No tiene ícono de bandeja, y las versiones nuevas se instalan a mano.
+
 **Desde el código** (Go 1.26+, sin compilador de C; Windows, Linux o macOS): `go build -trimpath -o huddle ./cmd/huddle` y `./huddle setup`.
 
 ## Cómo funciona y privacidad
@@ -63,7 +68,7 @@ Claude Code ──hook async (exec, sin shell)──► huddle hook ──► 12
 - **Cero tokens y sin efectos en Claude:** no llama a ningún modelo; los hooks son asíncronos, no producen salida y siempre terminan bien.
 - **Solo metadatos, solo en tu PC:** herramienta, archivo, comando recortado y con secretos redactados, resultado y duración. Nunca el contenido de archivos ni las salidas. Se borran a los 30 días.
 - **Seguro por defecto:** la ingesta solo acepta conexiones locales con token; CSP estricta; el modo celular pide código y bloquea intentos repetidos.
-- **Probado:** tests con `-race`, `go vet`, staticcheck y un kit de conformidad para adaptadores en cada push. Compatible con Claude Code 2.1.325 y 2.1.332.
+- **Probado:** tests con `-race`, `go vet`, staticcheck y un kit de conformidad para adaptadores en cada push. Compatible con Claude Code 2.1.325 y 2.1.332; Codex 0.154.0, Gemini CLI 0.45.2 y Copilot CLI 1.0.69 (experimentales).
 
 [Seguridad](SECURITY.md)
 

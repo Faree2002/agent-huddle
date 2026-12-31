@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -46,8 +47,19 @@ func Install(settingsPath, exe string, dryRun bool) (*Result, error) {
 // Agent Huddle entries (including pre-multi-provider ones without --provider) are refreshed in
 // place, never duplicated.
 func InstallFor(settingsPath, exe, provider string, events []string, dryRun bool) (*Result, error) {
-	return modify(settingsPath, dryRun, func(hooks *ordered, r *Result) error {
+	return installWith(settingsPath, func(string) (map[string]any, error) { return entry(exe, provider), nil }, false, events, dryRun)
+}
+
+func installWith(settingsPath string, entryFor func(event string) (map[string]any, error), versioned bool, events []string, dryRun bool) (*Result, error) {
+	return modifyRoot(settingsPath, dryRun, func(root, hooks *ordered, r *Result) error {
+		if _, ok := root.vals["version"]; versioned && !ok {
+			root.set("version", json.RawMessage("1"))
+		}
 		for _, ev := range events {
+			want, err := entryFor(ev)
+			if err != nil {
+				return err
+			}
 			groups, err := hooks.array(ev)
 			if err != nil {
 				return err
@@ -70,7 +82,6 @@ func InstallFor(settingsPath, exe, provider string, events []string, dryRun bool
 						continue
 					}
 					found = true
-					want := entry(exe, provider)
 					if !sameEntry(hm, want) {
 						updated = true
 					}
@@ -87,7 +98,7 @@ func InstallFor(settingsPath, exe, provider string, events []string, dryRun bool
 				r.Updated = append(r.Updated, ev)
 			}
 			if !found {
-				groups = append(groups, map[string]any{"hooks": []any{entry(exe, provider)}})
+				groups = append(groups, map[string]any{"hooks": []any{want}})
 				r.Added = append(r.Added, ev)
 			}
 			if err := hooks.setArray(ev, groups); err != nil {
@@ -100,7 +111,11 @@ func InstallFor(settingsPath, exe, provider string, events []string, dryRun bool
 
 // Uninstall removes only Huddle's entries; everything else is left untouched.
 func Uninstall(settingsPath string, dryRun bool) (*Result, error) {
-	return modify(settingsPath, dryRun, func(hooks *ordered, r *Result) error {
+	return modifyRoot(settingsPath, dryRun, func(root, hooks *ordered, r *Result) error {
+		if cur, ok := root.vals["statusLine"]; ok && ourStatusLine(cur) {
+			root.delete("statusLine")
+			r.Removed = append(r.Removed, "statusLine")
+		}
 		for _, ev := range append([]string(nil), hooks.keys...) {
 			groups, err := hooks.array(ev)
 			if err != nil {
@@ -140,9 +155,13 @@ func Uninstall(settingsPath string, dryRun bool) (*Result, error) {
 
 // Status reports which observed events currently have a Huddle hook and whether hooks are disabled.
 func Status(settingsPath string) (installed []string, missing []string, disabled bool, err error) {
+	return statusOf(settingsPath, ObservedEvents)
+}
+
+func statusOf(settingsPath string, events []string) (installed []string, missing []string, disabled bool, err error) {
 	b, err := os.ReadFile(settingsPath)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, ObservedEvents, false, nil
+		return nil, events, false, nil
 	}
 	if err != nil {
 		return nil, nil, false, err
@@ -153,7 +172,7 @@ func Status(settingsPath string) (installed []string, missing []string, disabled
 	}
 	disabled, _ = root["disableAllHooks"].(bool)
 	hooks, _ := root["hooks"].(map[string]any)
-	for _, ev := range ObservedEvents {
+	for _, ev := range events {
 		ok := false
 		groups, _ := hooks[ev].([]any)
 		for _, g := range groups {
@@ -191,7 +210,9 @@ func isOurs(h map[string]any) bool {
 			return true
 		}
 	}
-	return false
+	// Providers without "args" carry the whole command line in "command".
+	c, _ := h["command"].(string)
+	return slices.Contains(strings.Fields(c), Marker) || strings.HasSuffix(c, " "+Marker+`"`)
 }
 
 func sameEntry(a, b map[string]any) bool {
@@ -212,11 +233,7 @@ func EnableHooks(settingsPath string, dryRun bool) (*Result, error) {
 	})
 }
 
-func modify(settingsPath string, dryRun bool, f func(*ordered, *Result) error) (*Result, error) {
-	return modifyRoot(settingsPath, dryRun, func(_, hooks *ordered, r *Result) error { return f(hooks, r) })
-}
-
-// modifyRoot is modify with access to the top-level settings object as well as "hooks".
+// modifyRoot edits a settings file, with a backup: f gets the top-level object and its "hooks".
 func modifyRoot(settingsPath string, dryRun bool, f func(root, hooks *ordered, r *Result) error) (*Result, error) {
 	// If settings.json is a symlink (dotfile managers), edit the real file so the link survives.
 	if real, err := filepath.EvalSymlinks(settingsPath); err == nil {

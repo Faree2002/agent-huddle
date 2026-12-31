@@ -113,10 +113,17 @@ const TOOL_VERB = {
   Grep: 'search', Glob: 'search', LS: 'search',
   WebFetch: 'web', WebSearch: 'web',
   Agent: 'delegate', Task: 'delegate',
+  run_shell_command: 'cmd', powershell: 'cmd', bash: 'cmd',
+  read_file: 'read', read_many_files: 'read', view: 'read',
+  write_file: 'edit', replace: 'edit', create: 'edit', edit: 'edit',
+  list_directory: 'search', glob: 'search', grep: 'search', grep_search: 'search', search_file_content: 'search',
+  google_web_search: 'web', web_fetch: 'web', web_search: 'web',
+  task: 'delegate', invoke_agent: 'delegate', write_todos: 'todo',
+  apply_patch: 'edit', view_image: 'read', spawn_agent: 'spawn',
   TodoWrite: 'todo', TaskCreate: 'todo', TaskUpdate: 'todo',
 };
 function toolVerb(tool, form = 'doing') {
-  const k = TOOL_VERB[tool] || (tool?.startsWith('mcp__') ? 'mcp' : '');
+  const k = TOOL_VERB[tool] || (tool?.startsWith('mcp_') ? 'mcp' : '');
   return k ? t(`tool.${k}.${form}`) : t(`tool.other.${form}`, { tool: tool || '?' });
 }
 
@@ -176,7 +183,7 @@ function nowBox(s) {
     box.append(el('span', { class: 'now-text', text: t('now.thinking') }));
   } else if (main?.state === 'error') {
     label('now.label.what_happened');
-    box.append(el('span', { class: 'now-text', text: t('now.api_error', { err: main.error_type || '' }) }));
+    box.append(el('span', { class: 'now-text', text: main.error_type === 'rate_limit' ? t('now.limit') : t('now.api_error', { err: main.error_type || '' }) }));
   } else {
     label(s.state === 'ended' ? 'now.label.last' : 'now.label.done');
     const msg = main?.last_message;
@@ -364,8 +371,132 @@ async function backupNow() {
     const r = await fetch('api/backup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     if (!r.ok) throw new Error(String(r.status));
     toast(t('maint.ok', { name: (await r.json()).name }));
+    loadBackups();
   } catch (e) {
     toast(t('maint.error'), true);
+  } finally {
+    b.disabled = false;
+  }
+}
+
+// confirmRow asks inside the row itself, below its text; "yes" runs once.
+function confirmRow(li, text, yes, run) {
+  li.querySelector('.confirm')?.remove();
+  const opener = li.querySelector('button');
+  const close = () => { box.remove(); opener.hidden = false; opener.focus(); };
+  const ok = el('button', { type: 'button', class: 'btn primary', text: yes, onclick: async () => { ok.disabled = true; try { await run(); } finally { ok.disabled = false; } } });
+  const box = el('div', { class: 'confirm' }, el('p', { text }),
+    el('div', { class: 'row-actions' }, ok, el('button', { type: 'button', class: 'btn ghost', text: t('common.cancel'), onclick: close })));
+  opener.hidden = true;
+  li.append(box);
+  ok.focus();
+}
+function note(id, text, bad = false) {
+  const n = $(id);
+  n.textContent = text;
+  n.className = 'result' + (bad ? ' bad' : '');
+  n.hidden = !text;
+}
+const localJSON = (path, body) => fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+// ---------- restore (Ajustes → Copias de seguridad, only on this PC) ----------
+async function loadBackups() {
+  let d;
+  try { d = await (await fetch('api/backups')).json(); } catch { return; }
+  if (d.last) note('restore-note', d.last.error ? t('restore.failed', d.last) : t('restore.ok', d.last), !!d.last.error);
+  $('restore-hint').textContent = t(!d.can_restore ? 'restore.no_app' : d.backups.length ? 'restore.hint' : 'restore.none');
+  $('restore-list').replaceChildren(...(d.can_restore ? d.backups : []).map((b) => {
+    const li = el('li', { class: 'row' },
+      el('div', { class: 'row-main' },
+        el('strong', { text: new Date(b.time / 1e6).toLocaleString() }),
+        el('span', { class: 'hint', text: t('restore.kind.' + b.kind) + ' · ' + t('restore.size', { mb: (b.size / 1048576).toFixed(1) }) })),
+      el('button', { type: 'button', class: 'btn', text: t('restore.button'), title: b.name, onclick: () => confirmRow(li, t('restore.confirm'), t('restore.yes'), () => restoreBackup(b.name)) }));
+    return li;
+  }));
+}
+async function restoreBackup(name) {
+  note('restore-note', t('restore.working'));
+  try {
+    const r = await localJSON('api/restore', { name });
+    if (!r.ok) note('restore-note', t(r.status === 422 ? 'restore.bad' : 'restore.error'), true);
+  } catch { note('restore-note', t('restore.error'), true); }
+}
+
+// ---------- Windows notifications (Ajustes → Avisos, only on this PC) ----------
+async function loadNotify() {
+  let d = {};
+  try { d = await (await fetch('api/notify')).json(); } catch { /* shown as not available */ }
+  $('notify').hidden = !d.available;
+  $('notify-app-only').hidden = !!d.available;
+  $('notify-on').checked = !!d.on;
+}
+async function saveNotify(body) {
+  try {
+    const r = await localJSON('api/notify', body);
+    if (!r.ok) throw new Error(String(r.status));
+    if (body.sample) toast(t('notify.sent'));
+  } catch { toast(t('notify.error'), true); }
+  loadNotify();
+}
+// The sessions hidden in the app window do not notify either. Only that window says which ones: a
+// browser on this PC has its own list.
+function sendHidden() {
+  if (S.local && window.chrome?.webview) localJSON('api/notify', { hidden: [...S.hiddenSess] }).catch(() => {});
+}
+
+// ---------- review and repair (Ajustes, only on this PC) ----------
+function showDoctor(items) {
+  const n = items.filter((i) => i.level === 'fail').length;
+  note('doctor-note', n ? t('doctor.problems', { n }) : t('doctor.all_ok'), n > 0);
+  const offered = new Set(); // several problems can share one repair
+  const order = { fail: 0, info: 1, ok: 2 };
+  $('doctor-list').replaceChildren(...[...items].sort((a, b) => order[a.level] - order[b.level]).map((i) => {
+    const li = el('li', { class: 'row lv-' + i.level },
+      el('div', { class: 'row-main' },
+        el('strong', { text: t('doctor.level.' + i.level) + ' · ' + i.area }),
+        el('span', { text: i.text }),
+        i.hint ? el('span', { class: 'hint', text: i.hint }) : null));
+    if (i.repair && !offered.has(i.repair)) {
+      offered.add(i.repair);
+      const text = i.preview + (i.repair === 'spool' ? '' : '\n' + t('doctor.fix_settings'));
+      li.append(el('button', { type: 'button', class: 'btn', text: t('doctor.fix.' + i.repair), onclick: () => confirmRow(li, text, t('doctor.yes'), () => runDoctor('api/doctor/fix', { repair: i.repair })) }));
+    }
+    return li;
+  }));
+}
+async function runDoctor(path = 'api/doctor', body = {}) {
+  const b = $('doctor-btn');
+  b.disabled = true;
+  note('doctor-note', t('doctor.working'));
+  try {
+    const r = await localJSON(path, body);
+    if (!r.ok) throw new Error(String(r.status));
+    showDoctor((await r.json()).items);
+    loadHooks();
+  } catch { note('doctor-note', t('doctor.error'), true); } finally { b.disabled = false; }
+}
+
+// ---------- feedback (Ajustes → Ayuda, only on this PC) ----------
+// The server builds the address and opens the browser; nothing is sent from Agent Huddle.
+async function openFeedback(kind) {
+  try {
+    const r = await fetch('api/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind }) });
+    if (!r.ok) throw new Error(String(r.status));
+    toast(t('feedback.opened'));
+  } catch {
+    toast(t('feedback.error'), true);
+  }
+}
+async function exportDiagnostics() {
+  const b = $('diag-btn');
+  b.disabled = true;
+  try {
+    const r = await fetch('api/diagnostics/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    if (!r.ok) throw new Error(String(r.status));
+    $('diag-path').textContent = t('feedback.diag_ok', { path: (await r.json()).path });
+    $('diag-path').hidden = false;
+  } catch {
+    toast(t('feedback.diag_error'), true);
   } finally {
     b.disabled = false;
   }
@@ -418,6 +549,7 @@ function loadDismissed() {
 }
 function saveDismissed(field, ids) {
   S[field] = ids;
+  if (field === 'hiddenSess') sendHidden();
   try { localStorage.setItem(DISMISS_KEYS[field], JSON.stringify([...ids])); } catch { /* storage unavailable */ }
 }
 function forgetEndedNotices() {
@@ -528,7 +660,7 @@ function attentionTitle(i) {
   switch (i.kind) {
     case 'request': return i.q.kind === 'question' ? t('attn.question') : t('attn.permission', { what: toolVerb(i.q.tool_name, 'inf') });
     case 'lost': return t('attn.lost');
-    case 'api': return t('attn.api', { err: i.a.error_type || '' });
+    case 'api': return i.a.error_type === 'rate_limit' ? t('attn.limit') : t('attn.api', { err: i.a.error_type || '' });
     case 'loop': return t('attn.loop', { tool: i.a.last_failed_tool, n: i.a.consecutive_failures });
   }
   return '';
@@ -719,15 +851,15 @@ function summary(e) {
     case 'session.started': return t('ev.session.started');
     case 'session.ended': return t('ev.session.ended');
     case 'turn.started': return d.system_turn ? t('ev.system_turn', { text: d.task_summary || d.task_status || '' }) : t('ev.prompt', { text: d.prompt || '' });
-    case 'turn.completed': return t('ev.turn.completed', { text: d.last_message || '' });
-    case 'turn.failed': return t('ev.turn.failed', { error: d.error || '' });
+    case 'turn.completed': return d.last_message ? t('ev.turn.completed', { text: d.last_message }) : t('ev.turn.completed_plain');
+    case 'turn.failed': return d.error === 'rate_limit' ? t('attn.limit') : t('ev.turn.failed', { error: d.error || '' });
     case 'turn.interrupted': return t('ev.turn.interrupted');
     case 'tool.started': return `${toolVerb(e.tool_name)}${tg ? ': ' + tg : ''}`;
     case 'tool.completed': return `${toolVerb(e.tool_name, 'done')}${tg ? ': ' + tg : ''}`;
     case 'tool.failed': return t('ev.fail', { tool: e.tool_name, error: d.error || '' });
     case 'permission.requested': return t('ev.permission.requested', { what: toolVerb(e.tool_name, 'inf'), target: tg });
     case 'permission.denied': return t('ev.permission.denied', { tool: e.tool_name });
-    case 'notification': return t('ev.notification', { text: d.message || d.notification_type || '' });
+    case 'notification': return d.error ? (d.error === 'rate_limit' ? t('attn.limit') : t('ev.retry')) : t('ev.notification', { text: d.message || d.notification_type || '' });
     case 'agent.started': return t('ev.agent.started', { type: e.agent_type || '' });
     case 'agent.stopped': return t('ev.agent.stopped', { text: d.last_message || '' });
     case 'agent.idle': return t('ev.agent.idle', { name: d.teammate_name || '' });
@@ -966,6 +1098,14 @@ function renderHooks() {
   else if (h?.state === 'missing') msg = t('hooks.missing');
   else if (h?.state === 'partial') msg = t('hooks.partial', { list: (h.missing || []).join(', ') });
   else if (h?.state === 'unknown') msg = t('hooks.unknown');
+  // Someone who only uses another tool does not need the Claude Code hooks.
+  const cx = h?.codex;
+  if (h?.state === 'missing' && ['codex', 'gemini-cli', 'copilot-cli'].some((id) => h[id]?.installed)) msg = '';
+  if (!msg && cx?.installed) {
+    if (cx.disabled) msg = t('hooks.codex_disabled');
+    else if (cx.state === 'review') msg = t('hooks.codex_review');
+    else if (cx.state === 'partial') msg = t('hooks.codex_partial', { list: cx.missing.join(', ') });
+  }
   let b = $('hooks-banner');
   if (!msg) { if (b) b.hidden = true; return; }
   if (!b) {
@@ -979,18 +1119,24 @@ function renderHooks() {
 // Providers panel: only the providers registered in this build (api/providers), their
 // connection state, the capabilities each adapter declares and "Mostrar en el panel". Hiding a
 // provider is a display preference saved in config.json: its events are still received and stored.
-// api/hooks reads Claude Code's settings.json, so the hooks state applies to that provider only.
-const HOOKS_PROVIDER = 'claude-code';
+// How each provider's hooks are read from api/hooks and registered from a terminal.
+const HOOKS = {
+  'claude-code': { state: () => S.hooks, command: 'huddle install-hooks', hint: 'providers.install_hint' },
+  codex: { state: () => S.hooks?.codex, command: 'huddle install-hooks --provider codex', hint: 'providers.install_hint_codex' },
+  'gemini-cli': { state: () => S.hooks?.['gemini-cli'], command: 'huddle install-hooks --provider gemini-cli', hint: 'providers.install_hint_slow' },
+  'copilot-cli': { state: () => S.hooks?.['copilot-cli'], command: 'huddle install-hooks --provider copilot-cli', hint: 'providers.install_hint_slow' },
+};
 function lastEventOf(id) {
   let m = 0;
   for (const s of S.sessions.values()) if (s.provider === id && s.last_event_at > m) m = s.last_event_at;
   return m;
 }
-function hooksLine(h) {
+function hooksLine(id) {
+  const h = HOOKS[id].state();
   if (!h) return t('providers.hooks.unknown');
-  if (h.disabled) return t('providers.hooks.disabled');
+  if (h.disabled) return t({ codex: 'providers.hooks.codex_disabled', 'claude-code': 'providers.hooks.disabled' }[id] || 'providers.hooks.off');
   if (h.state === 'partial') return t('providers.hooks.partial', { list: (h.missing || []).join(', ') });
-  return t('providers.hooks.' + (['ok', 'missing'].includes(h.state) ? h.state : 'unknown'));
+  return t('providers.hooks.' + (['ok', 'missing', 'review'].includes(h.state) ? h.state : 'unknown'));
 }
 async function setProviderShown(id, show, box) {
   if (!S.ui) await loadUI();
@@ -1014,10 +1160,11 @@ function providerCard(p) {
   const show = el('input', { type: 'checkbox', checked: !S.hiddenProv.has(p.id), onchange: (e) => setProviderShown(p.id, e.target.checked, e.target) });
   const sources = [...new Set(Object.values(p.capabilities || {}).map((c) => c.source).filter(Boolean))];
   let install = null;
-  if (p.id === HOOKS_PROVIDER) {
+  const hooks = HOOKS[p.id];
+  if (hooks) {
     const how = el('div', { class: 'install-how', hidden: true },
-      el('p', { class: 'hint', text: t('providers.install_hint') }),
-      el('pre', { text: 'huddle install-hooks' }));
+      el('p', { class: 'hint', text: t(hooks.hint) }),
+      el('pre', { text: hooks.command }));
     const btn = el('button', { type: 'button', class: 'btn small', 'aria-expanded': 'false', text: t('providers.install_button'), onclick: () => {
       how.hidden = !how.hidden;
       btn.setAttribute('aria-expanded', String(!how.hidden));
@@ -1029,7 +1176,8 @@ function providerCard(p) {
     el('dl', { class: 'kv' },
       kv('providers.status', t('providers.status.' + p.status)),
       p.tested_versions?.length ? kv('providers.tested', p.tested_versions.join(', ')) : null,
-      p.id === HOOKS_PROVIDER ? kv('providers.hooks', hooksLine(S.hooks)) : null,
+      hooks ? kv('providers.hooks', hooksLine(p.id)) : null,
+      p.id in HOOKS ? [el('dt', { text: t('limits.title') }), limitsView(p.id)] : null,
       kv('providers.last_event', last ? ago(last) : t('providers.no_events'))),
     el('label', { class: 'check' }, show, ' ', t('providers.show')),
     el('p', { class: 'hint', text: t('providers.show_hint') }),
@@ -1039,6 +1187,49 @@ function providerCard(p) {
       sources.length ? el('p', { class: 'hint', text: t('providers.verified', { source: sources.join(' · ') }) }) : null,
       S.controlEnabled ? null : el('p', { class: 'hint', text: t('providers.control_off') })));
 }
+// ---------- usage limits ----------
+// Only what each tool reports (api/limits). No number is shown when there is none, or when its
+// window was already reset.
+async function loadLimits() {
+  try {
+    const r = await fetch('api/limits', { cache: 'no-store' });
+    if (r.ok) S.limits = await r.json();
+  } catch { /* the panel keeps saying there is no data */ }
+}
+async function askCodexLimits(btn) {
+  btn.disabled = true;
+  try {
+    const r = await fetch('api/limits/codex', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    if (!r.ok) throw new Error((await r.text()).trim());
+    await loadLimits();
+    renderProviders();
+  } catch (e) {
+    toast(t('limits.error', { reason: e.message }), true);
+    btn.disabled = false;
+  }
+}
+const nsDate = (ns) => new Date(ns / 1e6).toLocaleString(document.documentElement.lang || 'es', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+function windowName(min) {
+  if (!min) return t('limits.window');
+  return min % 1440 === 0 ? t('limits.days', { n: min / 1440 }) : t('limits.hours', { n: Math.round(min / 6) / 10 });
+}
+function limitsView(id) {
+  const l = S.limits?.[id];
+  const lines = [];
+  const now = Date.now() / 1000;
+  for (const w of l?.reading?.windows || []) {
+    if (w.resets_at && w.resets_at <= now) { lines.push(t('limits.was_reset', { window: windowName(w.minutes) })); continue; }
+    const used = t('limits.used', { window: windowName(w.minutes), pct: Math.round(w.used_percent) });
+    lines.push(w.resets_at ? used + ' · ' + t('limits.resets', { when: nsDate(w.resets_at * 1e9) }) : used);
+  }
+  if (lines.length) lines.push(t('limits.read_at', { when: ago(l.reading.read_at) }));
+  if (l?.hit_at) lines.push(t(l.hit_over ? 'limits.hit_past' : 'limits.hit', { when: nsDate(l.hit_at) }));
+  const box = el('dd', {}, ...(lines.length ? lines : [t('limits.none')]).map((x) => el('div', { text: x })));
+  if (id === 'codex' && S.local) box.append(el('button', { type: 'button', class: 'btn small', text: t('limits.ask_codex'), title: t('limits.ask_codex_hint'), onclick: (e) => askCodexLimits(e.currentTarget) }));
+  if (id === 'claude-code' && !l?.reading) box.append(el('div', { class: 'hint', text: t('limits.claude_how') }));
+  return box;
+}
+
 function renderProviders() {
   const list = [...S.providers.values()];
   $('providers-list').replaceChildren(...(list.length ? list.map(providerCard) : [el('p', { class: 'empty', text: t('providers.none') })]));
@@ -1290,7 +1481,7 @@ async function enterSection(kind) {
   switch (kind) {
     case 'providers':
       renderProviders();
-      await Promise.all([loadHooks(), loadUI()]);
+      await Promise.all([loadHooks(), loadUI(), loadLimits()]);
       if (settingsKind() === 'providers') renderProviders();
       break;
     case 'phone':
@@ -1300,6 +1491,14 @@ async function enterSection(kind) {
     case 'backup':
       $('maint').hidden = !S.local;
       $('maint-pc-only').hidden = S.local;
+      if (S.local) await loadBackups();
+      break;
+    case 'notify':
+      await loadNotify();
+      break;
+    case 'doctor':
+      $('doctor').hidden = !S.local;
+      $('doctor-pc-only').hidden = S.local;
       break;
     case 'updates':
       renderUpdatesSection();
@@ -1307,6 +1506,8 @@ async function enterSection(kind) {
       break;
     case 'help':
       renderHelp();
+      $('feedback').hidden = !S.local;
+      $('feedback-pc-only').hidden = S.local;
       break;
   }
 }
@@ -1322,6 +1523,11 @@ async function init() {
   applyTheme(THEMES.includes(th) ? th : 'dark');
   $('theme-btn').addEventListener('click', () => applyTheme(THEMES[(THEMES.indexOf(document.documentElement.dataset.theme) + 1) % 3]));
   $('backup-btn').addEventListener('click', backupNow);
+  $('notify-on').addEventListener('change', (ev) => saveNotify({ on: ev.target.checked }));
+  $('notify-sample').addEventListener('click', () => saveNotify({ sample: true }));
+  $('doctor-btn').addEventListener('click', () => runDoctor());
+  document.querySelectorAll('[data-feedback]').forEach((b) => b.addEventListener('click', () => openFeedback(b.dataset.feedback)));
+  $('diag-btn').addEventListener('click', exportDiagnostics);
   loadDismissed();
   window.addEventListener('storage', (ev) => { if (Object.values(DISMISS_KEYS).includes(ev.key)) { loadDismissed(); scheduleRender(); } });
   let sf = 'working';
@@ -1338,6 +1544,7 @@ async function init() {
   }));
   document.querySelectorAll('#update-banner [data-update-action]').forEach((b) => b.addEventListener('click', () => updateAction(b.dataset.updateAction)));
   await loadHealth(); // first: Ajustes shows different things on this PC and on a phone
+  sendHidden();
   window.addEventListener('hashchange', () => applyRoute(true));
   applyRoute(false);
 

@@ -97,6 +97,9 @@ func cleanUpdates(dir string) {
 // cleanAfterUpdate runs at the app's start: it removes the installers of earlier updates and the
 // executables a good update kept in installDir (*.old).
 func cleanAfterUpdate(cfg *config.Config, installDir string) {
+	if update.Pending(cfg.UpdatesDir()) {
+		return // the rescue needs both
+	}
 	cleanUpdates(cfg.UpdatesDir())
 	update.CleanOld(installDir)
 }

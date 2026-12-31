@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"net"
 	"os"
@@ -22,14 +21,19 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/Faree2002/agent-huddle/assets/branding"
+	"github.com/Faree2002/agent-huddle/internal/server"
 	"github.com/Faree2002/agent-huddle/internal/update"
 )
 
-// Names shared by every instance of the app in this Windows session.
-const (
+const appTitle = "Agent Huddle"
+
+// Names shared by every instance of the app in this Windows session. The installer and older
+// versions use these same names; only a test build changes them (-ldflags -X), so it can run
+// next to the installed app.
+var (
 	appMutexName = `Local\AgentHuddle.App`
 	showEvent    = `Local\AgentHuddle.Show`
-	appTitle     = "Agent Huddle"
+	quitEvent    = `Local\AgentHuddle.Quit` // asks the running app to exit cleanly
 )
 
 var (
@@ -46,11 +50,12 @@ var (
 // PC: there is no browser mode (phones on the LAN still use their browser with --lan). Closing the window keeps Huddle running in the
 // tray so events and alerts keep flowing; "Salir" in the tray menu stops it.
 func runApp(args []string) error {
-	fsg := flag.NewFlagSet("app", flag.ContinueOnError)
-	port := fsg.Int("port", 0, "puerto (por defecto 7357 o config.json)")
-	lan := fsg.Bool("lan", false, "permitir acceso desde el celular en la red local (pide código)")
-	if err := fsg.Parse(args); err != nil {
+	opts, err := parseAppFlags(args)
+	if err != nil {
 		return err
+	}
+	if opts.waitPID > 0 {
+		waitForExit(opts.waitPID, 30*time.Second)
 	}
 
 	// Single instance: a second launch just brings the existing window to the front.
@@ -77,7 +82,19 @@ func runApp(args []string) error {
 	}
 	var quitRequested atomic.Bool
 
-	r, err := startServer(*port, *lan)
+	r, err := startServer(opts.port, opts.lan)
+	if errors.Is(err, errUpdatePending) {
+		// Closing now lets the rescue replace the files; it opens the app again.
+		if err := startRecoverFor(true, nil); err != nil {
+			guiInfo(appTitle, "Una actualización quedó a medias y no se pudo deshacer:\n\n"+err.Error())
+			return err
+		}
+		return nil
+	}
+	if errors.Is(err, errUpdateRunning) {
+		guiInfo(appTitle, "Agent Huddle se está actualizando. Esperá un momento y volvé a abrirlo.")
+		return nil
+	}
 	external := errors.Is(err, errAlreadyRunning) // e.g. "huddle serve" open in a console
 	if err != nil && !external {
 		guiInfo(appTitle, "No se pudo iniciar Agent Huddle:\n\n"+err.Error())
@@ -92,12 +109,34 @@ func runApp(args []string) error {
 	// confirms (the app then closes and the installer reopens it) or when the app exits.
 	mgr, closeUpdateLog := newUpdateManager(r.cfg, systray.Quit)
 	defer closeUpdateLog()
+	var restore appRestore
+	var notifier atomic.Pointer[trayNotifier] // set once the tray icon exists
+	win := &appWindow{url: r.url, dataDir: filepath.Join(r.cfg.DataDir, "webview2"), reqs: make(chan struct{}, 1)}
 	tu := &trayUpdates{mgr: mgr}
 	mgr.OnChange = tu.apply
 	if !external {
-		r.srv.Updates = mgr // the update notice in the UI (before the server starts serving)
+		// Before the server starts serving.
+		r.srv.Updates = mgr // the update notice in the UI
+		r.srv.LastRestore = opts.restoreNote()
+		r.srv.Notify = func(n server.Notice) {
+			t := notifier.Load()
+			if t == nil || (n.SessionID != "" && win.inFront()) {
+				return
+			}
+			title, text := noticeText(n)
+			if err := t.show(n.SessionID, title, text); err != nil {
+				r.srv.Log.Printf("avisos: %v", err)
+			}
+		}
+		r.srv.RestoreBackup = func(path string) error {
+			if mgr.Status().State == update.StateInstalling {
+				return errors.New("se está instalando una actualización")
+			}
+			return restore.request(path, systray.Quit)
+		}
 	}
 	done := make(chan struct{})
+	stopped := true // the server closed the database
 	if external {
 		close(done)
 	} else {
@@ -110,7 +149,6 @@ func runApp(args []string) error {
 		}()
 	}
 
-	win := &appWindow{url: r.url, dataDir: filepath.Join(r.cfg.DataDir, "webview2"), reqs: make(chan struct{}, 1)}
 	go win.loop()
 	go func() {
 		for {
@@ -126,7 +164,11 @@ func runApp(args []string) error {
 			systray.Quit()
 		}
 	}()
-	win.Show()
+	if opts.restored != "" {
+		win.ShowPanel(backupsPanel)
+	} else {
+		win.Show()
+	}
 
 	// Automatic checks 30 s after start and then every 6 h (none with auto_update:false).
 	// The installers of earlier updates and the *.old a good update kept are removed now.
@@ -137,7 +179,9 @@ func runApp(args []string) error {
 	defer stopUpdates()
 	go mgr.Run(updCtx, 30*time.Second, 6*time.Hour)
 
-	systray.Run(func() { trayReady(r, win, tu) }, func() {
+	// Quit runs the exit callback on the goroutine that asked for it, and systray.Run can return
+	// before it finished. Waiting for it here keeps the process alive until the work is done.
+	exit := sync.OnceFunc(func() {
 		stopUpdates()
 		win.Close()
 		if !external {
@@ -145,12 +189,37 @@ func runApp(args []string) error {
 			select {
 			case <-done:
 			case <-time.After(5 * time.Second):
+				stopped = false
 			}
+		}
+		if src := restore.pending(); src != "" {
+			// Not the pending update: it would replace the program in the middle of this.
+			err := restoreOnExit(r.cfg, src, stopped)
+			if err != nil {
+				r.srv.Log.Printf("restaurar %s: %v", src, err)
+			}
+			if err := relaunchApp(opts.relaunchArgs(os.Getpid(), filepath.Base(src), err)); err != nil {
+				guiInfo(appTitle, "Agent Huddle se cerró para restaurar una copia y no se pudo volver a abrir. Abrilo desde su acceso directo.")
+			}
+			return
 		}
 		// A verified update that was not postponed is installed now, without reopening the app
 		// (not when the installer or update-apply asked the app to quit: they are updating it).
 		exitInstall(quitRequested.Load(), mgr.OnExit)
 	})
+	systray.Run(func() {
+		trayReady(r, win, tu)
+		if external {
+			return
+		}
+		t, err := newTrayNotifier(func(id string) { win.ShowPanel(sessionPanel(id)) })
+		if err != nil {
+			r.srv.Log.Printf("avisos: %v", err)
+			return
+		}
+		notifier.Store(t)
+	}, exit)
+	exit()
 	return nil
 }
 
@@ -257,7 +326,7 @@ func trayReady(r *running, win *appWindow, tu *trayUpdates) {
 
 // checkFromTray is "Buscar actualizaciones": looks for a new version now (even with automatic
 // checks off), downloads and verifies it, and asks before installing. "No" leaves it waiting: it
-// is installed when the app exits.
+// is installed when the app exits, or only on request if automatic updates are off.
 func checkFromTray(mgr *update.Manager) {
 	st, err := mgr.Check(context.Background())
 	switch {
@@ -268,8 +337,12 @@ func checkFromTray(mgr *update.Manager) {
 	case st.State == update.StateInstalling:
 	default:
 		msg := fmt.Sprintf("Hay una versión nueva: %s (tenés %s).\n\nYa se descargó y se verificó su firma.\n\n"+
-			"¿Instalarla ahora? Agent Huddle se cierra y se vuelve a abrir solo.\n\nSi elegís «No», se instala cuando salgas de Agent Huddle "+
-			"(o elegí «Posponer la actualización» en este menú).", st.Version, version)
+			"¿Instalarla ahora? Agent Huddle se cierra y se vuelve a abrir solo.\n\n", st.Version, version)
+		if st.AutoUpdate {
+			msg += "Si elegís «No», se instala cuando salgas de Agent Huddle (o elegí «Posponer la actualización» en este menú)."
+		} else {
+			msg += "Si elegís «No», no se instala: podés hacerlo después desde este menú."
+		}
 		if guiConfirm(appTitle, msg) {
 			if err := mgr.Install(); err != nil {
 				guiInfo(appTitle, "No se pudo instalar la actualización:\n\n"+err.Error())
@@ -295,6 +368,9 @@ const providersPanel = "providers"
 
 // phonePanel is the route of Settings → Phone, where the pairing QR is shown.
 const phonePanel = "/ajustes/celular"
+
+// backupsPanel is Settings → Backups, where the app says how a restore went.
+const backupsPanel = "/ajustes/copias"
 
 func (a *appWindow) Show() { a.ShowPanel("") }
 

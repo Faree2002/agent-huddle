@@ -249,6 +249,19 @@ Section "Agent Huddle" SecMain
   File "/oname=$PLUGINSDIR\huddle-close.exe" "${SRCDIR}/huddle.exe"
   !insertmacro CloseHuddle "$PLUGINSDIR\huddle-close.exe"
 
+  ; Installed by the user, not by huddle update-apply (/NORUN): this version replaces whatever an
+  ; interrupted update left, so its rescue must not run afterwards. If that update (or its rescue)
+  ; is still working on these files, stop.
+  ${If} $NoRun != "1"
+    nsExec::ExecToLog '"$PLUGINSDIR\huddle-close.exe" update-discard'
+    Pop $0
+    ${If} $0 != 0
+      MessageBox MB_OK|MB_ICONSTOP "No se puede instalar ahora: Agent Huddle se está actualizando. Esperá un momento y volvé a abrir este instalador." /SD IDOK
+      SetErrorLevel 5
+      Abort "Agent Huddle se está actualizando (código $0)."
+    ${EndIf}
+  ${EndIf}
+
   ; huddle.exe may be in use (a hook in progress, "huddle serve"): a running .exe can be renamed
   ; but not overwritten. The app removes *.old at its next start. An existing huddle.exe.old is
   ; huddle update-apply's way back and is left alone.
@@ -339,7 +352,11 @@ Section "Uninstall"
   ; The uninstaller comes with the installed huddle.exe, which has close-app.
   !insertmacro CloseHuddle "$INSTDIR\huddle.exe"
 
-  DetailPrint "Quitando los hooks de Agent Huddle de Claude Code (los de otros programas no se tocan)..."
+  ; An interrupted update must not bring the program back at the next sign-in.
+  Delete "$LOCALAPPDATA\AgentHuddle\updates\apply.json"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\RunOnce" "!AgentHuddleUpdate"
+
+  DetailPrint "Quitando los hooks de Agent Huddle (los de otros programas no se tocan)..."
   ${If} ${FileExists} "$INSTDIR\${APPEXE}"
     ExecWait '"$INSTDIR\${APPEXE}" uninstall-hooks' $0
   ${EndIf}
@@ -362,6 +379,16 @@ Section "Uninstall"
   ${If} $KeepData == ${BST_UNCHECKED}
     DetailPrint "Borrando el historial y la configuración de Agent Huddle..."
     RMDir /r "$LOCALAPPDATA\AgentHuddle"
+    ; Hooks run by a packaged app (the Claude desktop app) leave events in that app's private copy.
+    FindFirst $0 $1 "$LOCALAPPDATA\Packages\*"
+    ${DoWhile} $1 != ""
+      ${If} $1 != "."
+      ${AndIf} $1 != ".."
+        RMDir /r "$LOCALAPPDATA\Packages\$1\LocalCache\Local\AgentHuddle"
+      ${EndIf}
+      FindNext $0 $1
+    ${Loop}
+    FindClose $0
   ${Else}
     DetailPrint "Se conservan el historial y la configuración en $LOCALAPPDATA\AgentHuddle."
   ${EndIf}

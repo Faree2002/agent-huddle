@@ -39,21 +39,6 @@ func probeServer(port int) (health map[string]any, answered bool) {
 	return health, true
 }
 
-// spoolPending counts the events waiting in the spool (the hook's *.json files).
-func spoolPending(dir string) (int, error) {
-	ents, err := os.ReadDir(dir)
-	if err != nil {
-		return 0, err
-	}
-	n := 0
-	for _, e := range ents {
-		if strings.HasSuffix(e.Name(), ".json") {
-			n++
-		}
-	}
-	return n, nil
-}
-
 func printStatus(w io.Writer, cfg *config.Config) {
 	fmt.Fprintln(w, "Agent Huddle", version)
 	fmt.Fprintln(w, "Datos:", cfg.DataDir)
@@ -86,8 +71,47 @@ func printStatus(w io.Writer, cfg *config.Config) {
 		}
 	}
 
-	if n, err := spoolPending(cfg.SpoolDir()); err == nil {
-		fmt.Fprintf(w, "Spool: %d eventos pendientes de ingesta\n", n)
+	if p, err := install.Codex.Path(); err == nil {
+		inst, missing, _, err := install.Codex.Status(p)
+		trust, terr := install.ReadCodexTrust(p)
+		switch {
+		case err != nil:
+			fmt.Fprintln(w, "Hooks de Codex: no se pudo leer", p, "-", err)
+		case len(inst) == 0: // optional: nothing to report
+		case len(missing) > 0:
+			fmt.Fprintf(w, "Hooks de Codex: incompletos, faltan %s. Ejecutá: huddle install-hooks --provider codex\n", strings.Join(missing, ", "))
+		case terr != nil:
+			fmt.Fprintln(w, "Hooks de Codex: instalados;", terr)
+		case trust.AllOff || len(trust.Off) > 0:
+			fmt.Fprintln(w, "Hooks de Codex: instalados, pero desactivados en Codex")
+		case len(trust.Pending) > 0:
+			fmt.Fprintln(w, "Hooks de Codex: instalados, falta aprobarlos. Abrí Codex y escribí /hooks")
+		default:
+			fmt.Fprintf(w, "Hooks de Codex: instalados (%d eventos), con una aprobación guardada en Codex\n", len(inst))
+		}
+	}
+
+	for _, t := range []install.Target{install.Gemini, install.Copilot} {
+		p, err := t.Path()
+		if err != nil {
+			continue
+		}
+		inst, missing, disabled, err := t.Status(p)
+		switch {
+		case err != nil:
+			fmt.Fprintf(w, "Hooks de %s: no se pudo leer %s - %v\n", t.Name, p, err)
+		case len(inst) == 0: // optional: nothing to report
+		case len(missing) > 0:
+			fmt.Fprintf(w, "Hooks de %s: incompletos, faltan %s. Ejecutá: huddle install-hooks --provider %s\n", t.Name, strings.Join(missing, ", "), t.Provider)
+		case disabled:
+			fmt.Fprintf(w, "Hooks de %s: instalados, pero desactivados ahí\n", t.Name)
+		default:
+			fmt.Fprintf(w, "Hooks de %s: instalados (%d eventos)\n", t.Name, len(inst))
+		}
+	}
+
+	if si, err := scanSpools(cfg); err == nil {
+		fmt.Fprintf(w, "Spool: %d eventos pendientes de ingesta\n", si.pending)
 	}
 	if _, err := os.Stat(cfg.DBPath()); err == nil {
 		// Read-only: a diagnostic must never migrate or modify the database.

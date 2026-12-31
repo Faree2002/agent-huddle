@@ -167,10 +167,10 @@ func (m *Manager) Check(ctx context.Context) (Status, error) {
 // Install runs the verified installer now and reopens the app afterwards ("Actualizar").
 func (m *Manager) Install() error { return m.start(true, "confirmada por el usuario") }
 
-// OnExit installs a waiting update when the app quits, unless it was postponed. It reports
-// whether the installer was started.
+// OnExit installs a waiting update when the app quits, unless it was postponed or automatic updates
+// are off (then only Install does it). It reports whether the installer was started.
 func (m *Manager) OnExit() bool {
-	if st := m.Status(); st.State != StateAvailable {
+	if st := m.Status(); st.State != StateAvailable || !st.AutoUpdate {
 		return false
 	}
 	return m.start(false, "al salir de la app") == nil

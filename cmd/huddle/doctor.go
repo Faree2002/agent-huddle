@@ -169,6 +169,9 @@ func printSummary(w io.Writer, n int, fixed bool) {
 func doctorChecks(cfg *config.Config, env doctorEnv) []finding {
 	var fs []finding
 	fs = append(fs, checkHooks(env)...)
+	fs = append(fs, checkCodexHooks(env)...)
+	fs = append(fs, checkOptionalHooks(env, install.Gemini)...)
+	fs = append(fs, checkOptionalHooks(env, install.Copilot)...)
 	if env.webview2 != nil {
 		fs = append(fs, checkWebView2(env.webview2))
 	}
@@ -296,6 +299,80 @@ func checkHooks(env doctorEnv) []finding {
 	return fs
 }
 
+// checkCodexHooks can tell that an approval is stored, not that it is still valid: Codex drops it when
+// the hook changes and only Codex knows. It reports nothing when the user never registered the Codex hooks: they are optional.
+func checkCodexHooks(env doctorEnv) []finding {
+	const area = "Hooks de Codex"
+	const reinstall = "huddle install-hooks --provider codex"
+	fail := func(msg, hint string) []finding {
+		return []finding{{level: lvFail, area: area, msg: msg, hint: hint}}
+	}
+	p, err := install.Codex.Path()
+	if err != nil {
+		return nil
+	}
+	inst, missing, _, err := install.Codex.Status(p)
+	if err != nil {
+		return fail(err.Error(), "corregí el archivo a mano; doctor no lo reescribe si no es JSON válido")
+	}
+	if len(inst) == 0 {
+		return nil
+	}
+	if len(missing) > 0 {
+		return fail("faltan "+strings.Join(missing, ", "), reinstall)
+	}
+	if env.hookExe != "" {
+		if res, err := install.Codex.Install(p, env.hookExe, nil, true); err != nil || !res.Unchanged {
+			return fail("no ejecutan el programa instalado", reinstall+" y después aprobalos en Codex con /hooks")
+		}
+	}
+	trust, err := install.ReadCodexTrust(p)
+	switch {
+	case err != nil:
+		return fail(err.Error(), "revisá ese archivo; Agent Huddle no lo modifica")
+	case trust.AllOff || len(trust.Off) > 0:
+		return fail("están desactivados en Codex", "abrí Codex y activalos con /hooks")
+	case len(trust.Pending) > 0:
+		return fail("Codex todavía no los ejecuta: falta aprobarlos", "abrí Codex, escribí /hooks y aprobá los de Agent Huddle")
+	}
+	return []finding{{level: lvOK, area: area, msg: fmt.Sprintf("%d eventos, con una aprobación guardada en Codex (si no ves sus sesiones, revisala con /hooks)", len(inst))}}
+}
+
+// checkOptionalHooks reports nothing when the user never registered the hooks of t.
+func checkOptionalHooks(env doctorEnv, t install.Target) []finding {
+	area := "Hooks de " + t.Name
+	reinstall := "huddle install-hooks --provider " + t.Provider
+	fail := func(msg, hint string) []finding {
+		return []finding{{level: lvFail, area: area, msg: msg, hint: hint}}
+	}
+	p, err := t.Path()
+	if err != nil {
+		return nil
+	}
+	inst, missing, disabled, err := t.Status(p)
+	if err != nil {
+		if b, _ := os.ReadFile(p); !strings.Contains(string(b), install.Marker) {
+			return nil
+		}
+		return fail(err.Error(), "corregí el archivo a mano; doctor no lo reescribe si no es JSON válido")
+	}
+	if len(inst) == 0 {
+		return nil
+	}
+	if len(missing) > 0 {
+		return fail("faltan "+strings.Join(missing, ", "), reinstall)
+	}
+	if env.hookExe != "" {
+		if res, err := t.Install(p, env.hookExe, nil, true); err != nil || !res.Unchanged {
+			return fail("no ejecutan el programa instalado", reinstall)
+		}
+	}
+	if disabled {
+		return fail("están desactivados en "+t.Name, "activalos de nuevo en su configuración de hooks")
+	}
+	return []finding{{level: lvOK, area: area, msg: fmt.Sprintf("%d eventos", len(inst))}}
+}
+
 func disabledHint(sp string) string {
 	return fmt.Sprintf(`abrí %s y cambiá "disableAllHooks": true por "disableAllHooks": false (o borrá esa línea), o corré huddle doctor --fix; esa opción apaga también los hooks de otros programas`, sp)
 }
@@ -363,21 +440,25 @@ func checkDatabase(cfg *config.Config) finding {
 
 type spoolInfo struct {
 	pending int
+	fullest int // pending events of the fullest folder: each has its own cap
 	bytes   int64
-	corrupt []string
+	corrupt []string // full paths
 	bad     int
 }
 
-func scanSpool(dir string) (spoolInfo, error) {
+// scanSpool skips the names already in seen: a program run by a packaged app sees the files of its
+// private copy in our folder as well.
+func scanSpool(dir string, seen map[string]bool) (spoolInfo, error) {
 	var si spoolInfo
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return si, err
 	}
 	for _, e := range ents {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || seen[e.Name()] {
 			continue
 		}
+		seen[e.Name()] = true
 		si.pending++
 		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
 		if err != nil {
@@ -385,18 +466,45 @@ func scanSpool(dir string) (spoolInfo, error) {
 		}
 		si.bytes += int64(len(b))
 		if !server.SpoolEntryValid(b) {
-			si.corrupt = append(si.corrupt, e.Name())
+			si.corrupt = append(si.corrupt, filepath.Join(dir, e.Name()))
 		}
 	}
 	if bad, err := os.ReadDir(filepath.Join(dir, "bad")); err == nil {
-		si.bad = len(bad)
+		for _, e := range bad {
+			if n := filepath.Join("bad", e.Name()); !seen[n] {
+				seen[n] = true
+				si.bad++
+			}
+		}
 	}
 	return si, nil
 }
 
+// scanSpools adds up every spool folder. The error is about ours: the others are optional.
+func scanSpools(cfg *config.Config) (spoolInfo, error) {
+	var sum spoolInfo
+	var first error
+	seen := map[string]bool{}
+	for i, dir := range cfg.SpoolDirs() {
+		si, err := scanSpool(dir, seen)
+		if i == 0 {
+			first = err
+		}
+		sum.pending += si.pending
+		sum.fullest = max(sum.fullest, si.pending)
+		sum.bytes += si.bytes
+		sum.corrupt = append(sum.corrupt, si.corrupt...)
+		sum.bad += si.bad
+	}
+	if errors.Is(first, os.ErrNotExist) && sum.pending+sum.bad > 0 {
+		first = nil
+	}
+	return sum, first
+}
+
 func checkSpool(cfg *config.Config) []finding {
 	const area = "Spool"
-	si, err := scanSpool(cfg.SpoolDir())
+	si, err := scanSpools(cfg)
 	if errors.Is(err, os.ErrNotExist) {
 		return []finding{{level: lvOK, area: area, msg: "vacío"}}
 	}
@@ -407,10 +515,10 @@ func checkSpool(cfg *config.Config) []finding {
 	var fs []finding
 	size := fmt.Sprintf("%d eventos pendientes (%.1f MB, tope %d)", si.pending, float64(si.bytes)/(1<<20), limit)
 	switch {
-	case si.pending >= limit:
+	case si.fullest >= limit:
 		fs = append(fs, finding{level: lvFail, area: area, msg: size + ": llegó al tope y los eventos nuevos se pierden",
 			hint: "abrí Agent Huddle para que los ingiera"})
-	case si.pending*5 >= limit*4:
+	case si.fullest*5 >= limit*4:
 		fs = append(fs, finding{level: lvInfo, area: area, msg: size + ": cerca del tope", hint: "abrí Agent Huddle para que los ingiera"})
 	default:
 		fs = append(fs, finding{level: lvOK, area: area, msg: size})
@@ -445,20 +553,20 @@ func applyRepair(w io.Writer, cfg *config.Config, env doctorEnv, r repair) {
 	case repairHooks:
 		repairHookEntries(w, env)
 	case repairSpool:
-		si, err := scanSpool(cfg.SpoolDir())
+		si, err := scanSpools(cfg)
 		if err != nil {
 			fmt.Fprintln(w, "  Spool:", err)
 			return
 		}
 		moved := 0
-		for _, n := range si.corrupt {
-			if err := server.QuarantineSpool(cfg.SpoolDir(), n); err != nil {
-				fmt.Fprintf(w, "  Spool: no se pudo apartar %s: %v\n", n, err)
+		for _, p := range si.corrupt {
+			if err := server.QuarantineSpool(filepath.Dir(p), filepath.Base(p)); err != nil {
+				fmt.Fprintf(w, "  Spool: no se pudo apartar %s: %v\n", p, err)
 				continue
 			}
 			moved++
 		}
-		fmt.Fprintf(w, "  Spool: %d archivo(s) dañado(s) apartados en %s\n", moved, filepath.Join(cfg.SpoolDir(), "bad"))
+		fmt.Fprintf(w, "  Spool: %d archivo(s) dañado(s) apartados en spool%cbad\n", moved, filepath.Separator)
 	case repairDisabled:
 		repairDisableAll(w, env)
 	case repairWebView2:
