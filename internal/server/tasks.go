@@ -42,9 +42,10 @@ func (s *Server) taskError(w http.ResponseWriter, err error) {
 
 // handleTasks lists the tasks for the app window. Their text is content, so a phone never gets it.
 func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
-	out := map[string]any{"available": s.Tasks != nil && isLoopback(r), "on": false, "tasks": []tasks.Task{}}
+	out := map[string]any{"available": s.Tasks != nil && isLoopback(r), "on": false, "tasks": []tasks.Task{}, "plans": []tasks.Plan{}}
 	if s.Tasks != nil && isLoopback(r) {
 		out["on"], out["tasks"], out["command"] = s.Cfg.TaskSharingEnabled(), s.Tasks.List(), s.MCPCommand
+		out["plans"] = s.Tasks.Plans()
 	}
 	writeJSON(w, r, out)
 }
@@ -63,11 +64,9 @@ func (s *Server) handleTaskAction(w http.ResponseWriter, r *http.Request) {
 	}
 	switch in.Action {
 	case "approve":
-		if !s.Cfg.TaskSharingEnabled() {
-			http.Error(w, "el reparto de tareas está apagado", http.StatusConflict)
-			return
+		if s.sharingOn(w) {
+			s.taskError(w, s.Tasks.Approve(r.Context(), in.ID))
 		}
-		s.taskError(w, s.Tasks.Approve(r.Context(), in.ID))
 	case "reject":
 		s.taskError(w, s.Tasks.Reject(in.ID))
 	case "cancel":
@@ -116,9 +115,9 @@ func (s *Server) handleTasksEnable(w http.ResponseWriter, r *http.Request) {
 	s.taskError(w, s.Cfg.SaveTaskSharing(*in.On))
 }
 
-const enableText = "¿Permitir que Claude te proponga tareas para Codex?\n\n" +
-	"• Cada tarea espera tu aprobación en un cuadro como este.\n" +
-	"• Gasta uso de tu cuenta de Codex, y algunos tokens de Claude.\n" +
+const enableText = "¿Permitir que Claude reparta tareas a Codex?\n\n" +
+	"• Cada tarea o plan espera tu aprobación en un cuadro como este.\n" +
+	"• Gasta uso de tu cuenta de Codex y de la de Claude.\n" +
 	"• Codex trabaja en una copia aparte: tu proyecto no cambia.\n" +
 	"• Codex puede leer otros archivos de esta PC y usar la red.\n\n" +
 	"Se apaga cuando quieras."

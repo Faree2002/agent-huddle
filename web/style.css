@@ -381,3 +381,10 @@ pre { overflow-x: auto; }
 .task details { margin-top: 8px; }
 .task summary { cursor: pointer; min-height: 28px; }
 .task .row-actions { margin-top: 10px; }
+textarea { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-s); padding: 7px 10px; width: 100%; resize: vertical; }
+.plan-form { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin: 14px 0 20px; max-width: 760px; }
+.plan-form .field, .plan-item .field { width: 100%; }
+.plan-item { border: 1px solid var(--line); border-radius: var(--radius-s); padding: 10px 12px; margin: 10px 0 0; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.plan-item:only-child .plan-remove { display: none; }
+.plan-report p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 0; }
+.plan .rows { margin-top: 10px; }

@@ -37,7 +37,7 @@ It uses no AI model to supervise: it listens to the [hooks](https://code.claude.
 - **Maintenance without a terminal**: in Settings you can back up the history, go back to a copy and check the installation. Before repairing anything it shows what will change and asks you to confirm.
 - **Multi-provider ready**: the core works on canonical events and each AI plugs in through an adapter with a conformance test kit. It reads Claude Code and, experimentally, Codex, Gemini CLI and GitHub Copilot CLI. Turn each one on with `huddle install-hooks --provider codex`, `gemini-cli` or `copilot-cli`; Codex also asks you to approve it with `/hooks`. Gemini and Copilot wait for each hook, so every step may take a few tenths of a second longer.
 - **Usage limits**: shows what each tool reports, with no estimates. Codex is checked with a button (or `huddle limits codex`); the Claude Code percentage (Pro, Max and Ultra plans) is turned on with `huddle limits claude on`, which uses its status line only if you do not have your own.
-- **Task sharing (optional, experimental, Windows)**: Claude can propose a task for Codex. You approve it in a Windows dialog, Codex works in a separate copy of the project, and you see its answer and changes on the **Tasks** screen. It never applies or pushes them. Off by default: turn it on in Settings → Task sharing.
+- **Task sharing (optional, experimental, Windows)**: you write a request on the **Tasks** screen, Claude splits it, and you change what you like and approve the plan in a Windows dialog. Codex does each part in a separate copy of the project, and you see its answers, the changes and a report. Claude can also propose tasks from its own sessions. It never applies or pushes them. Off by default: turn it on in Settings → Task sharing.
 
 ## Install (Windows)
 
@@ -65,7 +65,7 @@ Claude Code ──async hook (exec, no shell)──► huddle hook ──► 127
                                                  └── Huddle closed ──► spool ──┘
 ```
 
-Hooks are asynchronous, print nothing and always exit 0, so Claude's behavior is unchanged. No `prompt` or `agent` hooks are used. The only exception to "no extra tokens" is task sharing, which is off by default: each task you approve uses your Codex account and some Claude tokens.
+Hooks are asynchronous, print nothing and always exit 0, so Claude's behavior is unchanged. No `prompt` or `agent` hooks are used. The only exception to "no extra tokens" is task sharing, which is off by default: making a plan uses your Claude account, and each task you approve uses your Codex account.
 
 ## License
 

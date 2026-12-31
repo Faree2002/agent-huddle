@@ -253,13 +253,18 @@ func (m *Manager) endPlan(id string, f func(*Plan)) {
 	m.mu.Lock()
 	m.plan, m.cancelPlan = "", nil
 	m.mu.Unlock()
-	_ = m.updatePlan(id, func(p *Plan) error {
+	var out Plan
+	err := m.updatePlan(id, func(p *Plan) error {
 		if p.Closed() {
 			return ErrState
 		}
 		f(p)
+		out = p.copied()
 		return nil
 	})
+	if err == nil && m.OnPlan != nil {
+		m.OnPlan(out)
+	}
 }
 
 const planSchema = `{"type":"object","properties":{` +

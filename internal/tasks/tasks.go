@@ -116,6 +116,8 @@ type Manager struct {
 	ClaudeLimits func() (*limits.Reading, error)
 	// OnChange runs after every change, without the lock.
 	OnChange func(Task)
+	// OnPlan runs when a plan is ready to be reviewed or ends by itself, also without the lock.
+	OnPlan func(Plan)
 
 	dir        string
 	mu         sync.Mutex
