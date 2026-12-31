@@ -336,7 +336,7 @@ func parseUsage(out string, now time.Time) (*limits.Reading, error) {
 		r.Windows = append(r.Windows, w)
 	}
 	if len(r.Windows) == 0 {
-		return nil, errors.New("Gemini no informó su límite de uso")
+		return nil, UserError("Gemini no informó su límite de uso")
 	}
 	return &r, nil
 }
