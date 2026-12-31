@@ -26,6 +26,10 @@ func TestMain(m *testing.M) {
 		fakeCodex(kind)
 		os.Exit(0)
 	}
+	if kind := os.Getenv("HUDDLE_FAKE_GEMINI"); kind != "" {
+		fakeGemini(kind)
+		os.Exit(0)
+	}
 	if kind := os.Getenv("HUDDLE_FAKE_CLAUDE"); kind != "" && slices.Contains(os.Args, "-p") {
 		fakeClaude(kind)
 		os.Exit(0)
@@ -126,7 +130,7 @@ func newManager(t *testing.T, kind string, answer bool) (*Manager, *asked) {
 
 func propose(t *testing.T, m *Manager, repo, mode string) Task {
 	t.Helper()
-	task, err := m.Propose(t.Context(), "Título", "Hacé algo", mode, repo)
+	task, err := m.Propose(t.Context(), "Título", "Hacé algo", mode, repo, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,18 +372,18 @@ func TestProposeRefusals(t *testing.T) {
 		"relative": {"x", "x", Read, "."}, "not a project": {"x", "x", Read, t.TempDir()},
 		"long": {"x", strings.Repeat("ñ", maxPrompt+1), Read, repo},
 	} {
-		if _, err := m.Propose(t.Context(), c[0], c[1], c[2], c[3]); err == nil {
+		if _, err := m.Propose(t.Context(), c[0], c[1], c[2], c[3], ""); err == nil {
 			t.Error(name)
 		}
 	}
-	got, err := m.Propose(t.Context(), "a\u202eb", "uno\r\ndos\u200b", Read, repo)
+	got, err := m.Propose(t.Context(), "a\u202eb", "uno\r\ndos\u200b", Read, repo, "")
 	if err != nil || got.Title != "ab" || got.Prompt != "uno\ndos" {
 		t.Errorf("%+v %v", got, err)
 	}
 	for range maxPending - 1 {
 		propose(t, m, repo, Read)
 	}
-	if _, err := m.Propose(t.Context(), "x", "x", Read, repo); err == nil {
+	if _, err := m.Propose(t.Context(), "x", "x", Read, repo, ""); err == nil {
 		t.Error("no cap on the waiting tasks")
 	}
 }

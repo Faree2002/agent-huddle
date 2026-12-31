@@ -24,6 +24,7 @@ import (
 
 	"github.com/Faree2002/agent-huddle/internal/config"
 	"github.com/Faree2002/agent-huddle/internal/core"
+	"github.com/Faree2002/agent-huddle/internal/gemini"
 	"github.com/Faree2002/agent-huddle/internal/pipeline"
 	"github.com/Faree2002/agent-huddle/internal/proc"
 	"github.com/Faree2002/agent-huddle/internal/providers"
@@ -69,9 +70,11 @@ type Server struct {
 	RestoreBackup func(path string) error
 	LastRestore   *RestoreNote
 	repairMu      sync.Mutex // one repair at a time
-	// Tasks are the ones Claude proposes for Codex; only the Windows app sets it (before Run),
+	// Tasks are the ones Claude proposes for other AIs; only the Windows app sets it (before Run),
 	// because the approval is a dialog of the app.
 	Tasks *tasks.Manager
+	// Gemini turns Google's program on and off as a worker of the tasks; nil when not available.
+	Gemini *gemini.Tool
 	// Command is how to run huddle from a terminal; the UI shows it in its instructions.
 	Command string
 	// MCPCommand is what the user runs once to connect Claude with the tasks.
@@ -137,6 +140,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/tasks", s.handleTaskAction)
 	mux.HandleFunc("GET /api/tasks/{id}/patch", s.handleTaskPatch)
 	mux.HandleFunc("POST /api/tasks/enable", s.handleTasksEnable)
+	mux.HandleFunc("POST /api/tasks/gemini", s.handleGemini)
 	mux.HandleFunc("POST /api/plans", s.handlePlanStart)
 	mux.HandleFunc("POST /api/plans/action", s.handlePlanAction)
 	mux.HandleFunc("POST /api/tasks/propose", s.handleTaskPropose)

@@ -36,7 +36,7 @@ func fakeClaude(kind string) {
 		if strings.Contains(string(in), "Como máximo 2 tareas") {
 			n = 1
 		}
-		tasks := []Item{{"Uno", fmt.Sprintf("secreto a la vista: %v", err == nil), Write}, {"Dos", "b", Write}}
+		tasks := []Item{{"Uno", fmt.Sprintf("secreto a la vista: %v", err == nil), Write, ""}, {"Dos", "b", Write, os.Getenv("HUDDLE_FAKE_SECOND")}}
 		result["structured_output"] = map[string]any{"summary": "Dos partes", "tasks": tasks[:n]}
 	default:
 		result["result"] = fmt.Sprintf("Informe. Uno: %v. Quedaron: %v", strings.Contains(string(in), `"titulo": "Uno"`), strings.Contains(string(in), "sin hacer."))
@@ -99,7 +99,7 @@ func TestPlanRunsWithOneYes(t *testing.T) {
 	if p.Items[0].Prompt != "secreto a la vista: false" {
 		t.Fatal("Claude saw a file that is not in Git")
 	}
-	items := []Item{{"Uno", "editado", Write}, p.Items[1]}
+	items := []Item{{"Uno", "editado", Write, Codex}, p.Items[1]}
 	if err := m.EditPlan(p.ID, 1, items); err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestPlanLimits(t *testing.T) {
 	repo := newRepo(t)
 	m, _ := planManager(t, "edit", "ok", true)
 	m.Limits = used(100)
-	if _, err := m.StartPlan(t.Context(), "x", repo); !errors.Is(err, errCodexLimit) || len(m.Plans()) != 0 {
+	if _, err := m.StartPlan(t.Context(), "x", repo); !errors.Is(err, errLimit(Codex)) || len(m.Plans()) != 0 {
 		t.Fatalf("Codex has none left: %v", err)
 	}
 	m.Limits = used(85)

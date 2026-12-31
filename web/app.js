@@ -424,7 +424,7 @@ async function restoreBackup(name) {
   } catch { note('restore-note', t('restore.error'), true); }
 }
 
-// ---------- tasks for Codex (Tareas and Ajustes → Reparto de tareas, only on this PC) ----------
+// ---------- tasks for other AIs (Tareas and Ajustes → Reparto de tareas, only on this PC) ----------
 // Approving, turning it on and deleting work are answered in a dialog of the app, not here.
 const TASK_BAD = new Set(['failed', 'interrupted']);
 async function loadTasks() {
@@ -432,6 +432,7 @@ async function loadTasks() {
   try { d = await (await fetch('api/tasks', { cache: 'no-store' })).json(); } catch { /* shown as not available */ }
   S.tasks = d.tasks || [];
   S.plans = d.plans || [];
+  S.workers = d.workers || ['codex'];
   const waiting = [...S.tasks, ...S.plans].filter((x) => x.state === 'pending').length;
   $('nav-tasks').hidden = !d.available || (!d.on && !S.tasks.length && !S.plans.length);
   $('nav-tasks-n').hidden = !waiting;
@@ -442,6 +443,7 @@ async function loadTasks() {
   $('sharing-on').checked = !!d.on;
   $('sharing-connect').hidden = !d.on || !d.command;
   $('sharing-command').textContent = d.command || '';
+  showGemini(d.gemini, d.on);
   if (S.route?.name === 'tasks') renderTasks(!!d.on);
 }
 async function setSharing(on) {
@@ -453,6 +455,35 @@ async function setSharing(on) {
   $('sharing-on').disabled = false;
   loadTasks();
 }
+// Gemini as a worker: Google's program is downloaded, signed in and deleted from here.
+const GEMINI_STEPS = { off: ['start'], signed_out: ['start', 'off', 'remove'], downloading: ['cancel'], signing: ['cancel'], ready: ['off', 'remove'] };
+function showGemini(g, on) {
+  // With task sharing off it can still be turned off and deleted, but not started.
+  $('gemini').hidden = !g || (!on && g.state === 'off' && !g.installed);
+  if ($('gemini').hidden) return;
+  const actions = (GEMINI_STEPS[g.state] || []).filter((a) => (a !== 'remove' || g.installed) && (a !== 'start' || on));
+  if (g.state === 'off' && g.installed) actions.push('remove');
+  $('gemini-state').textContent = t('gemini.state.' + g.state, { n: g.percent || 0 });
+  $('gemini-error').textContent = g.error || '';
+  $('gemini-error').hidden = !g.error;
+  const box = $('gemini-actions');
+  const key = [g.state, ...actions, t('gemini.do.off')].join(' '); // drawn again only when it changes: the focus stays
+  if (box.dataset.drawn === key) return;
+  box.dataset.drawn = key;
+  box.replaceChildren(...actions.map((a) => el('button', { type: 'button', class: 'btn' + (a === 'start' ? ' primary' : ''),
+    text: t('gemini.do.' + (a === 'start' && g.state === 'signed_out' ? 'again' : a)), onclick: (e) => geminiAction(a, e.currentTarget) })));
+}
+async function geminiAction(action, btn) {
+  btn.disabled = true;
+  if (action === 'start' || action === 'remove') toast(t('tasks.look'));
+  try {
+    const r = await localJSON('api/tasks/gemini', { action });
+    if (!r.ok) toast(await r.text(), true);
+  } catch { toast(t('tasks.error'), true); }
+  btn.disabled = false;
+  loadTasks();
+}
+const workerName = (id) => (id === 'gemini' ? 'Gemini' : 'Codex');
 async function taskAction(id, action, btn) {
   btn.disabled = true;
   if (action === 'approve') toast(t('tasks.look'));
@@ -480,24 +511,25 @@ async function showPatch(x, box) {
   } catch { delete box.dataset.loaded; box.open = false; toast(t('tasks.error'), true); }
 }
 function taskCard(x, on) {
+  const who = workerName(x.worker);
   const btn = (action, cls) => el('button', { type: 'button', class: 'btn small ' + cls, text: t('tasks.do.' + action), onclick: (e) => taskAction(x.id, action, e.currentTarget) });
   const actions = x.state === 'pending' ? [on ? btn('approve', 'primary') : null, btn('reject', '')] : x.state === 'running' ? [btn('cancel', '')] : [btn('discard', 'ghost')];
-  const more = (key, ...kids) => el('details', { 'data-more': x.id + key }, el('summary', { text: t('tasks.' + key) }), ...kids);
+  const more = (key, ...kids) => el('details', { 'data-more': x.id + key }, el('summary', { text: t('tasks.' + key, { who }) }), ...kids);
   const patch = x.patch ? more('changes', el('pre', { class: 'code', text: x.stat }), el('p', { class: 'hint', text: t('tasks.apply') }), el('pre', { class: 'code', tabindex: '0', text: 'git apply "' + x.patch + '"' })) : null;
   patch?.addEventListener('toggle', () => showPatch(x, patch));
   const u = x.usage;
   return el('li', { class: 'row task' },
     el('div', { class: 'row-main' },
       el('strong', { text: x.title }),
-      el('span', { class: 'hint' + (TASK_BAD.has(x.state) ? ' bad' : ''), text: [t('tasks.state.' + x.state), t('tasks.mode.' + x.mode), x.repo, ago(x.ended_at || x.started_at || x.created_at)].join(' · ') }),
+      el('span', { class: 'hint' + (TASK_BAD.has(x.state) ? ' bad' : ''), text: [t('tasks.state.' + x.state, { who }), workerName(x.worker), t('tasks.mode.' + x.mode), x.repo, ago(x.ended_at || x.started_at || x.created_at)].join(' · ') }),
       x.dirty ? el('p', { class: 'hint', text: t('tasks.dirty') }) : null,
       x.error ? el('p', { class: 'result bad', text: x.error }) : null,
-      x.blocked ? el('p', { class: 'result bad', text: t('tasks.blocked') }) : null,
+      x.blocked ? el('p', { class: 'result bad', text: t('tasks.blocked', { who }) }) : null,
       more('prompt', el('pre', { class: 'code', text: x.prompt })),
       x.summary ? more('summary', el('pre', { class: 'code', text: x.summary })) : null,
       patch,
-      x.state === 'done' && x.mode === 'write' && !x.patch ? el('p', { class: 'hint', text: t('tasks.no_changes') }) : null,
-      u ? el('p', { class: 'hint', text: t('tasks.usage', { input: u.input_tokens.toLocaleString(), cached: u.cached_input_tokens.toLocaleString(), output: u.output_tokens.toLocaleString() }) }) : null,
+      x.state === 'done' && x.mode === 'write' && !x.patch ? el('p', { class: 'hint', text: t('tasks.no_changes', { who }) }) : null,
+      u ? el('p', { class: 'hint', text: t('tasks.usage', { who, input: u.input_tokens.toLocaleString(), cached: u.cached_input_tokens.toLocaleString(), output: u.output_tokens.toLocaleString() }) }) : null,
       el('div', { class: 'row-actions' }, ...actions)));
 }
 // ---------- plans: a request that Claude splits into tasks ----------
@@ -527,16 +559,20 @@ function planItem(x, n) {
   const text = el('textarea', { rows: '5', maxlength: '8000' });
   text.value = x.prompt;
   const mode = el('select', {}, ...['read', 'write'].map((m) => el('option', { value: m, text: t('tasks.mode.' + m), selected: m === x.mode })));
+  // Whoever was chosen stays in the list, even if it was turned off meanwhile.
+  const ids = [...new Set([...S.workers, x.worker || 'codex'])];
+  const worker = el('select', {}, ...ids.map((w) => el('option', { value: w, text: workerName(w), selected: w === (x.worker || 'codex') })));
   const box = el('fieldset', { class: 'plan-item' }, el('legend', { text: t('plans.item', { n }) }),
     el('label', { class: 'field' }, t('plans.item_title'), input),
     el('label', { class: 'field' }, t('plans.item_prompt'), text),
     el('label', { class: 'field' }, t('plans.item_mode'), mode),
+    ids.length > 1 ? el('label', { class: 'field' }, t('plans.item_worker'), worker) : null,
     el('button', { type: 'button', class: 'btn small ghost plan-remove', text: t('plans.remove'), 'aria-label': t('plans.remove') + ': ' + x.title, onclick: () => {
       const all = box.parentElement;
       box.remove();
       all.querySelector('input').focus();
     } }));
-  box.read = () => ({ title: input.value.trim(), prompt: text.value.trim(), mode: mode.value });
+  box.read = () => ({ title: input.value.trim(), prompt: text.value.trim(), mode: mode.value, worker: worker.value });
   return box;
 }
 function planCard(x, on) {
@@ -591,7 +627,7 @@ function renderTasks(on) {
   const planned = new Set(S.plans.map((p) => p.id));
   const cards = S.plans.map((x) => {
     if (x.state !== 'pending') return [x.created_at, planCard(x, on)];
-    const key = [x.id, x.rev, on, t('plans.edit')].join(' ') /* also redrawn in another language */;
+    const key = [x.id, x.rev, on, S.workers.length, t('plans.edit')].join(' ') /* also redrawn in another language */;
     const node = drawn.get(key) || planCard(x, on);
     node.dataset.draft = key;
     return [x.created_at, node];

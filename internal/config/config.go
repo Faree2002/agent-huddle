@@ -32,8 +32,10 @@ type Config struct {
 	AutoUpdate *bool `json:"auto_update,omitempty"`
 	// Notifications: the Windows app announces the agents that wait for the user. nil = on.
 	Notifications *bool `json:"notifications,omitempty"`
-	// TaskSharing: Claude may propose tasks for Codex. Off unless the user turns it on.
+	// TaskSharing: Claude may propose tasks for other AIs. Off unless the user turns it on.
 	TaskSharing bool `json:"task_sharing,omitempty"`
+	// GeminiWorker: Gemini may get tasks too. Off unless the user turns it on.
+	GeminiWorker bool `json:"gemini_worker,omitempty"`
 	// UpdateChannel: "stable" (final versions only) or "beta" (also prereleases). Empty = deduced
 	// from the installed version, as before: a prerelease install stays in beta.
 	UpdateChannel string `json:"update_channel,omitempty"`
@@ -75,7 +77,7 @@ func (c *Config) SaveNotifications(on bool) error {
 	return nil
 }
 
-// TaskSharingEnabled reports whether Claude may propose tasks for Codex (default: no).
+// TaskSharingEnabled reports whether Claude may propose tasks for other AIs (default: no).
 func (c *Config) TaskSharingEnabled() bool {
 	saveMu.Lock()
 	defer saveMu.Unlock()
@@ -93,7 +95,28 @@ func (c *Config) SaveTaskSharing(on bool) error {
 	return nil
 }
 
-// TasksDir is where the tasks for Codex and their copies of the projects are kept.
+// GeminiWorkerEnabled reports whether Gemini may get tasks (default: no).
+func (c *Config) GeminiWorkerEnabled() bool {
+	saveMu.Lock()
+	defer saveMu.Unlock()
+	return c.GeminiWorker
+}
+
+// SaveGeminiWorker writes "gemini_worker" into config.json (keeping every other key) and applies it.
+func (c *Config) SaveGeminiWorker(on bool) error {
+	saveMu.Lock()
+	defer saveMu.Unlock()
+	if err := c.saveKey("gemini_worker", on); err != nil {
+		return err
+	}
+	c.GeminiWorker = on
+	return nil
+}
+
+// GeminiWorkerDir is where Google's program for Gemini and everything it keeps live.
+func (c *Config) GeminiWorkerDir() string { return filepath.Join(c.DataDir, "gemini") }
+
+// TasksDir is where the tasks and their copies of the projects are kept.
 func (c *Config) TasksDir() string { return filepath.Join(c.DataDir, "tasks") }
 
 // UpdatesDir is where downloaded installers are kept until they run.

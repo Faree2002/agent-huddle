@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Faree2002/agent-huddle/internal/gemini"
 	"github.com/Faree2002/agent-huddle/internal/limits"
 	"github.com/Faree2002/agent-huddle/internal/tasks"
 )
@@ -145,7 +146,7 @@ func TestTasksStayOnThisPC(t *testing.T) {
 	if err := s.Cfg.SaveTaskSharing(true); err != nil {
 		t.Fatal(err)
 	}
-	task, err := s.Tasks.Propose(t.Context(), "Título secreto", "P", tasks.Read, gitRepo(t))
+	task, err := s.Tasks.Propose(t.Context(), "Título secreto", "P", tasks.Read, gitRepo(t), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +166,7 @@ func TestTasksStayOnThisPC(t *testing.T) {
 		return w.Code
 	}
 	for path, body := range map[string]string{"/api/tasks": `{"id":"` + task.ID + `","action":"approve"}`, "/api/tasks/enable": `{"on":true}`,
-		"/api/plans": `{"prompt":"x"}`, "/api/plans/action": `{"id":"` + task.ID + `","action":"approve"}`} {
+		"/api/tasks/gemini": `{"action":"start"}`, "/api/plans": `{"prompt":"x"}`, "/api/plans/action": `{"id":"` + task.ID + `","action":"approve"}`} {
 		if code := json(path, body); code != http.StatusForbidden {
 			t.Errorf("%s: %d", path, code)
 		}
@@ -175,5 +176,51 @@ func TestTasksStayOnThisPC(t *testing.T) {
 	}
 	if w := do(h, "GET", "/api/tasks/"+task.ID+"/patch", phone, lanHost, "", cs[0]); w.Code != http.StatusForbidden {
 		t.Errorf("patch: %d", w.Code)
+	}
+}
+
+// Gemini downloads a program and opens a sign-in page: only the user, in the dialog, starts it.
+func TestGeminiNeedsTheDialog(t *testing.T) {
+	asked, yes := 0, false
+	m := taskManager(t, func(_, text string) bool { asked++; return yes })
+	g := gemini.New(filepath.Join(t.TempDir(), "gemini"), "")
+	e := start(t, func(s *Server) {
+		s.Tasks, s.Gemini, m.Gemini = m, g, g
+		g.Enabled, g.Enable = s.Cfg.GeminiWorkerEnabled, s.Cfg.SaveGeminiWorker
+	})
+	post := func(action string) int {
+		code, _ := postJSON(t, e, "/api/tasks/gemini", e.base, `{"action":"`+action+`"}`)
+		return code
+	}
+	if code := post("start"); code != http.StatusConflict || asked != 0 {
+		t.Fatal("started with task sharing off", code)
+	}
+	if code := post("off"); code != http.StatusNoContent || asked != 0 {
+		t.Fatal("cannot be turned off with task sharing off", code)
+	}
+	if err := e.srv.Cfg.SaveTaskSharing(true); err != nil {
+		t.Fatal(err)
+	}
+	if code := post("start"); code != http.StatusConflict || asked != 1 || e.srv.Cfg.GeminiWorkerEnabled() {
+		t.Fatal("started without a yes", code)
+	}
+	if code, _ := postJSON(t, e, "/api/tasks/gemini", "http://evil.example", `{"action":"start"}`); code != http.StatusForbidden || asked != 1 {
+		t.Fatal("another site opened the dialog", code)
+	}
+	if err := os.MkdirAll(g.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if code := post("remove"); code != http.StatusConflict || asked != 2 {
+		t.Fatal("deleted without a yes", code)
+	}
+	yes = true
+	if code := post("remove"); code != http.StatusNoContent {
+		t.Fatal(code)
+	}
+	if _, err := os.Stat(g.Dir); !os.IsNotExist(err) {
+		t.Fatal("not deleted")
+	}
+	if code := post("otra"); code != http.StatusBadRequest {
+		t.Fatal(code)
 	}
 }

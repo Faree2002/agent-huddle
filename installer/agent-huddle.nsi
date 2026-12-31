@@ -361,6 +361,12 @@ Section "Uninstall"
     ExecWait '"$INSTDIR\${APPEXE}" uninstall-hooks' $0
   ${EndIf}
 
+  ; Google's session is kept by Windows, not in the data folder deleted below.
+  ${If} $KeepData == ${BST_UNCHECKED}
+  ${AndIf} ${FileExists} "$LOCALAPPDATA\AgentHuddle\gemini\agy.exe"
+    ExecWait '"$INSTDIR\${APPEXE}" gemini-remove' $0
+  ${EndIf}
+
   Delete "$SMPROGRAMS\${APPNAME}.lnk"
   Delete "$DESKTOP\${APPNAME}.lnk"
 
