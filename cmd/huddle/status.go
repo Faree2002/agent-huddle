@@ -85,7 +85,7 @@ func printStatus(w io.Writer, cfg *config.Config) {
 		case trust.AllOff || len(trust.Off) > 0:
 			fmt.Fprintln(w, "Hooks de Codex: instalados, pero desactivados en Codex")
 		case len(trust.Pending) > 0:
-			fmt.Fprintln(w, "Hooks de Codex: instalados, falta aprobarlos. Abrí Codex y escribí /hooks")
+			fmt.Fprintln(w, "Hooks de Codex: instalados, falta aprobarlos ("+codexHooksWhere+")")
 		default:
 			fmt.Fprintf(w, "Hooks de Codex: instalados (%d eventos), con una aprobación guardada en Codex\n", len(inst))
 		}
