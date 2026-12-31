@@ -330,3 +330,40 @@ func TestDiscardOnlyKnownPlans(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// Claude must know what each worker can run, also when there is only one to choose from.
+func TestPlanSaysWhatEachWorkerCanRun(t *testing.T) {
+	codex, gemini := worker{id: Codex}, worker{id: Gemini}
+	const (
+		noPrograms = "Gemini: solo puede leer, buscar y cambiar archivos"
+		noGit      = "ni Git (tampoco git diff)"
+		programs   = "Codex: puede ejecutar los programas"
+		choose     = "dásela a quien pueda ejecutarlo"
+	)
+	for _, c := range []struct {
+		name       string
+		crew       []worker
+		want, lack []string
+	}{
+		{"codex", []worker{codex}, []string{programs}, []string{"Gemini", noGit, choose}},
+		{"gemini", []worker{gemini}, []string{noPrograms, "No puede ejecutar Python", noGit}, []string{"Codex", choose}},
+		{"both", []worker{codex, gemini}, []string{programs, noPrograms, "No puede ejecutar Python", noGit, choose}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := planPrompt("Hacé algo", 3, c.crew)
+			for _, s := range c.want {
+				if !strings.Contains(got, s) {
+					t.Errorf("missing %q in:\n%s", s, got)
+				}
+			}
+			for _, s := range c.lack {
+				if strings.Contains(got, s) {
+					t.Errorf("unexpected %q in:\n%s", s, got)
+				}
+			}
+			if strings.Contains(got, "%!") || !strings.HasSuffix(got, "Pedido de la persona:\nHacé algo") {
+				t.Errorf("badly formed:\n%s", got)
+			}
+		})
+	}
+}
