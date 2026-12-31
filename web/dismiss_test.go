@@ -10,9 +10,10 @@ import (
 	"testing"
 )
 
-// The rules for hiding sessions and dismissing notices live in dismiss.js (no DOM), so node can
-// check them. The file is copied as .mjs because node reads .js as CommonJS in some versions.
-func TestDismissLogic(t *testing.T) {
+// The rules for hiding sessions and dismissing notices live in dismiss.js and who sits at the
+// table in ronda.js (no DOM needed for either), so node can check them. The files are copied as
+// .mjs because node reads .js as CommonJS in some versions.
+func TestLogicWithNode(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		if os.Getenv("CI") != "" {
@@ -20,23 +21,27 @@ func TestDismissLogic(t *testing.T) {
 		}
 		t.Skip("node is not installed")
 	}
-	src, err := fs.ReadFile(Files, "dismiss.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	script, err := os.ReadFile("dismiss_test.mjs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	for name, b := range map[string][]byte{"dismiss.mjs": src, "dismiss_test.mjs": script} {
-		if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	out, err := exec.Command(node, filepath.Join(dir, "dismiss_test.mjs")).CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "ok") {
-		t.Fatalf("%v\n%s", err, out)
+	for _, name := range []string{"dismiss", "ronda"} {
+		t.Run(name, func(t *testing.T) {
+			src, err := fs.ReadFile(Files, name+".js")
+			if err != nil {
+				t.Fatal(err)
+			}
+			script, err := os.ReadFile(name + "_test.mjs")
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := t.TempDir()
+			for file, b := range map[string][]byte{name + ".mjs": src, name + "_test.mjs": script} {
+				if err := os.WriteFile(filepath.Join(dir, file), b, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out, err := exec.Command(node, filepath.Join(dir, name+"_test.mjs")).CombinedOutput()
+			if err != nil || !strings.Contains(string(out), "ok") {
+				t.Fatalf("%v\n%s", err, out)
+			}
+		})
 	}
 }
 

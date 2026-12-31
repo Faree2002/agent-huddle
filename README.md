@@ -15,7 +15,7 @@ Consola local para supervisar en tiempo real a tus agentes de IA (<b>Claude Code
 
 <p align="center"><a href="README.en.md">English</a></p>
 
-![Agent Huddle: arriba, en una frase, cuántas sesiones te necesitan; abajo, una tarjeta por sesión que explica qué está haciendo, con el botón «Ir a la sesión»](docs/media/consola.png)
+![Agent Huddle: las sesiones sentadas alrededor de una mesa; la que te necesita levanta la mano, y al lado está el aviso con el botón «Ir a la sesión»](docs/media/consola.png)
 
 <sub>Capturas hechas con datos de demostración enviados por el hook real.</sub>
 
@@ -27,9 +27,9 @@ No usa modelos de IA para supervisar: escucha los [hooks](https://code.claude.co
 
 ## Qué hace
 
-- **Una frase arriba de todo** dice si está todo en orden o cuántas sesiones te necesitan.
+- **La mesa**: cada sesión abierta es un personaje. Los que te necesitan levantan la mano, y en el centro una frase dice cuántos son o si está todo en orden.
 - **Te necesitan**: permisos y preguntas pendientes, herramientas que fallan en bucle, errores de API y sesiones que **se cerraron sin avisar**, cada una explicada en palabras («Pide permiso para ejecutar un comando») y con el botón **Ir a la sesión**, que trae al frente la terminal o VS Code donde corre (Windows).
-- **Una tarjeta por sesión**, agrupadas por repositorio Git (los worktrees quedan juntos): qué está haciendo ahora («Ejecutando un comando: npm test»), sus ayudantes (subagentes y teammates) y cuánto lleva.
+- **Lista de sesiones**, agrupadas por lo que necesitan, con el detalle al lado: qué está haciendo ahora («Ejecutando un comando: npm test»), sus ayudantes (subagentes y teammates) y cuánto lleva.
 - **Confirmado vs. inferido**: cada dato dice de dónde sale. La relación padre → subagente, por ejemplo, se marca *inferida* hasta que Claude Code la confirma.
 - **Detalle de cada sesión**: quiénes trabajan en ella, el historial de cada agente, alias y roles propios de Huddle (no tocan a Claude) y los datos técnicos. El panel **Qué pasó recién** muestra la actividad en vivo y los errores.
 - **Avisos de Windows**: si un agente espera tu permiso o tu respuesta y no estás mirando Agent Huddle, te llega un aviso; al tocarlo se abre esa sesión. No muestra el comando y se apaga en Ajustes → Avisos.
