@@ -6,4 +6,4 @@ package proc
 const FocusSupported = false
 
 // Focus is only implemented on Windows.
-func Focus(pid int) error { return ErrUnsupported }
+func Focus(int, string) error { return ErrUnsupported }

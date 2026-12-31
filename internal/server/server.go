@@ -363,7 +363,7 @@ func (s *Server) handleLabel(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// focusFn brings a session's window to the front (replaced in tests).
+// focusFn brings the window of a session, given its pid and folder, to the front (replaced in tests).
 var focusFn = proc.Focus
 
 // handleFocus brings the window of a live session (its terminal, VS Code…) to the front. Only from
@@ -394,9 +394,11 @@ func (s *Server) handleFocus(w http.ResponseWriter, r *http.Request) {
 		res(http.StatusConflict, "ended")
 		return
 	}
-	switch err := focusFn(sess.ClaudePID); {
+	switch err := focusFn(sess.ClaudePID, sess.Cwd); {
 	case err == nil:
 		res(http.StatusOK, "")
+	case errors.Is(err, proc.ErrUnsure):
+		res(http.StatusOK, "unsure")
 	case errors.Is(err, proc.ErrUnsupported):
 		res(http.StatusNotImplemented, "unsupported")
 	case errors.Is(err, proc.ErrGone):

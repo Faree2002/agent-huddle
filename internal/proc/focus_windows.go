@@ -17,6 +17,7 @@ var (
 	kernel32                     = windows.NewLazySystemDLL("kernel32.dll")
 	procEnumWindows              = user32.NewProc("EnumWindows")
 	procGetWindowThreadProcessId = user32.NewProc("GetWindowThreadProcessId")
+	procGetWindowText            = user32.NewProc("GetWindowTextW")
 	procIsWindowVisible          = user32.NewProc("IsWindowVisible")
 	procGetWindow                = user32.NewProc("GetWindow")
 	procGetAncestor              = user32.NewProc("GetAncestor")
@@ -41,9 +42,11 @@ const (
 //
 //  1. its console window. With Windows Terminal that is a hidden pseudo-console window whose
 //     owner is the terminal window, so the root owner is used.
-//  2. otherwise, the first visible top-level window of the process or of one of its parents
-//     (VS Code, an IDE, a terminal emulator…).
-func Focus(pid int) error {
+//  2. otherwise, a visible top-level window of the process or of the closest of its parents that
+//     has one (VS Code, an IDE, a terminal emulator…). VS Code runs all its windows in a single
+//     process: among several, the one that shows dir, the session's folder, in its title. When that
+//     does not settle it, the best candidate is still brought to the front, and it returns ErrUnsure.
+func Focus(pid int, dir string) error {
 	if pid <= 0 || Check(pid) == Gone {
 		return ErrGone
 	}
@@ -53,8 +56,12 @@ func Focus(pid int) error {
 	}
 	parents := parentMap()
 	for p, i := uint32(pid), 0; p > 4 && i < maxAncestors; p, i = parents[p], i+1 {
-		if h := topWindowOf(p); h != 0 {
-			activate(h)
+		if hs, titles := windowsOf(p); len(hs) > 0 {
+			i, sure := pickWindow(titles, dir)
+			activate(hs[i])
+			if !sure {
+				return ErrUnsure
+			}
 			return nil
 		}
 	}
@@ -108,7 +115,7 @@ func parentMap() map[uint32]uint32 {
 var (
 	enumMu     sync.Mutex
 	enumPID    uint32
-	enumFound  uintptr
+	enumFound  []uintptr
 	enumCallbk = windows.NewCallback(func(h, _ uintptr) uintptr {
 		var owner uint32
 		procGetWindowThreadProcessId.Call(h, uintptr(unsafe.Pointer(&owner)))
@@ -121,18 +128,33 @@ var (
 		if o, _, _ := procGetWindow.Call(h, gwOwner); o != 0 {
 			return 1 // owned windows (dialogs, tool windows): keep looking for the main one
 		}
-		enumFound = h
-		return 0
+		enumFound = append(enumFound, h)
+		return 1
 	})
 )
 
-// topWindowOf returns a visible, unowned top-level window of pid, or 0.
-func topWindowOf(pid uint32) uintptr {
+// windowsOf returns the visible, unowned top-level windows of pid with their titles, the last used
+// first. Untitled ones only count when there is no other.
+func windowsOf(pid uint32) (hs []uintptr, titles []string) {
 	enumMu.Lock()
 	defer enumMu.Unlock()
-	enumPID, enumFound = pid, 0
+	enumPID, enumFound = pid, nil
 	procEnumWindows.Call(enumCallbk, 0)
-	return enumFound
+	for _, h := range enumFound {
+		if title := windowTitle(h); title != "" {
+			hs, titles = append(hs, h), append(titles, title)
+		}
+	}
+	if len(hs) == 0 && len(enumFound) > 0 {
+		return enumFound[:1], []string{""}
+	}
+	return hs, titles
+}
+
+func windowTitle(h uintptr) string {
+	var b [512]uint16
+	procGetWindowText.Call(h, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)))
+	return windows.UTF16ToString(b[:])
 }
 
 func activate(h uintptr) {

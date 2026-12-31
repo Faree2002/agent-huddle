@@ -342,10 +342,9 @@ function canGo(s) { return S.canFocus && s && !CLOSED.has(s.state) && s.claude_p
 async function goToSession(sid) {
   try {
     const r = await fetch('api/sessions/focus', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: sid }) });
-    if (r.ok) { toast(t('focus.ok')); return; }
     let reason = '';
     try { reason = (await r.json()).reason || ''; } catch { /* not JSON */ }
-    toast(t('focus.' + (reason || 'error')), true);
+    toast(t('focus.' + (reason || (r.ok ? 'ok' : 'error'))), !r.ok || reason !== '');
   } catch (e) { toast(t('focus.error'), true); }
 }
 function goButton(s, primary = true) {
