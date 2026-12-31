@@ -496,8 +496,12 @@ func installHooks(args []string, remove bool) (err error) {
 	return nil
 }
 
+// codexHooksWhere says where Codex lists its hooks: /hooks only works in its terminal program, the
+// desktop app sends it as a message.
+const codexHooksWhere = "en la app, Ajustes → Hooks; en la terminal, /hooks"
+
 // codexApproval is shown whenever the Codex hooks change: Codex drops the previous approval.
-const codexApproval = "\nFalta un paso: abrí Codex, escribí /hooks y aprobá los de Agent Huddle. Hasta entonces Codex no los ejecuta."
+const codexApproval = "\nFalta un paso: aprobá los hooks de Agent Huddle en Codex (" + codexHooksWhere + "). Hasta entonces Codex no los ejecuta."
 
 // otherHooks removes, or points to exe, the hooks of the providers other than Claude Code. It never
 // adds any: those are opt-in. It fails only when hooks of ours may be left behind.
