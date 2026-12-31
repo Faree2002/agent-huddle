@@ -18,6 +18,7 @@ type Notice struct {
 	Question  bool   // false: a permission
 	Agent     string // the provider's name
 	Project   string
+	Task      bool // Claude proposes a task for Codex
 }
 
 // noticeState belongs to the desktop notifications; it is unused when Server.Notify is nil.

@@ -74,6 +74,9 @@ Opciones de install/uninstall:
 Uso interno (lo invoca Claude Code, no lo ejecutes a mano):
   huddle hook
 
+  huddle mcp                              Conexión para que Claude proponga tareas para Codex (se
+                                          enciende en Ajustes, Reparto de tareas)
+
 Uso interno del actualizador:
   huddle --healthcheck                    Abre y migra la base, responde /api/health en un puerto libre
                                           y termina con 0 si la versión instalada funciona
@@ -118,6 +121,8 @@ func main() {
 	case "statusline":
 		runStatusLine(os.Stdin, os.Stdout)
 		os.Exit(0) // like "hook": never an error in the AI tool
+	case "mcp":
+		exitIf(runMCP())
 	case "limits":
 		exitIf(runLimits(args))
 	case "serve":

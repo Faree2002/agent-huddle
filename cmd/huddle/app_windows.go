@@ -22,6 +22,8 @@ import (
 
 	"github.com/Faree2002/agent-huddle/assets/branding"
 	"github.com/Faree2002/agent-huddle/internal/server"
+	"github.com/Faree2002/agent-huddle/internal/setup"
+	"github.com/Faree2002/agent-huddle/internal/tasks"
 	"github.com/Faree2002/agent-huddle/internal/update"
 )
 
@@ -124,9 +126,23 @@ func runApp(args []string) error {
 				return
 			}
 			title, text := noticeText(n)
-			if err := t.show(n.SessionID, title, text); err != nil {
+			id := n.SessionID
+			if n.Task {
+				id = taskNotice
+			}
+			if err := t.show(id, title, text); err != nil {
 				r.srv.Log.Printf("avisos: %v", err)
 			}
+		}
+		if m, err := tasks.Open(r.cfg.TasksDir()); err != nil {
+			r.srv.Log.Printf("tareas: %v", err)
+		} else {
+			m.Confirm, m.OnChange = guiConfirm, r.srv.WatchTasks
+			r.srv.Tasks = m
+			if self, err := selfPath(); err == nil {
+				r.srv.MCPCommand = `claude mcp add --scope user agent-huddle -- "` + setup.HookExe(filepath.Dir(self)) + `" mcp`
+			}
+			defer m.Close()
 		}
 		r.srv.RestoreBackup = func(path string) error {
 			if mgr.Status().State == update.StateInstalling {

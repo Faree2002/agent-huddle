@@ -30,10 +30,12 @@ Agent Huddle corre **en tu PC, con tu usuario**.
 | Modo `--lan` (opcional) | Solo IPs privadas. Código de acceso de 8 caracteres (~40 bits). Bloqueo por dispositivo y global. Cookie `HttpOnly` y `SameSite=Strict`. |
 | Hook que ejecuta Claude Code | Forma exec (sin shell). Descarta el contenido de archivos y las salidas antes de enviar. Redacta secretos. Siempre termina en silencio con `exit 0`. |
 | Datos guardados | Solo metadatos redactados, con borrado a los `retention_days`. |
+| Reparto de tareas (opcional, apagado por defecto) | Claude solo puede proponer y leer resultados, con el token local. Encenderlo, aprobar una tarea y borrar una que ya se ejecutó exigen un «Sí» en un cuadro de Windows. Codex trabaja en una copia aparte, con su sandbox, sin tu configuración de Codex ni claves de API en el entorno, y se cierra a los 20 minutos. Los filtros de Git del proyecto (por ejemplo, Git LFS) no se ejecutan: la copia tiene los archivos como los guarda Git. Los cambios nunca se aplican solos. No disponible desde el celular. |
 | Actualizaciones | `SHA256SUMS.txt` firmado con minisign (Ed25519). La clave pública va embebida en el programa (`internal/update/minisign.pub`); la secreta solo existe como secreto del workflow de releases. Sin firma válida no se descarga ni se instala nada, y cada rechazo queda en `logs\update.log`. |
 
 ### Fuera de alcance / limitaciones conocidas
 
+- **Reparto de tareas:** el sandbox de Codex en Windows impide escribir fuera de la copia, pero **no impide leer otros archivos de tu usuario ni usar la red**. Aprobá solo tareas que entiendas y revisá los cambios antes de aplicarlos.
 - **Otros usuarios de la misma PC** pueden leer la interfaz en `127.0.0.1` (solo metadatos), porque no hay login en modo local.
 - **Malware que ya corre con tu usuario** puede leer el token, modificar `huddle.exe` o tu `settings.json`. Huddle no defiende contra eso.
 - El modo `--lan` usa **HTTP sin cifrar**: alguien en la misma red podría ver el tráfico o reutilizar la cookie.
