@@ -14,6 +14,9 @@ var (
 	// ErrNoWindow: the process is running but no window of it or of its parents was found
 	// (for example a session started from Claude Desktop, the web or a phone).
 	ErrNoWindow = errors.New("no se encontró la ventana de la sesión")
+	// ErrUnsure: a window of the session's program was brought to the front, but the program has
+	// several and nothing tells which one is the session's.
+	ErrUnsure = errors.New("el programa de la sesión tiene varias ventanas y no se sabe cuál es")
 )
 
 // appOf returns the macOS app (its .app folder) that pid or the closest of its ancestors belongs

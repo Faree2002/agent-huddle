@@ -326,6 +326,7 @@
   "focus.button": "Ir a la sesión",
   "focus.title": "Traer al frente la ventana donde corre esta sesión",
   "focus.ok": "Listo: la ventana de la sesión está al frente.",
+  "focus.unsure": "Ese programa tiene varias ventanas abiertas y no pude confirmar cuál es la de esta sesión. Si no es la que quedó al frente, buscala entre las otras.",
   "focus.no_window": "No encontré la ventana de esa sesión. Si la abriste desde Claude Desktop, la web o el celular, buscala ahí.",
   "focus.ended": "Esa sesión ya se cerró.",
   "focus.unsupported": "Ir a la sesión solo funciona en Windows y Mac.",
