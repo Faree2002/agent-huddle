@@ -295,6 +295,7 @@ async function loadSnapshot() {
   render();
 }
 function applyUpdate(m) {
+  if (m.tasks) { loadTasks(); return; }
   if (m.project) S.projects.set(m.project.project_id, m.project);
   if (m.session) {
     const sid = m.session.session_id;
@@ -419,6 +420,88 @@ async function restoreBackup(name) {
     const r = await localJSON('api/restore', { name });
     if (!r.ok) note('restore-note', t(r.status === 422 ? 'restore.bad' : 'restore.error'), true);
   } catch { note('restore-note', t('restore.error'), true); }
+}
+
+// ---------- tasks for Codex (Tareas and Ajustes → Reparto de tareas, only on this PC) ----------
+// Approving, turning it on and deleting work are answered in a dialog of the app, not here.
+const TASK_BAD = new Set(['failed', 'interrupted']);
+async function loadTasks() {
+  let d = {};
+  try { d = await (await fetch('api/tasks', { cache: 'no-store' })).json(); } catch { /* shown as not available */ }
+  S.tasks = d.tasks || [];
+  const waiting = S.tasks.filter((x) => x.state === 'pending').length;
+  $('nav-tasks').hidden = !d.available || (!d.on && !S.tasks.length);
+  $('nav-tasks-n').hidden = !waiting;
+  $('nav-tasks-n').textContent = waiting || '';
+  $('nav-tasks-sr').textContent = waiting ? t('tasks.waiting', { n: waiting }) : '';
+  $('sharing').hidden = !d.available;
+  $('sharing-app-only').hidden = !!d.available;
+  $('sharing-on').checked = !!d.on;
+  $('sharing-connect').hidden = !d.on || !d.command;
+  $('sharing-command').textContent = d.command || '';
+  if (S.route?.name === 'tasks') renderTasks(!!d.on);
+}
+async function setSharing(on) {
+  $('sharing-on').disabled = true;
+  try {
+    const r = await localJSON('api/tasks/enable', { on });
+    if (!r.ok) toast(await r.text(), true);
+  } catch { toast(t('tasks.error'), true); }
+  $('sharing-on').disabled = false;
+  loadTasks();
+}
+async function taskAction(id, action, btn) {
+  btn.disabled = true;
+  if (action === 'approve') toast(t('tasks.look'));
+  try {
+    const r = await localJSON('api/tasks', { id, action });
+    if (!r.ok) toast(await r.text(), true);
+  } catch { toast(t('tasks.error'), true); }
+  btn.disabled = false;
+  loadTasks();
+}
+const PATCH_SHOWN = 200000;
+async function showPatch(x, box) {
+  if (!box.open || box.dataset.loaded) return;
+  box.dataset.loaded = '1';
+  const pre = el('pre', { class: 'code diff', tabindex: '0' });
+  try {
+    const r = await fetch('api/tasks/' + x.id + '/patch', { cache: 'no-store' });
+    if (!r.ok) throw new Error(String(r.status));
+    const text = await r.text();
+    for (const line of text.slice(0, PATCH_SHOWN).split('\n')) {
+      const kind = /^(\+\+\+|---|diff |index |@@)/.test(line) ? 'meta' : line[0] === '+' ? 'plus' : line[0] === '-' ? 'minus' : null;
+      pre.append(el('span', { class: kind, text: line + '\n' }));
+    }
+    box.append(pre, text.length > PATCH_SHOWN ? el('p', { class: 'hint', text: t('tasks.cut') }) : '');
+  } catch { delete box.dataset.loaded; box.open = false; toast(t('tasks.error'), true); }
+}
+function taskCard(x, on) {
+  const btn = (action, cls) => el('button', { type: 'button', class: 'btn small ' + cls, text: t('tasks.do.' + action), onclick: (e) => taskAction(x.id, action, e.currentTarget) });
+  const actions = x.state === 'pending' ? [on ? btn('approve', 'primary') : null, btn('reject', '')] : x.state === 'running' ? [btn('cancel', '')] : [btn('discard', 'ghost')];
+  const more = (key, ...kids) => el('details', { 'data-more': x.id + key }, el('summary', { text: t('tasks.' + key) }), ...kids);
+  const patch = x.patch ? more('changes', el('pre', { class: 'code', text: x.stat }), el('p', { class: 'hint', text: t('tasks.apply') }), el('pre', { class: 'code', tabindex: '0', text: 'git apply "' + x.patch + '"' })) : null;
+  patch?.addEventListener('toggle', () => showPatch(x, patch));
+  const u = x.usage;
+  return el('li', { class: 'row task' },
+    el('div', { class: 'row-main' },
+      el('strong', { text: x.title }),
+      el('span', { class: 'hint' + (TASK_BAD.has(x.state) ? ' bad' : ''), text: [t('tasks.state.' + x.state), t('tasks.mode.' + x.mode), x.repo, ago(x.ended_at || x.started_at || x.created_at)].join(' · ') }),
+      x.dirty ? el('p', { class: 'hint', text: t('tasks.dirty') }) : null,
+      x.error ? el('p', { class: 'result bad', text: x.error }) : null,
+      x.blocked ? el('p', { class: 'result bad', text: t('tasks.blocked') }) : null,
+      more('prompt', el('pre', { class: 'code', text: x.prompt })),
+      x.summary ? more('summary', el('pre', { class: 'code', text: x.summary })) : null,
+      patch,
+      x.state === 'done' && x.mode === 'write' && !x.patch ? el('p', { class: 'hint', text: t('tasks.no_changes') }) : null,
+      u ? el('p', { class: 'hint', text: t('tasks.usage', { input: u.input_tokens.toLocaleString(), cached: u.cached_input_tokens.toLocaleString(), output: u.output_tokens.toLocaleString() }) }) : null,
+      el('div', { class: 'row-actions' }, ...actions)));
+}
+function renderTasks(on) {
+  const list = $('tasks-list');
+  const open = new Set([...list.querySelectorAll('details[open]')].map((d) => d.dataset.more));
+  list.replaceChildren(...(S.tasks.length ? S.tasks.map((x) => taskCard(x, on)) : [el('li', { class: 'hint', text: t('tasks.none') })]));
+  list.querySelectorAll('details').forEach((d) => { if (open.has(d.dataset.more)) d.open = true; });
 }
 
 // ---------- Windows notifications (Ajustes → Avisos, only on this PC) ----------
@@ -1418,9 +1501,9 @@ function stopPair() { stopPairTimer(); S.pair = null; }
 
 // ---------- router ----------
 // Screens are chosen by the URL hash, so Back/Forward and links work: #/inicio, #/sesiones,
-// #/sesiones/<session_id>[/<agent_id>], #/actividad, #/ajustes, #/ajustes/<section>. The old
+// #/sesiones/<session_id>[/<agent_id>], #/actividad, #/tareas, #/ajustes, #/ajustes/<section>. The old
 // #providers (used by the tray) opens Ajustes → Proveedores; anything unknown goes to Inicio.
-const ROUTE = { home: '#/inicio', sessions: '#/sesiones', activity: '#/actividad', settings: '#/ajustes' };
+const ROUTE = { home: '#/inicio', sessions: '#/sesiones', activity: '#/actividad', tasks: '#/tareas', settings: '#/ajustes' };
 const LEGACY_PROVIDERS = '#providers';
 const PROVIDERS_ROUTE = '#/ajustes/proveedores';
 const sectionEl = (slug) => document.querySelector(`[data-section="${CSS.escape(slug)}"]`);
@@ -1458,6 +1541,7 @@ function applyRoute(focus) {
   const navName = r.name === 'session' ? 'sessions' : r.name;
   setCurrent(document.querySelectorAll('[data-route]'), (a) => a.dataset.route === navName);
   if (r.name === 'settings') showSettings();
+  if (r.name === 'tasks') loadTasks();
   render();
   $('main').scrollTop = 0;
   if (focus) {
@@ -1495,6 +1579,9 @@ async function enterSection(kind) {
     case 'notify':
       await loadNotify();
       break;
+    case 'sharing':
+      await loadTasks();
+      break;
     case 'doctor':
       $('doctor').hidden = !S.local;
       $('doctor-pc-only').hidden = S.local;
@@ -1524,6 +1611,7 @@ async function init() {
   $('backup-btn').addEventListener('click', backupNow);
   $('notify-on').addEventListener('change', (ev) => saveNotify({ on: ev.target.checked }));
   $('notify-sample').addEventListener('click', () => saveNotify({ sample: true }));
+  $('sharing-on').addEventListener('change', (ev) => setSharing(ev.target.checked));
   $('doctor-btn').addEventListener('click', () => runDoctor());
   document.querySelectorAll('[data-feedback]').forEach((b) => b.addEventListener('click', () => openFeedback(b.dataset.feedback)));
   $('diag-btn').addEventListener('click', exportDiagnostics);
@@ -1547,7 +1635,7 @@ async function init() {
   window.addEventListener('hashchange', () => applyRoute(true));
   applyRoute(false);
 
-  await Promise.all([loadProviders().catch(console.error), loadDiagnostics(), loadHooks(), loadUI(), loadUpdate()]);
+  await Promise.all([loadProviders().catch(console.error), loadDiagnostics(), loadHooks(), loadUI(), loadUpdate(), loadTasks()]);
   try { await loadSnapshot(); } catch (e) { console.error(e); }
   connect();
   if (S.route.name === 'settings') showSettings(); // again, now that the providers are loaded

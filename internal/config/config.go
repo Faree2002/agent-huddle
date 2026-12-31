@@ -32,6 +32,8 @@ type Config struct {
 	AutoUpdate *bool `json:"auto_update,omitempty"`
 	// Notifications: the Windows app announces the agents that wait for the user. nil = on.
 	Notifications *bool `json:"notifications,omitempty"`
+	// TaskSharing: Claude may propose tasks for Codex. Off unless the user turns it on.
+	TaskSharing bool `json:"task_sharing,omitempty"`
 	// UpdateChannel: "stable" (final versions only) or "beta" (also prereleases). Empty = deduced
 	// from the installed version, as before: a prerelease install stays in beta.
 	UpdateChannel string `json:"update_channel,omitempty"`
@@ -72,6 +74,27 @@ func (c *Config) SaveNotifications(on bool) error {
 	c.Notifications = &on
 	return nil
 }
+
+// TaskSharingEnabled reports whether Claude may propose tasks for Codex (default: no).
+func (c *Config) TaskSharingEnabled() bool {
+	saveMu.Lock()
+	defer saveMu.Unlock()
+	return c.TaskSharing
+}
+
+// SaveTaskSharing writes "task_sharing" into config.json (keeping every other key) and applies it.
+func (c *Config) SaveTaskSharing(on bool) error {
+	saveMu.Lock()
+	defer saveMu.Unlock()
+	if err := c.saveKey("task_sharing", on); err != nil {
+		return err
+	}
+	c.TaskSharing = on
+	return nil
+}
+
+// TasksDir is where the tasks for Codex and their copies of the projects are kept.
+func (c *Config) TasksDir() string { return filepath.Join(c.DataDir, "tasks") }
 
 // UpdatesDir is where downloaded installers are kept until they run.
 func (c *Config) UpdatesDir() string { return filepath.Join(c.DataDir, "updates") }

@@ -38,6 +38,10 @@
   <a class="nav-item" href="#/actividad" data-route="activity">
     <span class="nav-icon" aria-hidden="true">≡</span><span class="nav-text" data-i18n="nav.activity">Actividad</span>
   </a>
+  <a class="nav-item" href="#/tareas" data-route="tasks" id="nav-tasks" hidden>
+    <span class="nav-icon" aria-hidden="true">⇄</span><span class="nav-text" data-i18n="nav.tasks">Tareas</span>
+    <span class="nav-badge" id="nav-tasks-n" aria-hidden="true" hidden></span><span class="sr-only" id="nav-tasks-sr"></span>
+  </a>
   <a class="nav-item" href="#/ajustes" data-route="settings">
     <span class="nav-icon" aria-hidden="true">⚙</span><span class="nav-text" data-i18n="nav.settings">Ajustes</span>
   </a>
@@ -111,6 +115,13 @@
     <ol id="timeline" class="timeline flat"></ol>
   </section>
 
+  <!-- Tareas: what Claude proposes for Codex (only on this PC) -->
+  <section class="screen" data-screen="tasks" aria-labelledby="tasks-title" hidden>
+    <h1 class="screen-title" id="tasks-title" tabindex="-1" data-i18n="tasks.title">Tareas para Codex</h1>
+    <p class="hint" data-i18n="tasks.hint">Claude las propone y ninguna empieza sin tu aprobación. Codex trabaja en una copia: tu proyecto no cambia.</p>
+    <ul id="tasks-list" class="rows"></ul>
+  </section>
+
   <!-- Ajustes -->
   <section class="screen" data-screen="settings" aria-labelledby="settings-title" hidden>
     <h1 class="screen-title" id="settings-title" tabindex="-1" data-i18n="nav.settings">Ajustes</h1>
@@ -119,6 +130,7 @@
         <a class="subnav-item" href="#/ajustes/proveedores" data-section-link="proveedores"><span class="subnav-title" data-i18n="providers.button">Proveedores</span><span class="subnav-hint" data-i18n="settings.providers_hint">Qué agentes lee Agent Huddle y cuáles se muestran.</span></a>
         <a class="subnav-item" href="#/ajustes/celular" data-section-link="celular"><span class="subnav-title" data-i18n="lan.button">Celular</span><span class="subnav-hint" data-i18n="settings.phone_hint">Conectar un celular con un QR.</span></a>
         <a class="subnav-item" href="#/ajustes/avisos" data-section-link="avisos"><span class="subnav-title" data-i18n="settings.notify">Avisos</span><span class="subnav-hint" data-i18n="settings.notify_hint">Que Windows te avise cuando un agente te necesita.</span></a>
+        <a class="subnav-item" href="#/ajustes/reparto" data-section-link="reparto"><span class="subnav-title" data-i18n="settings.sharing">Reparto de tareas</span><span class="subnav-hint" data-i18n="settings.sharing_hint">Que Claude le pase trabajo a Codex, con tu aprobación.</span></a>
         <a class="subnav-item" href="#/ajustes/copias" data-section-link="copias"><span class="subnav-title" data-i18n="settings.backup">Copias de seguridad</span><span class="subnav-hint" data-i18n="settings.backup_hint">Guardar una copia del historial o volver a una.</span></a>
         <a class="subnav-item" href="#/ajustes/revisar" data-section-link="revisar"><span class="subnav-title" data-i18n="settings.doctor">Revisar y reparar</span><span class="subnav-hint" data-i18n="settings.doctor_hint">Comprobar que todo funcione.</span></a>
         <a class="subnav-item" href="#/ajustes/actualizaciones" data-section-link="actualizaciones"><span class="subnav-title" data-i18n="settings.updates">Actualizaciones</span><span class="subnav-hint" data-i18n="settings.updates_hint">Versión instalada y búsqueda automática.</span></a>
@@ -147,6 +159,21 @@
             <button class="btn" id="notify-sample" type="button" data-i18n="notify.sample">Mostrar un aviso de prueba</button>
           </div>
           <p class="hint" id="notify-app-only" data-i18n="notify.app_only" hidden>Los avisos se configuran desde la app de Agent Huddle en Windows.</p>
+        </section>
+
+        <section class="settings-section" data-section="reparto" data-kind="sharing" aria-labelledby="sharing-title" hidden>
+          <h2 class="section-title" id="sharing-title" tabindex="-1" data-i18n="settings.sharing">Reparto de tareas</h2>
+          <p data-i18n="sharing.text">Claude puede proponerte una tarea para Codex. Vos la aprobás, Codex la hace en una copia aparte del proyecto y acá ves el resultado y los cambios. Agent Huddle nunca los aplica ni los sube.</p>
+          <p data-i18n="sharing.cost">A diferencia del resto de Agent Huddle, esto gasta: uso de tu cuenta de Codex y algunos tokens de Claude. Codex puede leer otros archivos de esta PC y usar la red.</p>
+          <div id="sharing" class="maint" hidden>
+            <label class="check"><input type="checkbox" id="sharing-on"> <span data-i18n="sharing.on">Permitir que Claude proponga tareas</span></label>
+            <div id="sharing-connect" hidden>
+              <h3 class="sub-title" data-i18n="sharing.connect">Conectar Claude</h3>
+              <p class="hint" data-i18n="sharing.connect_text">Ejecutá esto una sola vez en una terminal y abrí una sesión nueva de Claude. Codex tiene que estar instalado y con la sesión iniciada.</p>
+              <pre class="code" id="sharing-command" tabindex="0"></pre>
+            </div>
+          </div>
+          <p class="hint" id="sharing-app-only" data-i18n="sharing.app_only" hidden>El reparto de tareas se usa desde la app de Agent Huddle en Windows.</p>
         </section>
 
         <section class="settings-section" data-section="copias" data-kind="backup" aria-labelledby="maint-title" hidden>

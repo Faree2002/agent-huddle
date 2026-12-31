@@ -216,7 +216,7 @@ func TestScreensAndNavigation(t *testing.T) {
 	b, _ := fs.ReadFile(Files, "index.html")
 	html := string(b)
 	screens := regexp.MustCompile(`(?s)<section class="screen" data-screen="([a-z]+)"(.*?)</h1>`).FindAllStringSubmatch(html, -1)
-	want := map[string]bool{"home": false, "sessions": false, "session": false, "activity": false, "settings": false}
+	want := map[string]bool{"home": false, "sessions": false, "session": false, "activity": false, "tasks": false, "settings": false}
 	for _, m := range screens {
 		if _, ok := want[m[1]]; !ok {
 			t.Errorf("unexpected screen %q", m[1])
@@ -237,8 +237,8 @@ func TestScreensAndNavigation(t *testing.T) {
 		t.Fatal("index.html lacks <nav class=\"nav\">")
 	}
 	links := regexp.MustCompile(`<a class="nav-item" href="([^"]+)" data-route="([a-z]+)"`).FindAllStringSubmatch(nav[1], -1)
-	if len(links) != 4 {
-		t.Errorf("nav has %d items, want 4 (Inicio, Sesiones, Actividad, Ajustes)", len(links))
+	if len(links) != 5 {
+		t.Errorf("nav has %d items, want 5 (Inicio, Sesiones, Actividad, Tareas, Ajustes)", len(links))
 	}
 	for _, l := range links {
 		if !routeLiteral.MatchString(l[1]) {
@@ -246,8 +246,8 @@ func TestScreensAndNavigation(t *testing.T) {
 		}
 	}
 	sections := regexp.MustCompile(`<section class="settings-section" data-section="([a-z]+)" data-kind="([a-z]+)"[^>]*>\s*<h2 class="section-title" id="[a-z-]+" tabindex="-1"`).FindAllStringSubmatch(html, -1)
-	if len(sections) != 7 {
-		t.Errorf("Ajustes has %d well-formed sections, want 7 (each with data-kind and a focusable h2)", len(sections))
+	if len(sections) != 8 {
+		t.Errorf("Ajustes has %d well-formed sections, want 8 (each with data-kind and a focusable h2)", len(sections))
 	}
 	for _, s := range sections {
 		if !strings.Contains(html, `href="#/ajustes/`+s[1]+`" data-section-link="`+s[1]+`"`) {

@@ -334,7 +334,7 @@ pre { overflow-x: auto; }
   .tools { margin-left: auto; }
   .conn .label { display: none; }
   .btn.icon { width: 44px; }
-  .nav { order: 10; padding: 0 0 env(safe-area-inset-bottom); border-bottom: 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; overflow: visible; }
+  .nav { order: 10; padding: 0 0 env(safe-area-inset-bottom); border-bottom: 0; border-top: 1px solid var(--line); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; overflow: visible; }
   .nav-item { flex-direction: column; justify-content: center; gap: 2px; min-width: 0; min-height: 58px; padding: 6px 2px; font-size: 12px; border-bottom: 0; border-top: 2px solid transparent; }
   .nav-item[aria-current="page"] { border-top-color: var(--accent); }
   .nav-icon { font-size: 19px; }
@@ -369,3 +369,13 @@ pre { overflow-x: auto; }
   .welcome { padding: 20px 18px; }
   .toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
 }
+
+/* tasks for Codex */
+.code { margin: 6px 0 0; padding: 9px 12px; background: var(--code); border: 1px solid var(--line); border-radius: var(--radius-s); font: 13px/1.45 var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 28em; overflow: auto; }
+.code .plus { color: var(--ok); }
+.code .minus { color: var(--bad); }
+.code .meta { color: var(--muted); }
+.task .row-main { min-width: 0; width: 100%; }
+.task details { margin-top: 8px; }
+.task summary { cursor: pointer; min-height: 28px; }
+.task .row-actions { margin-top: 10px; }
