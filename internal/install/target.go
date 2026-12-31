@@ -64,6 +64,20 @@ var Copilot = Target{
 	entry: copilotEntry, ownFile: true,
 }
 
+// Detected reports whether the tool was used on this computer: it keeps its settings folder.
+func (t Target) Detected() bool {
+	path, err := t.Path()
+	if err != nil {
+		return false
+	}
+	dir := filepath.Dir(path)
+	if t.ownFile { // in a folder of its own inside the settings folder
+		dir = filepath.Dir(dir)
+	}
+	st, err := os.Stat(dir)
+	return err == nil && st.IsDir()
+}
+
 // Targets lists every provider with an installer.
 var Targets = []Target{Claude, Codex, Gemini, Copilot}
 

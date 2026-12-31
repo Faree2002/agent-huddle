@@ -1274,9 +1274,10 @@ async function loadHooks() {
 function renderHooks() {
   const h = S.hooks;
   let msg = '';
+  let connect = false; // something the user can fix in Ajustes → Proveedores
   if (h?.disabled) msg = t('hooks.disabled');
-  else if (h?.state === 'missing') msg = t('hooks.missing', { cmd: S.cmd });
-  else if (h?.state === 'partial') msg = t('hooks.partial', { cmd: S.cmd, list: (h.missing || []).join(', ') });
+  else if (h?.state === 'missing') [msg, connect] = [t('hooks.missing'), true];
+  else if (h?.state === 'partial') [msg, connect] = [t('hooks.partial', { list: (h.missing || []).join(', ') }), true];
   else if (h?.state === 'unknown') msg = t('hooks.unknown');
   // Someone who only uses another tool does not need the Claude Code hooks.
   const cx = h?.codex;
@@ -1284,7 +1285,7 @@ function renderHooks() {
   if (!msg && cx?.installed) {
     if (cx.disabled) msg = t('hooks.codex_disabled');
     else if (cx.state === 'review') msg = t('hooks.codex_review');
-    else if (cx.state === 'partial') msg = t('hooks.codex_partial', { cmd: S.cmd, list: cx.missing.join(', ') });
+    else if (cx.state === 'partial') [msg, connect] = [t('hooks.codex_partial', { list: cx.missing.join(', ') }), true];
   }
   let b = $('hooks-banner');
   if (!msg) { if (b) b.hidden = true; return; }
@@ -1292,19 +1293,20 @@ function renderHooks() {
     b = el('div', { id: 'hooks-banner', class: 'banner warn', role: 'alert' });
     $('main').prepend(b);
   }
-  b.textContent = msg;
+  b.replaceChildren(el('span', { text: msg }));
+  if (connect && S.local) b.append(' ', el('a', { class: 'btn small primary', href: '#/ajustes/proveedores', text: t('providers.connect') }));
   b.hidden = false;
 }
 
 // Providers panel: only the providers registered in this build (api/providers), their
 // connection state, the capabilities each adapter declares and "Mostrar en el panel". Hiding a
 // provider is a display preference saved in config.json: its events are still received and stored.
-// How each provider's hooks are read from api/hooks and registered from a terminal.
+// How each provider's hooks are read from api/hooks, and what to know after connecting it.
 const HOOKS = {
-  'claude-code': { state: () => S.hooks, args: 'install-hooks', hint: 'providers.install_hint' },
-  codex: { state: () => S.hooks?.codex, args: 'install-hooks --provider codex', hint: 'providers.install_hint_codex' },
-  'gemini-cli': { state: () => S.hooks?.['gemini-cli'], args: 'install-hooks --provider gemini-cli', hint: 'providers.install_hint_slow' },
-  'copilot-cli': { state: () => S.hooks?.['copilot-cli'], args: 'install-hooks --provider copilot-cli', hint: 'providers.install_hint_slow' },
+  'claude-code': { state: () => S.hooks, after: 'providers.after' },
+  codex: { state: () => S.hooks?.codex, after: 'providers.after_codex' },
+  'gemini-cli': { state: () => S.hooks?.['gemini-cli'], after: 'providers.after_slow' },
+  'copilot-cli': { state: () => S.hooks?.['copilot-cli'], after: 'providers.after_slow' },
 };
 function lastEventOf(id) {
   let m = 0;
@@ -1334,6 +1336,48 @@ async function setProviderShown(id, show, box) {
   }
   render();
 }
+// connectView has the buttons that connect or disconnect a provider. The change is shown first and
+// only happens after the confirmation. A phone sees the state but cannot change it.
+function connectView(p, hooks) {
+  const h = hooks.state();
+  const found = S.hooks?.detected?.[p.id];
+  const box = el('div', { class: 'connect' });
+  if (h?.state === 'missing' && !found) {
+    box.append(el('p', { class: 'hint', text: t('providers.not_found', { name: p.name }) }));
+    return box;
+  }
+  if (!S.local) return box;
+  const change = (remove, key, cls) => {
+    const row = el('div', {});
+    const btn = el('button', { type: 'button', class: 'btn small ' + cls, text: t(key), onclick: async () => {
+      btn.disabled = true;
+      try {
+        const { text } = await changeHooks({ provider: p.id, remove });
+        const more = remove ? t('providers.disconnect_note') : t(hooks.after);
+        confirmRow(row, more + '\n\n' + text, t(remove ? 'providers.disconnect_yes' : 'providers.connect_yes'), async () => {
+          try {
+            await changeHooks({ provider: p.id, remove, apply: true });
+            toast(t(remove ? 'providers.disconnected' : 'providers.connected', { name: p.name }));
+          } catch (e) { toast(t('providers.connect_error', { reason: e.message }), true); }
+          await loadHooks();
+          renderProviders();
+        });
+      } catch (e) { toast(t('providers.connect_error', { reason: e.message }), true); } finally { btn.disabled = false; }
+    } });
+    row.append(btn);
+    return row;
+  };
+  if (h?.state === 'missing') box.append(el('p', { class: 'hint', text: t('providers.found') }));
+  if (h?.state === 'missing' || h?.state === 'partial') box.append(change(false, h.state === 'partial' ? 'providers.complete' : 'providers.connect', 'primary'));
+  if (p.id === 'codex' && h?.state === 'review') box.append(el('p', { text: t('providers.codex_steps') }));
+  if (h?.installed) box.append(change(true, 'providers.disconnect', 'ghost'));
+  return box;
+}
+async function changeHooks(body) {
+  const r = await localJSON('api/hooks', body);
+  if (!r.ok) throw new Error((await r.text()).trim());
+  return r.json();
+}
 function providerCard(p) {
   const last = lastEventOf(p.id);
   const kv = (k, v) => [el('dt', { text: t(k) }), el('dd', { text: v })];
@@ -1342,14 +1386,7 @@ function providerCard(p) {
   let install = null;
   const hooks = HOOKS[p.id];
   if (hooks) {
-    const how = el('div', { class: 'install-how', hidden: true },
-      el('p', { class: 'hint', text: t(hooks.hint) }),
-      el('pre', { text: `${S.cmd} ${hooks.args}` }));
-    const btn = el('button', { type: 'button', class: 'btn small', 'aria-expanded': 'false', text: t('providers.install_button'), onclick: () => {
-      how.hidden = !how.hidden;
-      btn.setAttribute('aria-expanded', String(!how.hidden));
-    } });
-    install = el('div', {}, btn, how);
+    install = connectView(p, hooks);
   }
   return el('section', { class: 'provider' },
     el('h3', {}, providerBadge(p.id), p.name),

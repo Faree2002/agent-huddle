@@ -99,6 +99,10 @@ func main() {
 		}
 	}
 	if len(os.Args) < 2 {
+		if inInstallerApp() { // macOS: a person double-clicked the downloaded installer
+			exitIf(runInstallerApp(nil))
+			return
+		}
 		switch noArgsAction(runtime.GOOS, stdinIsConsole()) {
 		case noArgsSilent:
 			os.Exit(0) // e.g. a hook that lost its arguments: never disturb the AI tool
@@ -136,6 +140,8 @@ func main() {
 		exitIf(runApp(args))
 	case "setup":
 		exitIf(runSetup(args))
+	case "install-app":
+		exitIf(runInstallerApp(args))
 	case "uninstall":
 		exitIf(runUninstall(args))
 	case "install-hooks":
@@ -299,6 +305,9 @@ func startServer(port int, lan bool) (*running, error) {
 	srv.Command = cmdName
 	srv.Doctor = func() []server.DoctorItem { return doctorItems(cfg, defaultDoctorEnv(false)) }
 	srv.Repair = func(kind string) string { return repairFromUI(cfg, defaultDoctorEnv(false), kind) }
+	srv.ChangeHooks = func(provider string, remove, apply bool) (string, error) {
+		return hooksFromUI(defaultDoctorEnv(false), provider, remove, apply)
+	}
 	srv.ExportDiagnostics = func() (string, error) { return exportDiagnostics("", defaultDoctorEnv(false)) }
 	lg.Printf("Agent Huddle %s escuchando en http://%s (datos: %s)", version, addr, cfg.DataDir)
 	if st.Recovered != "" {

@@ -186,7 +186,8 @@ func (m *Manager) runCodex(cmd *exec.Cmd, t *Task) error {
 	end() // nothing it started may outlive it
 	t.Summary, t.Usage = clip(clean(res.last, true), maxSummary), res.usage
 	// Codex says "done" even when its sandbox let no command run; it only logs the reason.
-	t.Blocked = errTail.blocked
+	// It often tries again another way: a command that worked later means it got past it.
+	t.Blocked = errTail.blockedAt.After(res.ranAt)
 	switch {
 	case res.completed: // how it exits afterwards does not matter
 		return nil
@@ -202,6 +203,7 @@ type outcome struct {
 	last, failure string
 	usage         *Usage
 	completed     bool
+	ranAt         time.Time // when the last command that worked ended
 }
 
 // readEvents reads the JSON lines of `codex exec --json`. Unknown ones are skipped.
@@ -213,8 +215,9 @@ func readEvents(r io.Reader) outcome {
 		var e struct {
 			Type string `json:"type"`
 			Item struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
+				Type     string `json:"type"`
+				Text     string `json:"text"`
+				ExitCode *int   `json:"exit_code"`
 			} `json:"item"`
 			Usage *Usage `json:"usage"`
 			Error struct {
@@ -224,8 +227,11 @@ func readEvents(r io.Reader) outcome {
 		if json.Unmarshal(line, &e) == nil {
 			switch e.Type {
 			case "item.completed":
-				if e.Item.Type == "agent_message" {
+				switch {
+				case e.Item.Type == "agent_message":
 					o.last = e.Item.Text
+				case e.Item.Type == "command_execution" && e.Item.ExitCode != nil && *e.Item.ExitCode == 0:
+					o.ranAt = time.Now()
 				}
 			case "turn.completed":
 				o.completed, o.usage = true, e.Usage
@@ -261,14 +267,18 @@ func readLine(rd *bufio.Reader, limit int) ([]byte, error) {
 
 // tail keeps the end of what is written to it.
 type tail struct {
-	max     int
-	b       []byte
-	blocked bool // Codex could not start a command
+	max       int
+	b         []byte
+	blockedAt time.Time // when Codex last failed to start a command
 }
 
 func (t *tail) Write(p []byte) (int, error) {
+	const failed = "exec_command failed: CreateProcess"
+	// Only what is new, plus the end of the previous write in case the text came in two parts.
+	if bytes.Contains(append(t.b[max(0, len(t.b)-len(failed)+1):len(t.b):len(t.b)], p...), []byte(failed)) {
+		t.blockedAt = time.Now()
+	}
 	t.b = append(t.b, p...)
-	t.blocked = t.blocked || bytes.Contains(t.b, []byte("exec_command failed: CreateProcess"))
 	if n := len(t.b) - t.max; n > 0 {
 		t.b = append([]byte(nil), t.b[n:]...)
 	}
