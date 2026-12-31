@@ -264,3 +264,17 @@ func TestClaudeEnvAndArgs(t *testing.T) {
 		}
 	}
 }
+
+func TestDiscardOnlyKnownPlans(t *testing.T) {
+	m, _ := planManager(t, "edit", "ok", true)
+	outside := filepath.Join(filepath.Dir(m.dir), "ajeno")
+	must(os.MkdirAll(outside, 0o700))
+	for _, id := range []string{"", ".", "../ajeno", `..\ajeno`} {
+		if err := m.DiscardPlan(id); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%q: %v", id, err)
+		}
+	}
+	if _, err := os.Stat(outside); err != nil {
+		t.Error(err)
+	}
+}

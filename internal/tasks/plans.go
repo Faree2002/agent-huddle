@@ -613,7 +613,7 @@ func (m *Manager) DiscardPlan(id string) error {
 		m.mu.Unlock()
 		return ErrState
 	}
-	err := os.RemoveAll(m.path(id))
+	err := os.RemoveAll(m.path(p.ID))
 	if err == nil {
 		delete(m.plans, id)
 	}
