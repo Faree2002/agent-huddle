@@ -93,6 +93,11 @@ Uso interno del actualizador:
 `
 
 func main() {
+	if len(os.Args) < 2 || (os.Args[1] != "hook" && os.Args[1] != "statusline") { // those only have to be fast
+		if self, err := selfPath(); err == nil {
+			cmdName = setup.Command(self)
+		}
+	}
 	if len(os.Args) < 2 {
 		switch noArgsAction(runtime.GOOS, stdinIsConsole()) {
 		case noArgsSilent:
@@ -291,6 +296,7 @@ func startServer(port int, lan bool) (*running, error) {
 	srv := server.New(cfg, st, token, static, version, lg)
 	srv.LAN = lanAuth
 	srv.OpenFeedback = openFeedback
+	srv.Command = cmdName
 	srv.Doctor = func() []server.DoctorItem { return doctorItems(cfg, defaultDoctorEnv(false)) }
 	srv.Repair = func(kind string) string { return repairFromUI(cfg, defaultDoctorEnv(false), kind) }
 	srv.ExportDiagnostics = func() (string, error) { return exportDiagnostics("", defaultDoctorEnv(false)) }
@@ -564,7 +570,7 @@ func otherHooks(remove bool, exe string, dry bool) error {
 func installHooksGUI(path, exe string) error {
 	const title = "Agent Huddle: hooks de Claude Code"
 	fail := func(err error) error {
-		hookInfo(title, "No se pudieron registrar los hooks:\n\n"+err.Error()+"\n\nPodés intentarlo después con: huddle install-hooks")
+		hookInfo(title, "No se pudieron registrar los hooks:\n\n"+err.Error()+"\n\nPodés intentarlo después con: "+cmdName+" install-hooks")
 		return err
 	}
 	preview, err := install.Install(path, exe, true)
@@ -592,7 +598,7 @@ func installHooksGUI(path, exe string) error {
 	b.WriteString("\nAntes de escribir se guarda una copia de seguridad del archivo.\n\n¿Registrar los hooks?")
 	if !hookConfirm(title, b.String()) {
 		hookInfo(title, "No se modificó la configuración de Claude Code.\n\nSin los hooks, Agent Huddle no recibe eventos. Las actualizaciones no los van a agregar. "+
-			"Podés registrarlos después reinstalando o con: huddle install-hooks")
+			"Podés registrarlos después reinstalando o con: "+cmdName+" install-hooks")
 		return errHooksDeclined
 	}
 	if _, err := install.Install(path, exe, false); err != nil {
@@ -600,6 +606,9 @@ func installHooksGUI(path, exe string) error {
 	}
 	return nil
 }
+
+// cmdName is how the messages tell the user to run this program (see setup.Command).
+var cmdName = "huddle"
 
 func selfPath() (string, error) {
 	p, err := os.Executable()
