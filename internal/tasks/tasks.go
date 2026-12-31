@@ -69,6 +69,7 @@ type Task struct {
 	Title     string `json:"title"`
 	Prompt    string `json:"prompt"`
 	Worker    string `json:"worker,omitempty"` // empty in the tasks of earlier versions: Codex
+	Kind      string `json:"kind,omitempty"`   // empty in the tasks of earlier versions
 	Repo      string `json:"repo"`
 	Base      string `json:"base"`  // commit the copy starts from
 	Dirty     bool   `json:"dirty"` // the project had uncommitted changes, which the copy lacks
@@ -118,6 +119,8 @@ type Manager struct {
 	Admin        func(ctx context.Context, args ...string) (*exec.Cmd, error)
 	AdminLogin   func(context.Context) (string, error)
 	ClaudeLimits func() (*limits.Reading, error)
+	// Choose returns who the user wants for a kind of work, empty when they have not chosen.
+	Choose func(kind string) string
 	// OnChange runs after every change, without the lock.
 	OnChange func(Task)
 	// OnPlan runs when a plan is ready to be reviewed or ends by itself, also without the lock.
@@ -234,13 +237,22 @@ func (m *Manager) Get(id string) (Task, error) {
 }
 
 // Propose records a task for the user to decide. dir is any folder of the project; worker is who
-// would do it, Codex when empty.
-func (m *Manager) Propose(ctx context.Context, title, prompt, mode, dir, worker string) (Task, error) {
+// would do it; when empty, the one the user chose for that kind of work, or Codex.
+func (m *Manager) Propose(ctx context.Context, title, prompt, mode, dir, worker, kind string) (Task, error) {
 	title, prompt, err := checkText(title, prompt, mode)
 	if err != nil {
 		return Task{}, err
 	}
+	kind = kindOf(kind)
+	if worker == "" {
+		if worker = m.Choice(kind); worker == Auto {
+			worker = Codex
+		}
+	}
 	if worker, err = m.checkWorker(worker); err != nil {
+		return Task{}, err
+	}
+	if err := checkKind(kind, worker, mode); err != nil {
 		return Task{}, err
 	}
 	if !filepath.IsAbs(dir) {
@@ -254,7 +266,7 @@ func (m *Manager) Propose(ctx context.Context, title, prompt, mode, dir, worker 
 	if err != nil {
 		return Task{}, err
 	}
-	t := &Task{ID: id, State: Pending, Mode: mode, Title: title, Prompt: prompt, Worker: worker,
+	t := &Task{ID: id, State: Pending, Mode: mode, Title: title, Prompt: prompt, Worker: worker, Kind: kind,
 		Repo: repo, Base: base, Dirty: dirty, CreatedAt: time.Now().UnixNano()}
 	m.mu.Lock()
 	n := 0
@@ -292,6 +304,20 @@ func checkText(title, prompt, mode string) (string, string, error) {
 		return "", "", UserError("el modo tiene que ser read o write")
 	}
 	return title, prompt, nil
+}
+
+// checkKind fails when a worker cannot do a kind of work, or not in that mode.
+func checkKind(kind, worker, mode string) error {
+	if worker == Auto {
+		return errWorker
+	}
+	if err := CheckChoice(kind, worker); err != nil {
+		return err
+	}
+	if kind == Image && mode != Write {
+		return UserError("para hacer imágenes, la tarea tiene que poder cambiar su copia")
+	}
+	return nil
 }
 
 // clean drops what could make a text look different from what it is: control and invisible
@@ -339,7 +365,7 @@ func (m *Manager) Approve(ctx context.Context, id string) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if !m.Confirm("Agent Huddle: darle una tarea a "+w.name(), ApprovalText(t, w.login, w.usage)) {
+	if !m.Confirm("Agent Huddle: darle una tarea a "+w.name(), ApprovalText(t, w.login, w.usage, m.Choice(kindOf(t.Kind)))) {
 		return ErrDeclined
 	}
 	_, err = m.start(id)
@@ -638,11 +664,15 @@ func quote(s string, maxLines int) (string, int) {
 }
 
 // ApprovalText is everything the user needs to decide, without relying on any other screen. What
-// the app knows goes first; what Claude wrote, last and marked.
-func ApprovalText(t Task, login string, usage *limits.Reading) string {
+// the app knows goes first; what Claude wrote, last and marked. chosen is who the user wants for that
+// kind of work: Claude may have named another.
+func ApprovalText(t Task, login string, usage *limits.Reading, chosen string) string {
 	var b strings.Builder
 	name := WorkerName(t.Worker)
-	fmt.Fprintf(&b, "Claude propone una tarea para %s.\n\nProyecto: %s\n", name, t.Repo)
+	fmt.Fprintf(&b, "Claude propone una tarea para %s.\n\nProyecto: %s\nTipo de trabajo: %s\n", name, t.Repo, kindName(t.Kind))
+	if chosen != Auto && chosen != t.Worker && (t.Worker != "" || chosen != Codex) {
+		fmt.Fprintf(&b, "ATENCIÓN: en Ajustes elegiste a %s para esto.\n", WorkerName(chosen))
+	}
 	if t.Mode == Write {
 		b.WriteString("Permiso: cambiar archivos, solo en una copia aparte.\n")
 	} else {

@@ -142,6 +142,7 @@ func runApp(args []string) error {
 		} else {
 			m.Confirm, m.OnChange, m.OnPlan = guiConfirm, r.srv.WatchTasks, r.srv.AnnouncePlan
 			m.ClaudeLimits = func() (*limits.Reading, error) { return limits.Load(r.cfg.DataDir, claudecode.ID) }
+			m.Choose = r.cfg.TaskWorker
 			r.srv.Tasks = m
 			if self, err := selfPath(); err == nil {
 				g := gemini.New(r.cfg.GeminiWorkerDir(), setup.MainExe(filepath.Dir(self)))

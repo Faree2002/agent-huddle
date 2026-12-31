@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Faree2002/agent-huddle/internal/gemini"
@@ -48,6 +49,12 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 	if s.Tasks != nil && isLoopback(r) {
 		out["on"], out["tasks"], out["command"] = s.Cfg.TaskSharingEnabled(), s.Tasks.List(), s.MCPCommand
 		out["plans"], out["workers"] = s.Tasks.Plans(), s.Tasks.Workers()
+		kinds := []map[string]any{}
+		for _, k := range tasks.Kinds {
+			kinds = append(kinds, map[string]any{"kind": k, "choice": s.Tasks.Choice(k),
+				"can": slices.DeleteFunc([]string{tasks.Codex, tasks.Gemini, tasks.Claude}, func(id string) bool { return !tasks.Can(id, k) })})
+		}
+		out["kinds"] = kinds
 		if s.Gemini != nil {
 			out["gemini"] = s.Gemini.Status()
 		}
@@ -123,11 +130,37 @@ func (s *Server) handleTasksEnable(w http.ResponseWriter, r *http.Request) {
 	s.taskError(w, s.Cfg.SaveTaskSharing(*in.On))
 }
 
+// handleTaskKinds keeps who does a kind of work, when the request names one, and says which of the
+// chosen AIs cannot start now. It starts nothing: each task still waits for the dialog, which names
+// who does it.
+func (s *Server) handleTaskKinds(w http.ResponseWriter, r *http.Request) {
+	if !s.localPost(w, r) || !s.tasksReady(w) {
+		return
+	}
+	var in struct{ Kind, Worker string }
+	if err := json.NewDecoder(io.LimitReader(r.Body, 256)).Decode(&in); err != nil {
+		http.Error(w, "datos inválidos", http.StatusBadRequest)
+		return
+	}
+	if in.Kind != "" || in.Worker != "" {
+		err := tasks.CheckChoice(in.Kind, in.Worker)
+		if err == nil {
+			err = s.Cfg.SaveTaskWorker(in.Kind, in.Worker)
+		}
+		if err != nil {
+			s.taskError(w, err)
+			return
+		}
+	}
+	writeJSON(w, r, map[string]any{"problems": s.Tasks.CheckChoices(r.Context())})
+}
+
 const enableText = "¿Permitir que Claude reparta tareas a otras IAs?\n\n" +
 	"• Cada tarea o plan espera tu aprobación en un cuadro como este.\n" +
 	"• Gasta uso de la cuenta, la clave o el proveedor que tengas en Claude Code y de la IA que hace cada tarea.\n" +
 	"• Trabajan en una copia aparte: tu proyecto no cambia.\n" +
 	"• Codex puede leer otros archivos de esta PC y usar la red.\n" +
+	"• Claude también puede hacer tareas: solo cambia archivos de la copia y no ejecuta comandos.\n" +
 	"• Gemini se activa por separado.\n\n" +
 	"Se apaga cuando quieras."
 
@@ -207,12 +240,12 @@ func (s *Server) handleTaskPropose(w http.ResponseWriter, r *http.Request) {
 	if !s.fromClaude(w, r) {
 		return
 	}
-	var in struct{ Title, Prompt, Mode, Dir, Worker string }
+	var in struct{ Title, Prompt, Mode, Dir, Worker, Kind string }
 	if err := json.NewDecoder(io.LimitReader(r.Body, 128<<10)).Decode(&in); err != nil {
 		http.Error(w, "datos inválidos", http.StatusBadRequest)
 		return
 	}
-	t, err := s.Tasks.Propose(r.Context(), in.Title, in.Prompt, in.Mode, in.Dir, in.Worker)
+	t, err := s.Tasks.Propose(r.Context(), in.Title, in.Prompt, in.Mode, in.Dir, in.Worker, in.Kind)
 	if err != nil {
 		s.taskError(w, err)
 		return

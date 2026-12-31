@@ -146,7 +146,7 @@ func TestTasksStayOnThisPC(t *testing.T) {
 	if err := s.Cfg.SaveTaskSharing(true); err != nil {
 		t.Fatal(err)
 	}
-	task, err := s.Tasks.Propose(t.Context(), "Título secreto", "P", tasks.Read, gitRepo(t), "")
+	task, err := s.Tasks.Propose(t.Context(), "Título secreto", "P", tasks.Read, gitRepo(t), "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestTasksStayOnThisPC(t *testing.T) {
 		return w.Code
 	}
 	for path, body := range map[string]string{"/api/tasks": `{"id":"` + task.ID + `","action":"approve"}`, "/api/tasks/enable": `{"on":true}`,
-		"/api/tasks/gemini": `{"action":"start"}`, "/api/plans": `{"prompt":"x"}`, "/api/plans/action": `{"id":"` + task.ID + `","action":"approve"}`} {
+		"/api/tasks/gemini": `{"action":"start"}`, "/api/tasks/kinds": `{"kind":"code","worker":"claude"}`, "/api/plans": `{"prompt":"x"}`, "/api/plans/action": `{"id":"` + task.ID + `","action":"approve"}`} {
 		if code := json(path, body); code != http.StatusForbidden {
 			t.Errorf("%s: %d", path, code)
 		}
@@ -222,5 +222,29 @@ func TestGeminiNeedsTheDialog(t *testing.T) {
 	}
 	if code := post("otra"); code != http.StatusBadRequest {
 		t.Fatal(code)
+	}
+}
+
+// Who does each kind of work is chosen in the app window, and it is kept.
+func TestTaskKinds(t *testing.T) {
+	m := taskManager(t, func(string, string) bool { t.Error("asked"); return false })
+	m.AdminLogin = func(context.Context) (string, error) { return "", tasks.UserError("Claude sin sesión") }
+	e := start(t, func(s *Server) { s.Tasks, m.Choose = m, s.Cfg.TaskWorker })
+	post := func(origin, body string) (int, string) { return postJSON(t, e, "/api/tasks/kinds", origin, body) }
+	if code, out := post(e.base, `{"kind":"text","worker":"claude"}`); code != http.StatusOK || !strings.Contains(out, "Claude sin sesión") {
+		t.Fatalf("%d %s", code, out)
+	}
+	if code, out := post(e.base, `{"kind":"image","worker":"claude"}`); code != http.StatusConflict || !strings.Contains(out, "no puede hacer imágenes") {
+		t.Errorf("%d %s", code, out)
+	}
+	if code, _ := post("http://evil.example", `{"kind":"code","worker":"claude"}`); code != http.StatusForbidden {
+		t.Errorf("another origin: %d", code)
+	}
+	if code, _ := post(e.base, `{"kind":"code","worker":"codex"}`); code != http.StatusOK {
+		t.Error(code)
+	}
+	cfg, err := os.ReadFile(filepath.Join(e.srv.Cfg.DataDir, "config.json"))
+	if err != nil || !strings.Contains(string(cfg), `"task_workers"`) || e.srv.Cfg.TaskWorker("text") != "claude" || e.srv.Cfg.TaskWorker("code") != "codex" || e.srv.Cfg.TaskWorker("image") != "" {
+		t.Errorf("%v %s", err, cfg)
 	}
 }

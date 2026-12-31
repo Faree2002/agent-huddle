@@ -433,6 +433,7 @@ async function loadTasks() {
   S.tasks = d.tasks || [];
   S.plans = d.plans || [];
   S.workers = d.workers || ['codex'];
+  S.kinds = d.kinds || [];
   const waiting = [...S.tasks, ...S.plans].filter((x) => x.state === 'pending').length;
   $('nav-tasks').hidden = !d.available || (!d.on && !S.tasks.length && !S.plans.length);
   $('nav-tasks-n').hidden = !waiting;
@@ -444,6 +445,7 @@ async function loadTasks() {
   $('sharing-connect').hidden = !d.on || !d.command;
   $('sharing-command').textContent = d.command || '';
   showGemini(d.gemini, d.on);
+  showKinds(!!d.on);
   if (S.route?.name === 'tasks') renderTasks(!!d.on);
 }
 async function setSharing(on) {
@@ -473,6 +475,45 @@ function showGemini(g, on) {
   box.replaceChildren(...actions.map((a) => el('button', { type: 'button', class: 'btn' + (a === 'start' ? ' primary' : ''),
     text: t('gemini.do.' + (a === 'start' && g.state === 'signed_out' ? 'again' : a)), onclick: (e) => geminiAction(a, e.currentTarget) })));
 }
+// Who does each kind of work. What the chosen ones lack is asked apart: it takes a few seconds.
+function showKinds(on) {
+  $('kinds').hidden = !on || !S.kinds.length;
+  const box = $('kinds-list');
+  const key = JSON.stringify([S.kinds, S.workers, S.kindProblems, t('kinds.auto')]); // drawn again only when it changes: the focus stays
+  if (box.dataset.drawn === key) return;
+  box.dataset.drawn = key;
+  const focused = document.activeElement?.id;
+  box.replaceChildren(...S.kinds.map((k) => {
+    const problem = S.kindProblems?.[k.kind];
+    const option = (id) => {
+      const can = id === 'auto' || k.can.includes(id);
+      const text = id === 'auto' ? t('kinds.auto') : workerName(id);
+      return el('option', { value: id, selected: id === k.choice, disabled: !can, text: can ? text : t('kinds.cannot', { who: text }) });
+    };
+    return el('div', { class: 'field' },
+      el('label', { for: 'kind-' + k.kind, text: t('kinds.' + k.kind) }),
+      el('select', { id: 'kind-' + k.kind, 'aria-describedby': problem ? 'kind-problem-' + k.kind : null, onchange: (e) => checkKinds({ kind: k.kind, worker: e.target.value }) },
+        ...['auto', 'codex', 'gemini', 'claude'].map(option)),
+      problem ? el('p', { class: 'result bad', id: 'kind-problem-' + k.kind, text: t('kinds.problem', { who: workerName(k.choice), why: problem }) }) : null);
+  }));
+  if (focused?.startsWith('kind-')) $(focused)?.focus();
+}
+// Saves a choice, if there is one, and looks whether the chosen ones can start.
+let kindsBusy = false;
+async function checkKinds(choice) {
+  if (kindsBusy && !choice) return;
+  kindsBusy = true;
+  $('kinds-status').textContent = t('kinds.checking');
+  try {
+    const r = await localJSON('api/tasks/kinds', choice || {});
+    if (r.ok) S.kindProblems = (await r.json()).problems;
+    else toast(await r.text(), true);
+  } catch { toast(t('tasks.error'), true); }
+  kindsBusy = false;
+  $('kinds-status').textContent = '';
+  delete $('kinds-list').dataset.drawn; // a choice that was not saved goes back
+  loadTasks();
+}
 async function geminiAction(action, btn) {
   btn.disabled = true;
   if (action === 'start' || action === 'remove') toast(t('tasks.look'));
@@ -483,7 +524,7 @@ async function geminiAction(action, btn) {
   btn.disabled = false;
   loadTasks();
 }
-const workerName = (id) => (id === 'gemini' ? 'Gemini' : 'Codex');
+const workerName = (id) => ({ gemini: 'Gemini', claude: 'Claude' })[id] || 'Codex';
 async function taskAction(id, action, btn) {
   btn.disabled = true;
   if (action === 'approve') toast(t('tasks.look'));
@@ -502,7 +543,8 @@ async function showPatch(x, box) {
   try {
     const r = await fetch('api/tasks/' + x.id + '/patch', { cache: 'no-store' });
     if (!r.ok) throw new Error(String(r.status));
-    const text = await r.text();
+    // An image comes as thousands of lines nobody can read.
+    const text = (await r.text()).replace(/^((?:literal|delta) \d+)\n(?:[A-Za-z][^\n]*\n)+/gm, '$1 …\n');
     for (const line of text.slice(0, PATCH_SHOWN).split('\n')) {
       const kind = /^(\+\+\+|---|diff |index |@@)/.test(line) ? 'meta' : line[0] === '+' ? 'plus' : line[0] === '-' ? 'minus' : null;
       pre.append(el('span', { class: kind, text: line + '\n' }));
@@ -521,7 +563,7 @@ function taskCard(x, on) {
   return el('li', { class: 'row task' },
     el('div', { class: 'row-main' },
       el('strong', { text: x.title }),
-      el('span', { class: 'hint' + (TASK_BAD.has(x.state) ? ' bad' : ''), text: [t('tasks.state.' + x.state, { who }), workerName(x.worker), t('tasks.mode.' + x.mode), x.repo, ago(x.ended_at || x.started_at || x.created_at)].join(' · ') }),
+      el('span', { class: 'hint' + (TASK_BAD.has(x.state) ? ' bad' : ''), text: [t('tasks.state.' + x.state, { who }), workerName(x.worker), t('kinds.' + (x.kind || 'code')), t('tasks.mode.' + x.mode), x.repo, ago(x.ended_at || x.started_at || x.created_at)].join(' · ') }),
       x.dirty ? el('p', { class: 'hint', text: t('tasks.dirty') }) : null,
       x.error ? el('p', { class: 'result bad', text: x.error }) : null,
       x.blocked ? el('p', { class: 'result bad', text: t('tasks.blocked', { who }) }) : null,
@@ -562,17 +604,29 @@ function planItem(x, n) {
   // Whoever was chosen stays in the list, even if it was turned off meanwhile.
   const ids = [...new Set([...S.workers, x.worker || 'codex'])];
   const worker = el('select', {}, ...ids.map((w) => el('option', { value: w, text: workerName(w), selected: w === (x.worker || 'codex') })));
+  const kind = el('select', {}, ...['code', 'text', 'image'].map((k) => el('option', { value: k, text: t('kinds.' + k), selected: k === (x.kind || 'code') })));
+  const cannot = el('p', { class: 'result bad', role: 'status', hidden: true });
+  const check = () => {
+    const able = S.kinds?.find((k) => k.kind === kind.value)?.can;
+    cannot.hidden = !able || able.includes(worker.value);
+    cannot.textContent = cannot.hidden ? '' : t('plans.cannot', { who: workerName(worker.value), kind: t('kinds.' + kind.value) });
+  };
+  kind.addEventListener('change', check);
+  worker.addEventListener('change', check);
   const box = el('fieldset', { class: 'plan-item' }, el('legend', { text: t('plans.item', { n }) }),
     el('label', { class: 'field' }, t('plans.item_title'), input),
     el('label', { class: 'field' }, t('plans.item_prompt'), text),
     el('label', { class: 'field' }, t('plans.item_mode'), mode),
+    el('label', { class: 'field' }, t('plans.item_kind'), kind),
     ids.length > 1 ? el('label', { class: 'field' }, t('plans.item_worker'), worker) : null,
+    cannot,
     el('button', { type: 'button', class: 'btn small ghost plan-remove', text: t('plans.remove'), 'aria-label': t('plans.remove') + ': ' + x.title, onclick: () => {
       const all = box.parentElement;
       box.remove();
       all.querySelector('input').focus();
     } }));
-  box.read = () => ({ title: input.value.trim(), prompt: text.value.trim(), mode: mode.value, worker: worker.value });
+  box.read = () => ({ title: input.value.trim(), prompt: text.value.trim(), mode: mode.value, worker: worker.value, kind: kind.value });
+  check();
   return box;
 }
 function planCard(x, on) {
@@ -603,6 +657,7 @@ function planCard(x, on) {
       el('span', { class: 'hint' + (TASK_BAD.has(x.state) ? ' bad' : ''), text: state.filter(Boolean).join(' · ') }),
       x.dirty ? el('p', { class: 'hint', text: t('tasks.dirty') }) : null,
       x.error ? el('p', { class: 'result bad', text: x.error }) : null,
+      ...(x.state === 'pending' ? x.notices || [] : []).map((k) => el('p', { class: 'result bad', text: t('plans.notice', { who: workerName(k.worker), why: k.text }) })),
       x.overlap?.length ? el('p', { class: 'result bad', text: t('plans.overlap', { files: x.overlap.join(', ') }) }) : null,
       el('details', { 'data-more': x.id + 'request' }, el('summary', { text: t('plans.request') }), el('pre', { class: 'code', text: x.prompt })),
       x.report ? el('div', { class: 'plan-report' }, el('h3', { class: 'sub-title', text: t('plans.report') }), el('p', { text: x.report })) : null,
@@ -1754,6 +1809,7 @@ async function enterSection(kind) {
       break;
     case 'sharing':
       await loadTasks();
+      if (!$('kinds').hidden) checkKinds();
       break;
     case 'doctor':
       $('doctor').hidden = !S.local;

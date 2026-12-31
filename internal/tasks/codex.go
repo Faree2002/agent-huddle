@@ -120,7 +120,7 @@ func (m *Manager) run(ctx context.Context, t Task) Task {
 	}
 	copyDir := filepath.Join(home, "copy")
 	var args []string
-	if t.Worker != Gemini {
+	if t.Worker != Gemini && t.Worker != Claude {
 		if args, err = codexArgs(t.Mode, copyDir); err != nil {
 			return fail(err)
 		}
@@ -142,17 +142,20 @@ func (m *Manager) run(ctx context.Context, t Task) Task {
 		return fail(err)
 	}
 	var runErr error
-	if t.Worker == Gemini {
+	switch t.Worker {
+	case Gemini:
 		if runErr, err = m.runGemini(ctx, home, copyDir, tmp, &t); err != nil { // the copy is not as the project had it
 			return fail(errors.Join(runErr, err, restoreGitFile(copyDir, t.GitDir)))
 		}
-	} else {
+	case Claude:
+		runErr = m.runClaude(ctx, copyDir, &t)
+	default:
 		cmd, err := m.Command(ctx, args...)
 		if err != nil {
 			return fail(err)
 		}
 		cmd.Dir, cmd.Env = home, codexEnv(os.Environ())
-		cmd.Stdin = strings.NewReader(t.Prompt)
+		cmd.Stdin = strings.NewReader(workPrompt(t))
 		runErr = m.runCodex(cmd, &t)
 	}
 	after, stop := later()
@@ -173,6 +176,9 @@ func (m *Manager) run(ctx context.Context, t Task) Task {
 	}
 	if runErr != nil {
 		return fail(runErr)
+	}
+	if t.Kind == Image && t.Patch == "" {
+		return fail(UserError(WorkerName(t.Worker) + " terminó sin dejar ninguna imagen en la copia. Puede que su versión o su cuenta no permitan generarlas: leé su respuesta."))
 	}
 	t.State = Done
 	return t

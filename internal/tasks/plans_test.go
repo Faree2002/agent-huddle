@@ -36,8 +36,13 @@ func fakeClaude(kind string) {
 		if strings.Contains(string(in), "Como máximo 2 tareas") {
 			n = 1
 		}
-		tasks := []Item{{"Uno", fmt.Sprintf("secreto a la vista: %v", err == nil), Write, ""}, {"Dos", "b", Write, os.Getenv("HUDDLE_FAKE_SECOND")}}
+		tasks := []Item{{"Uno", fmt.Sprintf("secreto a la vista: %v", err == nil), Write, "", os.Getenv("HUDDLE_FAKE_KIND")}, {"Dos", "b", Write, os.Getenv("HUDDLE_FAKE_SECOND"), ""}}
 		result["structured_output"] = map[string]any{"summary": "Dos partes", "tasks": tasks[:n]}
+	case slices.Contains(os.Args, "Read,Grep,Glob,Edit,Write"):
+		must(os.WriteFile("a.txt", []byte("de Claude\n"), 0o600))
+		result["result"], result["permission_denials"] = "listo: "+string(in), []string{"x"}
+	case slices.Contains(os.Args, "Read,Grep,Glob"):
+		result["result"] = "leído"
 	default:
 		result["result"] = fmt.Sprintf("Informe. Uno: %v. Quedaron: %v", strings.Contains(string(in), `"titulo": "Uno"`), strings.Contains(string(in), "sin hacer."))
 	}
@@ -99,7 +104,7 @@ func TestPlanRunsWithOneYes(t *testing.T) {
 	if p.Items[0].Prompt != "secreto a la vista: false" {
 		t.Fatal("Claude saw a file that is not in Git")
 	}
-	items := []Item{{"Uno", "editado", Write, Codex}, p.Items[1]}
+	items := []Item{{"Uno", "editado", Write, Codex, Code}, p.Items[1]}
 	if err := m.EditPlan(p.ID, 1, items); err != nil {
 		t.Fatal(err)
 	}
@@ -159,10 +164,11 @@ func TestPlanLimits(t *testing.T) {
 	repo := newRepo(t)
 	m, _ := planManager(t, "edit", "ok", true)
 	m.Limits = used(100)
-	if _, err := m.StartPlan(t.Context(), "x", repo); !errors.Is(err, errLimit(Codex)) || len(m.Plans()) != 0 {
-		t.Fatalf("Codex has none left: %v", err)
+	if p := startPlan(t, m, repo); p.State != Pending || p.Items[0].Worker != Claude || len(p.Notices) != 0 {
+		t.Fatalf("Codex has none left, but Claude can work: %+v", p)
 	}
 	m.Limits = used(85)
+	m.ClaudeLimits = func() (*limits.Reading, error) { return used(85)(t.Context()) }
 	if p := startPlan(t, m, repo); len(p.Items) != 1 {
 		t.Fatalf("with little left Claude must be asked for fewer tasks: %+v", p)
 	}
@@ -350,7 +356,7 @@ func TestPlanSaysWhatEachWorkerCanRun(t *testing.T) {
 		{"both", []worker{codex, gemini}, []string{programs, noPrograms, "No puede ejecutar Python", noGit, choose}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got := planPrompt("Hacé algo", 3, c.crew)
+			got := planPrompt("Hacé algo", 3, c.crew, "")
 			for _, s := range c.want {
 				if !strings.Contains(got, s) {
 					t.Errorf("missing %q in:\n%s", s, got)
