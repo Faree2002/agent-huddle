@@ -146,6 +146,9 @@ func TestGeminiWorks(t *testing.T) {
 	if !strings.Contains(f.prompt, "Hacé algo") || strings.Contains(f.prompt, "solo de lectura") {
 		t.Fatal(f.prompt)
 	}
+	if !strings.Contains(f.prompt, "No podés ejecutar Python") || !strings.Contains(f.prompt, "tampoco git diff") {
+		t.Fatal("Gemini does not know what it cannot run:\n" + f.prompt)
+	}
 	text := a.texts[0]
 	if !strings.Contains(text, "una tarea para Gemini") || !strings.Contains(text, "menos firme") || strings.Contains(text, "Codex puede leer") {
 		t.Fatal(text)
