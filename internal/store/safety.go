@@ -70,7 +70,7 @@ func checkOrQuarantine(path string, logf func(string, ...any)) (string, error) {
 	}
 	// Read-only: a read-write connection that hits SQLITE_NOTADB deletes the -wal and -shm when
 	// it closes, losing the last transactions before they can be quarantined.
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", fileURI(path)+"?mode=ro&_pragma=busy_timeout(5000)")
 	if err != nil {
 		return "", err
 	}

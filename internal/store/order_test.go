@@ -203,3 +203,31 @@ func BenchmarkToolResultInLongSession(b *testing.B) {
 		}
 	}
 }
+
+// Claude Code compacts a long conversation in the middle of a turn and reports it as a session
+// start: the agent goes on working.
+func TestCompactionDoesNotEndTheTurn(t *testing.T) {
+	s := testStore(t)
+	b := time.Now().UnixNano()
+	mustApply(t, s, ev(t, b, `{"session_id":"s","hook_event_name":"UserPromptSubmit","cwd":"/w","prompt":"hola"}`))
+	mustApply(t, s, ev(t, b+int64(time.Minute), `{"session_id":"s","hook_event_name":"SessionStart","source":"compact"}`))
+	if a := agentState(t, s, "s", "main"); a.State != StateWorking {
+		t.Errorf("estado %q tras compactar", a.State)
+	}
+}
+
+// Failures of a turn that ended, or of the one before, are not a loop.
+func TestLoopEndsWithTheTurn(t *testing.T) {
+	for _, next := range []string{`"Stop"`, `"UserPromptSubmit","prompt":"otra"`} {
+		s := testStore(t)
+		b := time.Now().UnixNano()
+		mustApply(t, s, ev(t, b, `{"session_id":"s","hook_event_name":"UserPromptSubmit","cwd":"/w","prompt":"hola"}`))
+		for i := int64(1); i <= 3; i++ {
+			mustApply(t, s, ev(t, b+i, `{"session_id":"s","hook_event_name":"PostToolUseFailure","tool_name":"Bash","error":"x"}`))
+		}
+		mustApply(t, s, ev(t, b+int64(time.Minute), `{"session_id":"s","hook_event_name":`+next+`}`))
+		if a := agentState(t, s, "s", "main"); a.ConsecutiveFailures != 0 || a.ErrorCount != 3 {
+			t.Errorf("tras %s: %d seguidas, %d errores", next, a.ConsecutiveFailures, a.ErrorCount)
+		}
+	}
+}
