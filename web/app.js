@@ -441,7 +441,9 @@ async function loadTasks() {
   $('sharing-on').checked = !!d.on;
   $('sharing-connect').hidden = !d.on || !d.command;
   $('sharing-command').textContent = d.command || '';
+  S.kinds = d.kinds || [];
   showGemini(d.gemini, d.on);
+  showKinds(!!d.on);
   if (S.route?.name === 'tasks') renderTasks(!!d.on);
 }
 async function setSharing(on) {
@@ -471,6 +473,44 @@ function showGemini(g, on) {
   box.replaceChildren(...actions.map((a) => el('button', { type: 'button', class: 'btn' + (a === 'start' ? ' primary' : ''),
     text: t('gemini.do.' + (a === 'start' && g.state === 'signed_out' ? 'again' : a)), onclick: (e) => geminiAction(a, e.currentTarget) })));
 }
+// Who does each kind of work. What the chosen ones lack is asked apart: it takes a few seconds.
+function showKinds(on) {
+  $('kinds').hidden = !on || !S.kinds.length;
+  const box = $('kinds-list');
+  const key = JSON.stringify([S.kinds, S.kindProblems, t('kinds.code')]); // drawn again only when it changes: the focus stays
+  if (box.dataset.drawn === key) return;
+  box.dataset.drawn = key;
+  const focused = document.activeElement?.id;
+  box.replaceChildren(...S.kinds.map((k) => {
+    const problem = S.kindProblems?.[k.kind];
+    return el('div', { class: 'field' },
+      el('label', { for: 'kind-' + k.kind, text: t('kinds.' + k.kind) }),
+      workerSelect(k, k.choice, { id: 'kind-' + k.kind, 'aria-describedby': problem ? 'kind-problem-' + k.kind : null, onchange: (e) => checkKinds({ kind: k.kind, worker: e.target.value }) }),
+      problem ? el('p', { class: 'result bad', id: 'kind-problem-' + k.kind, text: t('kinds.problem', { who: workerName(k.choice), why: problem }) }) : null);
+  }));
+  if (focused?.startsWith('kind-')) $(focused)?.focus();
+}
+// The AIs that cannot do that kind of work are listed but cannot be chosen.
+const workerSelect = (kind, now, attrs) => el('select', attrs, ...['codex', 'gemini'].map((id) => {
+  const can = !kind || kind.can.includes(id);
+  return el('option', { value: id, selected: id === now, disabled: !can, text: can ? workerName(id) : t('kinds.cannot', { who: workerName(id) }) });
+}));
+// Saves a choice, if there is one, and looks whether the chosen ones can start.
+let kindsBusy = false;
+async function checkKinds(choice) {
+  if (kindsBusy && !choice) return;
+  kindsBusy = true;
+  $('kinds-status').textContent = t('kinds.checking');
+  try {
+    const r = await localJSON('api/tasks/kinds', choice || {});
+    if (r.ok) { S.kindProblems = (await r.json()).problems; $('order-worker').replaceChildren(); }
+    else toast(await r.text(), true);
+  } catch { toast(t('tasks.error'), true); }
+  kindsBusy = false;
+  $('kinds-status').textContent = '';
+  delete $('kinds-list').dataset.drawn; // a choice that was not saved goes back
+  loadTasks();
+}
 async function geminiAction(action, btn) {
   btn.disabled = true;
   if (action === 'start' || action === 'remove') toast(t('tasks.look'));
@@ -482,11 +522,11 @@ async function geminiAction(action, btn) {
   loadTasks();
 }
 const workerName = (id) => (id === 'gemini' ? 'Gemini' : 'Codex');
-async function taskAction(id, action, btn) {
+async function taskAction(id, action, btn, more) {
   btn.disabled = true;
   if (action === 'approve') toast(t('tasks.look'));
   try {
-    const r = await localJSON('api/tasks', { id, action });
+    const r = await localJSON('api/tasks', { id, action, ...more });
     if (!r.ok) toast(await r.text(), true);
   } catch { toast(t('tasks.error'), true); }
   btn.disabled = false;
@@ -500,7 +540,8 @@ async function showPatch(x, box) {
   try {
     const r = await fetch('api/tasks/' + x.id + '/patch', { cache: 'no-store' });
     if (!r.ok) throw new Error(String(r.status));
-    const text = await r.text();
+    // An image comes as thousands of lines nobody can read.
+    const text = (await r.text()).replace(/^((?:literal|delta) \d+)\n(?:[A-Za-z][^\n]*\n)+/gm, '$1 …\n');
     for (const line of text.slice(0, PATCH_SHOWN).split('\n')) {
       const kind = /^(\+\+\+|---|diff |index |@@)/.test(line) ? 'meta' : line[0] === '+' ? 'plus' : line[0] === '-' ? 'minus' : null;
       pre.append(el('span', { class: kind, text: line + '\n' }));
@@ -519,7 +560,7 @@ function taskCard(x, on) {
   return el('li', { class: 'row task' },
     el('div', { class: 'row-main' },
       el('strong', { text: x.title }),
-      el('span', { class: 'hint' + (TASK_BAD.has(x.state) ? ' bad' : ''), text: [t('tasks.state.' + x.state, { who }), workerName(x.worker), t('tasks.mode.' + x.mode), x.repo, ago(x.ended_at || x.started_at || x.created_at)].join(' · ') }),
+      el('span', { class: 'hint' + (TASK_BAD.has(x.state) ? ' bad' : ''), text: [t('tasks.state.' + x.state, { who }), workerName(x.worker), t('kinds.' + (x.kind || 'code')), t('tasks.mode.' + x.mode), x.repo, ago(x.ended_at || x.started_at || x.created_at)].join(' · ') }),
       x.dirty ? el('p', { class: 'hint', text: t('tasks.dirty') }) : null,
       x.error ? el('p', { class: 'result bad', text: x.error }) : null,
       x.blocked ? el('p', { class: 'result bad', text: t('tasks.blocked', { who }) }) : null,
@@ -528,9 +569,41 @@ function taskCard(x, on) {
       patch,
       x.state === 'done' && x.mode === 'write' && !x.patch ? el('p', { class: 'hint', text: t('tasks.no_changes', { who }) }) : null,
       u ? el('p', { class: 'hint', text: t('tasks.usage', { who, input: u.input_tokens.toLocaleString(), cached: u.cached_input_tokens.toLocaleString(), output: u.output_tokens.toLocaleString() }) }) : null,
+      x.state === 'pending' && on ? el('label', { class: 'field' }, t('tasks.worker'),
+        workerSelect(S.kinds.find((k) => k.kind === (x.kind || 'code')), x.worker || 'codex', { onchange: (e) => taskAction(x.id, 'assign', e.target, { worker: e.target.value }) })) : null,
       el('div', { class: 'row-actions' }, ...actions)));
 }
+// A request written here. It is kept as one more task, and the dialog to approve it opens right away.
+function showOrder(on) {
+  $('order-form').hidden = !on;
+  const roots = [...new Set([...S.tasks.map((x) => x.repo), ...[...S.projects.values()].map((p) => p.root)])].filter(Boolean);
+  $('order-dirs').replaceChildren(...roots.map((r) => el('option', { value: r })));
+  if (!$('order-worker').options.length) orderKind();
+}
+// Each kind of work starts with the AI chosen in Ajustes. An image is a file: reading is not enough.
+function orderKind() {
+  const kind = S.kinds.find((k) => k.kind === $('order-kind').value);
+  if (!kind) return;
+  $('order-worker').replaceChildren(...workerSelect(kind, kind.choice, {}).childNodes);
+  $('order-worker').value = kind.choice; // moving the options out of their select changes which one is chosen
+  $('order-mode').disabled = kind.kind === 'image';
+  if (kind.kind === 'image') $('order-mode').value = 'write';
+}
+async function sendOrder(e) {
+  e.preventDefault();
+  const btn = $('order-send');
+  btn.disabled = true;
+  try {
+    const r = await localJSON('api/tasks/new', { prompt: $('order-prompt').value, dir: $('order-dir').value, kind: $('order-kind').value, worker: $('order-worker').value, mode: $('order-mode').value });
+    if (r.ok) {
+      $('order-prompt').value = '';
+      await taskAction((await r.json()).id, 'approve', btn);
+    } else toast(await r.text(), true);
+  } catch { toast(t('tasks.error'), true); }
+  btn.disabled = false;
+}
 function renderTasks(on) {
+  showOrder(on);
   const list = $('tasks-list');
   const open = new Set([...list.querySelectorAll('details[open]')].map((d) => d.dataset.more));
   const cards = S.tasks.map((x) => taskCard(x, on));
@@ -1654,6 +1727,7 @@ async function enterSection(kind) {
       break;
     case 'sharing':
       await loadTasks();
+      if (!$('kinds').hidden) checkKinds();
       break;
     case 'doctor':
       $('doctor').hidden = !S.local;
@@ -1684,6 +1758,8 @@ async function init() {
   $('backup-btn').addEventListener('click', backupNow);
   $('notify-on').addEventListener('change', (ev) => saveNotify({ on: ev.target.checked }));
   $('notify-sample').addEventListener('click', () => saveNotify({ sample: true }));
+  $('order-form').addEventListener('submit', sendOrder);
+  $('order-kind').addEventListener('change', orderKind);
   $('sharing-on').addEventListener('change', (ev) => setSharing(ev.target.checked));
   $('doctor-btn').addEventListener('click', () => runDoctor());
   document.querySelectorAll('[data-feedback]').forEach((b) => b.addEventListener('click', () => openFeedback(b.dataset.feedback)));

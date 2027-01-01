@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Faree2002/agent-huddle/internal/gemini"
@@ -47,7 +48,13 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"available": s.Tasks != nil && isLoopback(r), "on": false, "tasks": []tasks.Task{}}
 	if s.Tasks != nil && isLoopback(r) {
 		out["on"], out["tasks"], out["command"] = s.Cfg.TaskSharingEnabled(), s.Tasks.List(), s.MCPCommand
-		out["workers"] = s.Tasks.Workers()
+
+		kinds := []map[string]any{}
+		for _, k := range tasks.Kinds {
+			can := slices.DeleteFunc(slices.Clone(tasks.Names), func(id string) bool { return !tasks.Can(id, k) })
+			kinds = append(kinds, map[string]any{"kind": k, "choice": s.Tasks.Choice(k), "can": can})
+		}
+		out["kinds"] = kinds
 		if s.Gemini != nil {
 			out["gemini"] = s.Gemini.Status()
 		}
@@ -62,6 +69,7 @@ func (s *Server) handleTaskAction(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		ID     string `json:"id"`
 		Action string `json:"action"`
+		Worker string `json:"worker"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&in); err != nil {
 		http.Error(w, "datos inválidos", http.StatusBadRequest)
@@ -72,6 +80,8 @@ func (s *Server) handleTaskAction(w http.ResponseWriter, r *http.Request) {
 		if s.sharingOn(w) {
 			s.taskError(w, s.Tasks.Approve(r.Context(), in.ID))
 		}
+	case "assign":
+		s.taskError(w, s.Tasks.Assign(in.ID, in.Worker))
 	case "reject":
 		s.taskError(w, s.Tasks.Reject(in.ID))
 	case "cancel":
@@ -81,6 +91,25 @@ func (s *Server) handleTaskAction(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "acción desconocida", http.StatusBadRequest)
 	}
+}
+
+// handleTaskNew records a task written in the app window. It starts nothing: the window then asks to
+// approve it, like any other.
+func (s *Server) handleTaskNew(w http.ResponseWriter, r *http.Request) {
+	if !s.localPost(w, r) || !s.tasksReady(w) || !s.sharingOn(w) {
+		return
+	}
+	var in struct{ Prompt, Mode, Dir, Worker, Kind string }
+	if err := json.NewDecoder(io.LimitReader(r.Body, 128<<10)).Decode(&in); err != nil {
+		http.Error(w, "datos inválidos", http.StatusBadRequest)
+		return
+	}
+	t, err := s.Tasks.Order(r.Context(), in.Prompt, in.Mode, in.Dir, in.Worker, in.Kind)
+	if err != nil {
+		s.taskError(w, err)
+		return
+	}
+	writeJSON(w, r, map[string]string{"id": t.ID})
 }
 
 func (s *Server) handleTaskPatch(w http.ResponseWriter, r *http.Request) {
@@ -123,10 +152,35 @@ func (s *Server) handleTasksEnable(w http.ResponseWriter, r *http.Request) {
 	s.taskError(w, s.Cfg.SaveTaskSharing(*in.On))
 }
 
-const enableText = "¿Permitir que Claude proponga tareas para otras IAs?\n\n" +
-	"• Claude las propone desde sus propias sesiones: Agent Huddle no lo inicia.\n" +
+// handleTaskKinds keeps who does a kind of work, when the request names one, and says which of the
+// chosen AIs cannot start now. It starts nothing: each task still waits for the dialog, which names
+// who does it.
+func (s *Server) handleTaskKinds(w http.ResponseWriter, r *http.Request) {
+	if !s.localPost(w, r) || !s.tasksReady(w) {
+		return
+	}
+	var in struct{ Kind, Worker string }
+	if err := json.NewDecoder(io.LimitReader(r.Body, 256)).Decode(&in); err != nil {
+		http.Error(w, "datos inválidos", http.StatusBadRequest)
+		return
+	}
+	if in.Kind != "" || in.Worker != "" {
+		err := tasks.CheckChoice(in.Kind, in.Worker)
+		if err == nil {
+			err = s.Cfg.SaveTaskWorker(in.Kind, in.Worker)
+		}
+		if err != nil {
+			s.taskError(w, err)
+			return
+		}
+	}
+	writeJSON(w, r, map[string]any{"problems": s.Tasks.CheckChoices(r.Context())})
+}
+
+const enableText = "¿Activar las tareas para Codex y Gemini?\n\n" +
+	"• Las escribís vos en Tareas, o las propone Claude desde sus propias sesiones: Agent Huddle no lo inicia.\n" +
 	"• Cada tarea espera tu aprobación en un cuadro como este.\n" +
-	"• Cada tarea gasta uso de la IA que la hace; proponerla, de la sesión de Claude.\n" +
+	"• Cada tarea gasta uso de la IA que la hace; si la propone Claude, también de su sesión.\n" +
 	"• Trabajan en una copia aparte: tu proyecto no cambia.\n" +
 	"• Las IAs se equivocan: revisá los cambios antes de usarlos.\n" +
 	"• Codex puede leer otros archivos de esta PC y usar la red.\n" +
@@ -217,12 +271,12 @@ func (s *Server) handleTaskPropose(w http.ResponseWriter, r *http.Request) {
 	if !s.fromClaude(w, r) {
 		return
 	}
-	var in struct{ Title, Prompt, Mode, Dir, Worker string }
+	var in struct{ Title, Prompt, Mode, Dir, Worker, Kind string }
 	if err := json.NewDecoder(io.LimitReader(r.Body, 128<<10)).Decode(&in); err != nil {
 		http.Error(w, "datos inválidos", http.StatusBadRequest)
 		return
 	}
-	t, err := s.Tasks.Propose(r.Context(), in.Title, in.Prompt, in.Mode, in.Dir, in.Worker)
+	t, err := s.Tasks.Propose(r.Context(), in.Title, in.Prompt, in.Mode, in.Dir, in.Worker, in.Kind)
 	if err != nil {
 		s.taskError(w, err)
 		return
@@ -239,6 +293,9 @@ func (s *Server) handleTaskResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t, err := s.Tasks.Get(r.PathValue("id"))
+	if err == nil && t.FromApp { // between the user and its worker
+		err = tasks.ErrNotFound
+	}
 	if err != nil {
 		s.taskError(w, err)
 		return

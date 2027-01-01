@@ -37,7 +37,7 @@ It uses no AI model to supervise: it listens to the [hooks](https://code.claude.
 - **Maintenance without a terminal**: in Settings you can back up the history, go back to a copy and check the installation. Before repairing anything it shows what will change and asks you to confirm.
 - **Multi-provider ready**: the core works on canonical events and each AI plugs in through an adapter with a conformance test kit. It reads Claude Code and, experimentally, Codex, Gemini CLI and GitHub Copilot CLI. Connect each one with a button in Settings → Providers (or with `huddle install-hooks --provider codex`, `gemini-cli` or `copilot-cli`), no account needed; Codex also asks you to approve it: in its app, under Settings → Hooks; in the terminal, with `/hooks`. Gemini and Copilot wait for each hook, so every step may take a few tenths of a second longer.
 - **Usage limits**: shows what each tool reports, with no estimates. Codex is checked with a button (or `huddle limits codex`); the Claude Code percentage (Pro, Max and Ultra plans) is turned on with `huddle limits claude on`, which uses its status line only if you do not have your own.
-- **Task sharing (optional, experimental, Windows)**: Claude proposes tasks from its own sessions and you approve each one in a Windows dialog. Agent Huddle does not start Claude. Codex does each task in a separate copy of the project (or Gemini, if you turn it on: Agent Huddle downloads Google's official program and you only sign in), and you see the answer and the changes on the **Tasks** screen. It never applies or pushes them. Off by default: turn it on in Settings → Task sharing.
+- **Task sharing (optional, experimental, Windows)**: you write a task for Codex or Gemini, or Claude proposes it from its own sessions, and you approve each one in a Windows dialog. Agent Huddle does not start Claude. Codex does each task in a separate copy of the project (or Gemini, if you turn it on: Agent Huddle downloads Google's official program and you only sign in). You choose which one does code, text and images (images, only Codex), and you see the answer and the changes on the **Tasks** screen. It never applies or pushes them. Off by default: turn it on in Settings → Task sharing.
 
 ## Install (Windows)
 
@@ -65,7 +65,7 @@ Claude Code ──async hook (exec, no shell)──► huddle hook ──► 127
                                                  └── Huddle closed ──► spool ──┘
 ```
 
-Hooks are asynchronous, print nothing and always exit 0, so Claude's behavior is unchanged. No `prompt` or `agent` hooks are used. The only exception to "no extra tokens" is task sharing, which is off by default: proposing a task uses the Claude session that proposes it, and each task you approve uses the account of the AI that does it.
+Hooks are asynchronous, print nothing and always exit 0, so Claude's behavior is unchanged. No `prompt` or `agent` hooks are used. The only exception to "no extra tokens" is task sharing, which is off by default: each task you approve uses the account of the AI that does it and, if Claude proposed it, its session too.
 
 ## Independent project
 
