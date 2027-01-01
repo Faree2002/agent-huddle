@@ -119,14 +119,6 @@
   <section class="screen" data-screen="tasks" aria-labelledby="tasks-title" hidden>
     <h1 class="screen-title" id="tasks-title" tabindex="-1" data-i18n="tasks.title">Tareas</h1>
     <p class="hint" data-i18n="tasks.hint">Nada empieza sin tu aprobación. Se trabaja en una copia: tu proyecto no cambia. Las IAs se equivocan: revisá los cambios antes de usarlos.</p>
-    <form id="plan-form" class="plan-form" aria-labelledby="plan-new" hidden>
-      <h2 class="sub-title" id="plan-new" data-i18n="plans.new">Nuevo pedido</h2>
-      <label class="field"><span data-i18n="plans.prompt">¿Qué querés hacer?</span><textarea id="plan-prompt" rows="4" maxlength="8000" required></textarea></label>
-      <label class="field"><span data-i18n="plans.dir">Carpeta del proyecto</span><input type="text" id="plan-dir" list="plan-dirs" autocomplete="off" spellcheck="false" required></label>
-      <datalist id="plan-dirs"></datalist>
-      <p class="hint" data-i18n="plans.roles">Claude administra y Codex trabaja, o Gemini si lo activaste. Claude lee el último commit del proyecto y divide el pedido; armar el plan ya gasta uso de la cuenta, la clave o el proveedor que tengas en Claude Code. Si no es tu plan de Claude, se te pregunta antes.</p>
-      <button type="submit" class="btn primary" id="plan-start" data-i18n="plans.start">Armar el plan</button>
-    </form>
     <ul id="tasks-list" class="rows"></ul>
   </section>
 
@@ -171,11 +163,11 @@
 
         <section class="settings-section" data-section="reparto" data-kind="sharing" aria-labelledby="sharing-title" hidden>
           <h2 class="section-title" id="sharing-title" tabindex="-1" data-i18n="settings.sharing">Reparto de tareas</h2>
-          <p data-i18n="sharing.text">Escribís un pedido en la pantalla Tareas, Claude lo divide y Codex o Gemini hacen cada parte en una copia aparte del proyecto. Nada empieza sin tu aprobación, y Agent Huddle nunca aplica ni sube los cambios. Claude también puede proponerte tareas desde sus propias sesiones.</p>
-          <p data-i18n="sharing.cost">A diferencia del resto de Agent Huddle, esto gasta uso de la cuenta, la clave o el proveedor que tengas en Claude Code y de la IA que hace cada tarea. Codex puede leer otros archivos de esta PC y usar la red.</p>
-          <p class="hint" data-i18n="sharing.independent">Agent Huddle es un proyecto independiente: no es de Anthropic, OpenAI, Google ni GitHub, ni está avalado por esas empresas. Cada IA trabaja con su programa oficial y con tu propia cuenta, clave o proveedor. El uso corre por tu cuenta y se rige por tus términos con cada empresa.</p>
+          <p data-i18n="sharing.text">Claude te propone tareas desde sus propias sesiones, y Codex o Gemini hacen cada una en una copia aparte del proyecto. Agent Huddle no inicia Claude. Nada empieza sin tu aprobación, y Agent Huddle nunca aplica ni sube los cambios.</p>
+          <p data-i18n="sharing.cost">A diferencia del resto de Agent Huddle, esto gasta uso: de la sesión de Claude que propone la tarea y de la IA que la hace. Codex puede leer otros archivos de esta PC y usar la red.</p>
+          <p class="hint" data-i18n="sharing.independent">Agent Huddle es un proyecto independiente: no es de Anthropic, OpenAI, Google ni GitHub, ni está avalado por esas empresas. Cada IA trabaja con su programa oficial y con tu propia cuenta. El uso corre por tu cuenta y se rige por tus términos con cada empresa.</p>
           <div id="sharing" class="maint" hidden>
-            <label class="check"><input type="checkbox" id="sharing-on"> <span data-i18n="sharing.on">Permitir que Claude reparta tareas</span></label>
+            <label class="check"><input type="checkbox" id="sharing-on"> <span data-i18n="sharing.on">Permitir que Claude proponga tareas</span></label>
             <div id="gemini" hidden>
               <h3 class="sub-title" data-i18n="gemini.title">Usar también Gemini (opcional)</h3>
               <p class="hint" data-i18n="gemini.text">Agent Huddle baja el programa oficial de Google (337 MB) y vos solo iniciás sesión en el navegador. El cupo gratuito es chico: alcanza para pocas tareas por semana.</p>
@@ -186,7 +178,7 @@
               <div class="row-actions" id="gemini-actions"></div>
             </div>
             <div id="sharing-connect" hidden>
-              <h3 class="sub-title" data-i18n="sharing.connect">Que Claude proponga tareas desde sus sesiones (opcional)</h3>
+              <h3 class="sub-title" data-i18n="sharing.connect">Conectar Claude</h3>
               <p class="hint" data-i18n="sharing.connect_text">Ejecutá esto una sola vez en una terminal y abrí una sesión nueva de Claude. Para darle tareas a Codex, tiene que estar instalado y con la sesión iniciada.</p>
               <pre class="code" id="sharing-command" tabindex="0"></pre>
             </div>

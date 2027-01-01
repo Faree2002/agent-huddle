@@ -44,10 +44,10 @@ func (s *Server) taskError(w http.ResponseWriter, err error) {
 
 // handleTasks lists the tasks for the app window. Their text is content, so a phone never gets it.
 func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
-	out := map[string]any{"available": s.Tasks != nil && isLoopback(r), "on": false, "tasks": []tasks.Task{}, "plans": []tasks.Plan{}}
+	out := map[string]any{"available": s.Tasks != nil && isLoopback(r), "on": false, "tasks": []tasks.Task{}}
 	if s.Tasks != nil && isLoopback(r) {
 		out["on"], out["tasks"], out["command"] = s.Cfg.TaskSharingEnabled(), s.Tasks.List(), s.MCPCommand
-		out["plans"], out["workers"] = s.Tasks.Plans(), s.Tasks.Workers()
+		out["workers"] = s.Tasks.Workers()
 		if s.Gemini != nil {
 			out["gemini"] = s.Gemini.Status()
 		}
@@ -123,9 +123,10 @@ func (s *Server) handleTasksEnable(w http.ResponseWriter, r *http.Request) {
 	s.taskError(w, s.Cfg.SaveTaskSharing(*in.On))
 }
 
-const enableText = "¿Permitir que Claude reparta tareas a otras IAs?\n\n" +
-	"• Cada tarea o plan espera tu aprobación en un cuadro como este.\n" +
-	"• Gasta uso de la cuenta, la clave o el proveedor que tengas en Claude Code y de la IA que hace cada tarea.\n" +
+const enableText = "¿Permitir que Claude proponga tareas para otras IAs?\n\n" +
+	"• Claude las propone desde sus propias sesiones: Agent Huddle no lo inicia.\n" +
+	"• Cada tarea espera tu aprobación en un cuadro como este.\n" +
+	"• Cada tarea gasta uso de la IA que la hace; proponerla, de la sesión de Claude.\n" +
 	"• Trabajan en una copia aparte: tu proyecto no cambia.\n" +
 	"• Las IAs se equivocan: revisá los cambios antes de usarlos.\n" +
 	"• Codex puede leer otros archivos de esta PC y usar la red.\n" +
@@ -187,6 +188,14 @@ const geminiText = "¿Usar Gemini para algunas tareas?\n\n" +
 	"• El cupo gratuito es chico: alcanza para pocas tareas por semana.\n" +
 	"• Cada tarea sigue esperando tu aprobación.\n\n" +
 	"Se apaga o se borra cuando quieras, en Ajustes."
+
+func (s *Server) sharingOn(w http.ResponseWriter) bool {
+	if !s.Cfg.TaskSharingEnabled() {
+		http.Error(w, "el reparto de tareas está apagado", http.StatusConflict)
+		return false
+	}
+	return true
+}
 
 // fromClaude admits only `huddle mcp` running on this PC.
 func (s *Server) fromClaude(w http.ResponseWriter, r *http.Request) bool {

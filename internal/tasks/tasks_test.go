@@ -30,10 +30,6 @@ func TestMain(m *testing.M) {
 		fakeGemini(kind)
 		os.Exit(0)
 	}
-	if kind := os.Getenv("HUDDLE_FAKE_CLAUDE"); kind != "" && slices.Contains(os.Args, "-p") {
-		fakeClaude(kind)
-		os.Exit(0)
-	}
 	os.Exit(m.Run())
 }
 
@@ -430,5 +426,20 @@ func TestCodexArgsKeepTheSandbox(t *testing.T) {
 	env := strings.Join(codexEnv([]string{"CODEX_API_KEY=k", "GIT_DIR=x", "CODEX_HOME=h"}), " ")
 	if env != "CODEX_HOME=h "+EnvMarker+"=1 NoDefaultCurrentDirectoryInExePath=1" {
 		t.Error(env)
+	}
+}
+
+func used(pct float64) func(context.Context) (*limits.Reading, error) {
+	return func(context.Context) (*limits.Reading, error) {
+		return &limits.Reading{Windows: []limits.Window{{Minutes: 300, UsedPercent: pct}}}, nil
+	}
+}
+
+// A reading from before the reset says nothing about today.
+func TestRenewedLimitIsIgnored(t *testing.T) {
+	now := time.Now()
+	old := &limits.Reading{Reached: true, Windows: []limits.Window{{Minutes: 300, UsedPercent: 100, ResetsAt: now.Unix() - 1}}}
+	if exhausted(old, now) || describe(old) != "sin datos" {
+		t.Errorf("%v %s", exhausted(old, now), describe(old))
 	}
 }

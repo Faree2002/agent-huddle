@@ -38,7 +38,7 @@ No usa modelos de IA para supervisar: escucha los [hooks](https://code.claude.co
 - **Mantenimiento sin terminal**: en Ajustes podés hacer una copia del historial, volver a una y revisar la instalación. Antes de reparar algo te muestra qué va a cambiar y te pide confirmación.
 - **Preparado para varios proveedores**: el núcleo trabaja con eventos canónicos y cada IA entra por un adaptador con su kit de pruebas de conformidad. Lee Claude Code y, en forma experimental, Codex, Gemini CLI y GitHub Copilot CLI. Cada una se conecta con un botón en Ajustes → Proveedores (o con `huddle install-hooks --provider codex`, `gemini-cli` o `copilot-cli`), sin poner ninguna cuenta; Codex además pide aprobarlo: en su app, en Ajustes → Hooks; en la terminal, con `/hooks`. Gemini y Copilot esperan a cada hook, así que cada paso puede tardar unas décimas de segundo más.
 - **Límites de uso**: muestra lo que informa cada herramienta, sin estimar. Codex se consulta con un botón (o `huddle limits codex`); el porcentaje de Claude Code (planes Pro, Max y Ultra) se activa con `huddle limits claude on`, que usa su barra de estado solo si no tenés una propia.
-- **Reparto de tareas (opcional, experimental, Windows)**: escribís un pedido en la pantalla **Tareas**, Claude lo divide y vos cambiás lo que quieras y aprobás el plan en un cuadro de Windows. Codex hace cada parte en una copia aparte del proyecto (o Gemini, si lo activás: Agent Huddle baja el programa oficial de Google y solo iniciás sesión) y ves las respuestas, los cambios y un informe. Claude también puede proponerte tareas desde sus propias sesiones. Nunca los aplica ni los sube. Viene apagado: se enciende en Ajustes → Reparto de tareas.
+- **Reparto de tareas (opcional, experimental, Windows)**: Claude te propone tareas desde sus propias sesiones y vos aprobás cada una en un cuadro de Windows. Agent Huddle no inicia Claude. Codex hace cada tarea en una copia aparte del proyecto (o Gemini, si lo activás: Agent Huddle baja el programa oficial de Google y solo iniciás sesión) y ves la respuesta y los cambios en la pantalla **Tareas**. Nunca los aplica ni los sube. Viene apagado: se enciende en Ajustes → Reparto de tareas.
 
 <table>
 <tr>
@@ -68,7 +68,7 @@ Claude Code ──hook async (exec, sin shell)──► huddle hook ──► 12
                                                   └── si Huddle está cerrado ──► spool ──┘
 ```
 
-- **Cero tokens y sin efectos en Claude:** no llama a ningún modelo; los hooks son asíncronos, no producen salida y siempre terminan bien. La única excepción es el reparto de tareas, que viene apagado: el plan y el informe gastan uso de la cuenta, la clave o el proveedor que tengas en Claude Code, igual que las tareas que Claude propone desde sus sesiones, y cada tarea que aprobás gasta de la IA que la hace.
+- **Cero tokens y sin efectos en Claude:** no llama a ningún modelo; los hooks son asíncronos, no producen salida y siempre terminan bien. La única excepción es el reparto de tareas, que viene apagado: proponer una tarea gasta uso de la sesión de Claude que la propone, y cada tarea que aprobás gasta de la IA que la hace.
 - **Solo metadatos, solo en tu PC:** herramienta, archivo, comando recortado y con secretos redactados, resultado y duración. Nunca el contenido de archivos ni las salidas. Se borran a los 30 días.
 - **Seguro por defecto:** la ingesta solo acepta conexiones locales con token; CSP estricta; el modo celular pide código y bloquea intentos repetidos.
 - **Probado:** tests con `-race`, `go vet`, staticcheck y un kit de conformidad para adaptadores en cada push. Compatible con Claude Code 2.1.325 y 2.1.332; Codex 0.154.0, Gemini CLI 0.45.2 y Copilot CLI 1.0.69 (experimentales).
@@ -77,7 +77,7 @@ Claude Code ──hook async (exec, sin shell)──► huddle hook ──► 12
 
 ## Proyecto independiente
 
-Agent Huddle es un proyecto independiente: no es de Anthropic, OpenAI, Google ni GitHub, ni está avalado por esas empresas. Cada IA trabaja con su programa oficial y con tu propia cuenta, clave o proveedor. El uso corre por tu cuenta y se rige por tus términos con cada empresa. Claude y Claude Code son marcas de Anthropic; los demás nombres son marcas de sus dueños.
+Agent Huddle es un proyecto independiente: no es de Anthropic, OpenAI, Google ni GitHub, ni está avalado por esas empresas. Cada IA trabaja con su programa oficial y con tu propia cuenta. El uso corre por tu cuenta y se rige por tus términos con cada empresa. Claude y Claude Code son marcas de Anthropic; los demás nombres son marcas de sus dueños.
 
 ## Licencia
 
