@@ -346,7 +346,7 @@
   "help.button": "Ayuda",
   "help.title": "Cómo leer Agent Huddle",
   "help.intro": "Cada personaje de la mesa es una sesión de un agente (Claude Code, Codex, Gemini CLI o Copilot CLI) abierta en tu PC. Agent Huddle escucha lo que hace cada una (sin gastar tokens) y te avisa cuando algo necesita tu atención.",
-  "help.go": "«Ir a la sesión» trae al frente la ventana donde corre esa sesión (la terminal o VS Code) para que respondas ahí.",
+  "help.go": "«Ir a la sesión» abre esa sesión en la app de Claude o trae al frente la ventana donde corre (la terminal o VS Code) para que respondas ahí.",
   "help.observe": "Agent Huddle solo observa: no aprueba permisos ni escribe en las sesiones.",
   "maint.title": "Copia de seguridad",
   "maint.text": "Guarda una copia del historial en esta PC. Podés volver a una copia cuando quieras.",

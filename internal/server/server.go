@@ -563,7 +563,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 			if revoked != nil && !s.LAN.authed(r) { // safety net for non-loopback streams
 				return
 			}
-			fmt.Fprint(w, ": ping\n\n")
+			fmt.Fprint(w, "event: ping\ndata: 1\n\n") // an event, so the page can tell a dead connection
 			fl.Flush()
 		case msg, ok := <-ch:
 			if !ok {
@@ -730,7 +730,7 @@ func (s *Server) checkLiveness() {
 		if now.UnixNano()-ls.LastEventAt < s.LostGrace.Nanoseconds() {
 			continue
 		}
-		if proc.Check(ls.PID) == proc.Gone {
+		if proc.Check(ls.PID) == proc.Gone || proc.StartedAfter(ls.PID, time.Unix(0, ls.LastEventAt)) {
 			if err := s.Store.MarkLost(id, now); err == nil {
 				s.Log.Printf("sesión %s: el proceso %d ya no existe (sin SessionEnd)", short(id), ls.PID)
 				s.broadcastSession(id, 0)

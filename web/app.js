@@ -7,6 +7,7 @@
 import { parseIds, withId, withoutId, noticeKey, keepCurrent, splitNotices } from './dismiss.js';
 import { seatPlan, seatAngles, figure, head } from './ronda.js';
 import { plain } from './text.js';
+import { syncer, follow } from './live.js';
 
 const S = {
   cmd: 'huddle', // how to run it from a terminal; api/providers says it
@@ -267,10 +268,10 @@ function renderUpdatesSection() {
   if (st.state === 'available') actions.push(btn('install', 'update.install', 'btn primary'), btn('postpone', 'update.postpone'));
   if (st.state === 'disabled') actions.push(btn('enable', 'updates.enable'));
   else if (st.state !== 'installing') actions.push(btn('disable', 'update.disable', 'btn ghost'));
-  box.replaceChildren(
+  box.replaceChildren(...[
     st.current ? el('p', { text: t('updates.current', { version: st.current }) }) : null,
     el('p', { class: 'hint', text: t('updates.state.' + st.state, { version: st.version || '' }) }),
-    actions.length ? el('div', { class: 'row-actions' }, actions) : null);
+    actions.length ? el('div', { class: 'row-actions' }, actions) : null].filter(Boolean));
 }
 async function updateAction(action) {
   const buttons = () => document.querySelectorAll('[data-update-action]');
@@ -287,11 +288,21 @@ async function updateAction(action) {
     buttons().forEach((b) => { b.disabled = false; });
   }
 }
+const sync = syncer({
+  async fetchSnapshot() {
+    const r = await fetch('api/snapshot', { cache: 'no-store' });
+    if (r.status === 401) { location.href = 'login'; return null; }
+    if (!r.ok) throw new Error('snapshot ' + r.status);
+    return r.json();
+  },
+  replace: replaceAll,
+  apply: applyUpdate,
+});
 async function loadSnapshot() {
-  const r = await fetch('api/snapshot', { cache: 'no-store' });
-  if (r.status === 401) { location.href = 'login'; return; }
-  if (!r.ok) throw new Error('snapshot ' + r.status);
-  const snap = await r.json();
+  await sync.load();
+  refreshDetailEvents().catch(console.error);
+}
+function replaceAll(snap) {
   S.skewMs = snap.now / 1e6 - Date.now();
   S.projects = new Map(snap.projects.map((p) => [p.project_id, p]));
   S.sessions = new Map(snap.sessions.map((s) => [s.session_id, s]));
@@ -327,18 +338,13 @@ function applyUpdate(m) {
   forgetEndedNotices();
   scheduleRender();
 }
-function connect() {
-  setConn('connecting');
-  const es = new EventSource('api/stream');
-  let resync = true;
-  es.addEventListener('hello', async () => {
-    setConn('live');
-    if (resync) { resync = false; try { await loadSnapshot(); } catch (e) { console.error(e); } }
-  });
-  es.onmessage = (ev) => { try { applyUpdate(JSON.parse(ev.data)); } catch (e) { console.error(e); } };
-  es.onerror = () => { setConn('down'); resync = true; };
-  es.addEventListener('open', () => { resync = true; });
-}
+const connect = () => follow({
+  open: () => new EventSource('api/stream'),
+  onState: setConn,
+  onUpdate: sync.update,
+  resync: () => Promise.all([loadSnapshot(), loadTasks()]),
+  probe: loadSnapshot,
+});
 function setConn(state) {
   S.conn = state;
   const c = $('conn');
@@ -1244,6 +1250,36 @@ function renderDetailLive() {
       el('div', { class: 'agent-list done' }, done.map((a) => row(a, el('span', { class: 'agent-done' },
         el('span', { class: 'meta', text: doneText(a) }),
         a.last_message ? el('span', { class: 'agent-result', text: plain(a.last_message), title: plain(a.last_message) }) : null))))) : null].filter(Boolean));
+  renderDetailData(s);
+}
+// The last message and the technical data, redrawn only when they change: the text may be selected.
+function renderDetailData(s) {
+  const { sid, aid } = S.detail;
+  const a = S.agents.get(`${sid}|${aid}`);
+  const p = S.projects.get(s.project_id);
+  const kv = (k, v, mono) => [el('dt', { text: t(k) }), el('dd', { class: mono ? 'mono' : '', text: v || t('common.none') })];
+  const parent = a?.parent_agent_id ? S.agents.get(`${sid}|${a.parent_agent_id}`) : null;
+  const put = (id, nodes) => {
+    const box = $(id);
+    const sig = nodes.map((n) => n.textContent).join('\n');
+    if (!box || box.dataset.sig === sig) return;
+    box.dataset.sig = sig;
+    box.hidden = !nodes.length;
+    box.replaceChildren(...nodes);
+  };
+  const msg = plain(a?.last_message || '');
+  put('detail-message', msg ? [el('h2', { text: t('detail.last_message', { name: agentName(a) }) }), el('div', { class: 'msg', text: msg })] : []);
+  put('detail-data', [
+    kv('detail.project', p ? `${projectName(p)} (${p.root})` : ''),
+    kv('detail.cwd', s.cwd, true),
+    kv('detail.branch', s.branch ? `${s.branch}${s.is_worktree ? ' · ' + t('chip.worktree') : ''}` : ''),
+    kv('detail.mode', s.permission_mode),
+    a ? kv('detail.parent', parent ? `${agentName(parent)} — ${t('prov.' + (a.parent_provenance || (a.parent_confirmed ? 'confirmed' : 'inferred')))}` : '') : null,
+    a ? kv('detail.counts_label', t('detail.counts', { tools: a.tool_count, errors: a.error_count })) : null,
+    kv('detail.session_id', s.session_id, true),
+    a ? kv('detail.agent_id', a.agent_id, true) : null,
+    kv('detail.pid', s.claude_pid ? String(s.claude_pid) : '', true),
+    kv('detail.transcript', a?.transcript_path || s.transcript_path, true)].filter(Boolean).flat());
 }
 // What a finished subagent did, how long it took and when it ended. One that left no start time of
 // its own (a summary, for example) has no duration to show.
@@ -1266,38 +1302,27 @@ function renderDetail() {
   const { sid, aid } = S.detail;
   const s = S.sessions.get(sid);
   const a = S.agents.get(`${sid}|${aid}`);
-  const p = S.projects.get(s?.project_id);
-  const kv = (k, v, mono) => [el('dt', { text: t(k) }), el('dd', { class: mono ? 'mono' : '', text: v || t('common.none') })];
   const sections = [el('div', { id: 'detail-live', class: 'detail-live' })];
   if (a) {
     const alias = el('input', { type: 'text', value: a.alias || '', maxlength: 60, placeholder: agentName({ ...a, alias: '' }) });
     const role = el('input', { type: 'text', value: a.role || '', maxlength: 60 });
     const saved = el('span', { class: 'meta' });
     const save = el('button', { class: 'btn', type: 'button', text: t('common.save'), onclick: async () => {
-      const r = await fetch('api/agents/label', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: a.session_id, agent_id: a.agent_id, alias: alias.value, role: role.value }) });
-      saved.textContent = r.ok ? t('common.saved') : 'error ' + r.status;
+      let ok = false;
+      try {
+        ok = (await fetch('api/agents/label', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session_id: a.session_id, agent_id: a.agent_id, alias: alias.value, role: role.value }) })).ok;
+      } catch { /* told below */ }
+      saved.textContent = t(ok ? 'common.saved' : 'notify.error');
     } });
     sections.push(
-      a.last_message ? el('section', {}, el('h2', { text: t('detail.last_message', { name: agentName(a) }) }), el('div', { class: 'msg', text: plain(a.last_message) })) : null,
+      el('section', { id: 'detail-message', hidden: true }),
       el('section', {}, el('h2', { text: t('detail.events', { name: agentName(a) }) }), el('ol', { class: 'timeline flat', id: 'detail-events' })),
       el('section', {}, el('h2', { text: t('detail.labels') }), el('p', { class: 'hint', text: t('detail.labels_hint') }),
         el('div', { class: 'form-row' }, el('label', {}, t('detail.alias'), alias), el('label', {}, t('detail.role'), role), save, saved)));
   }
-  const parent = a?.parent_agent_id ? S.agents.get(`${sid}|${a.parent_agent_id}`) : null;
   sections.push(el('details', { class: 'more' }, el('summary', { text: t('detail.technical') }),
-    el('dl', { class: 'kv' },
-      kv('detail.project', p ? `${projectName(p)} (${p.root})` : ''),
-      kv('detail.cwd', s?.cwd, true),
-      kv('detail.branch', s?.branch ? `${s.branch}${s.is_worktree ? ' · ' + t('chip.worktree') : ''}` : ''),
-      kv('detail.mode', s?.permission_mode),
-      a ? kv('detail.parent', parent ? `${agentName(parent)} — ${t('prov.' + (a.parent_provenance || (a.parent_confirmed ? 'confirmed' : 'inferred')))}` : '') : null,
-      a ? kv('detail.counts_label', t('detail.counts', { tools: a.tool_count, errors: a.error_count })) : null,
-      kv('detail.session_id', s?.session_id, true),
-      a ? kv('detail.agent_id', a.agent_id, true) : null,
-      kv('detail.pid', s?.claude_pid ? String(s.claude_pid) : '', true),
-      kv('detail.transcript', a?.transcript_path || s?.transcript_path, true)),
-    providerSection(s)));
+    el('dl', { class: 'kv', id: 'detail-data' }), providerSection(s)));
   $('detail-body').replaceChildren(...sections.filter(Boolean));
   renderDetailLive();
 }

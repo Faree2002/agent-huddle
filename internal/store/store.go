@@ -88,7 +88,7 @@ func Open(path string, resolver *projects.Resolver, opts ...Option) (*Store, err
 			return nil, err
 		}
 	}
-	dsn := "file:" + path + dsnPragmas
+	dsn := fileURI(path) + dsnPragmas
 	if path == ":memory:" {
 		dsn = ":memory:"
 	}
@@ -113,13 +113,19 @@ func Open(path string, resolver *projects.Resolver, opts ...Option) (*Store, err
 	return &Store{db: db, resolver: resolver, schema: SchemaVersion, Recovered: recovered}, nil
 }
 
+// fileURI is the address of a database file. SQLite reads it as a URI, where these mean something
+// else, and a folder can have them in its name.
+func fileURI(path string) string {
+	return "file:" + strings.NewReplacer("%", "%25", "#", "%23", "?", "%3f").Replace(path)
+}
+
 // OpenReadOnly opens the database for diagnostics: no migration, no backup, no writes. The
 // schema may be older than SchemaVersion (see SchemaVersion method); queries may then fail.
 func OpenReadOnly(path string) (*Store, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(5000)&_pragma=query_only(1)")
+	db, err := sql.Open("sqlite", fileURI(path)+"?mode=ro&_pragma=busy_timeout(5000)&_pragma=query_only(1)")
 	if err != nil {
 		return nil, err
 	}
@@ -546,11 +552,15 @@ func (a *applier) rules(fresh bool) error {
 	}
 
 	clearTool := `current_tool='',current_tool_use_id='',current_detail=''`
+	noLoop := `,consecutive_failures=0,last_failed_tool=''` // failures only make a loop within one turn
 	switch e.Type {
 	case core.SessionStarted:
-		return a.setState(e.AgentID, StateIdle, clearTool+`,error_type=''`)
+		if strOf(d, "source") == "compact" {
+			return nil // the context was compacted, often in the middle of a turn that goes on
+		}
+		return a.setState(e.AgentID, StateIdle, clearTool+noLoop+`,error_type=''`)
 	case core.TurnStarted:
-		return a.setState(e.AgentID, StateWorking, clearTool+`,error_type=''`)
+		return a.setState(e.AgentID, StateWorking, clearTool+noLoop+`,error_type=''`)
 	case core.ToolStarted:
 		st := StateTool
 		if e.ToolCategory == core.ToolUserQuestion {
@@ -599,12 +609,12 @@ func (a *applier) rules(fresh bool) error {
 				return err
 			}
 		}
-		return a.setState(e.AgentID, StateIdle, clearTool+`,last_message=?`, strOf(d, "last_message"))
+		return a.setState(e.AgentID, StateIdle, clearTool+noLoop+`,last_message=?`, strOf(d, "last_message"))
 	case core.TurnInterrupted:
 		if err := a.resolveRequestsBefore("permission", "closed_without_tool", false, e.HookTS); err != nil {
 			return err
 		}
-		return a.setState(e.AgentID, StateIdle, clearTool)
+		return a.setState(e.AgentID, StateIdle, clearTool+noLoop)
 	case core.TurnFailed:
 		return a.setState(e.AgentID, StateError, clearTool+`,error_type=?,last_message=?`, strOf(d, "error"), strOf(d, "last_message"))
 	case core.AgentIdle:

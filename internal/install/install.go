@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Faree2002/agent-huddle/internal/config"
 	"github.com/Faree2002/agent-huddle/internal/providers/claudecode"
 )
 
@@ -167,7 +168,7 @@ func statusOf(settingsPath string, events []string) (installed []string, missing
 		return nil, nil, false, err
 	}
 	var root map[string]any
-	if err := json.Unmarshal(b, &root); err != nil {
+	if err := json.Unmarshal(config.StripBOM(b), &root); err != nil {
 		return nil, nil, false, fmt.Errorf("%s no es JSON válido: %w", settingsPath, err)
 	}
 	disabled, _ = root["disableAllHooks"].(bool)
@@ -245,8 +246,8 @@ func modifyRoot(settingsPath string, dryRun bool, f func(root, hooks *ordered, r
 		return nil, err
 	}
 	root := &ordered{vals: map[string]json.RawMessage{}}
-	if len(bytes.TrimSpace(orig)) > 0 {
-		if root, err = parseOrdered(orig); err != nil {
+	if text := config.StripBOM(orig); len(bytes.TrimSpace(text)) > 0 {
+		if root, err = parseOrdered(text); err != nil {
 			return nil, fmt.Errorf("%s no es JSON válido (no se modificó nada): %w", settingsPath, err)
 		}
 	}
@@ -453,10 +454,10 @@ func ForeignHooks(settingsPath string) ([]string, error) {
 			Hooks []map[string]any `json:"hooks"`
 		} `json:"hooks"`
 	}
-	if len(bytes.TrimSpace(b)) == 0 {
+	if len(bytes.TrimSpace(config.StripBOM(b))) == 0 {
 		return nil, nil
 	}
-	if err := json.Unmarshal(b, &doc); err != nil {
+	if err := json.Unmarshal(config.StripBOM(b), &doc); err != nil {
 		return nil, fmt.Errorf("%s no es JSON válido: %w", settingsPath, err)
 	}
 	seen := map[string]bool{}

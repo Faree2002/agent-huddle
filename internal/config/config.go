@@ -2,6 +2,7 @@
 package config
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -253,7 +254,7 @@ func Load() (*Config, error) {
 	c := &Config{DataDir: dir, Port: DefaultPort, Listen: "127.0.0.1"}
 	b, err := os.ReadFile(filepath.Join(dir, "config.json"))
 	if err == nil {
-		if err := json.Unmarshal(b, c); err != nil {
+		if err := json.Unmarshal(StripBOM(b), c); err != nil {
 			return nil, fmt.Errorf("config.json inválido: %w", err)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -306,6 +307,10 @@ func (c *Config) TokenPath() string { return filepath.Join(c.DataDir, "token") }
 func (c *Config) IngestURL() string {
 	return fmt.Sprintf("http://127.0.0.1:%d/api/ingest", c.Port)
 }
+
+// StripBOM removes the mark that Windows PowerShell and Notepad may put at the start of a UTF-8 file.
+// JSON does not allow it.
+func StripBOM(b []byte) []byte { return bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")) }
 
 // EnsureDirs creates the data and spool directories with user-only permissions.
 func (c *Config) EnsureDirs() error {
