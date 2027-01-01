@@ -1,4 +1,4 @@
-// Package tasks hands tasks to Codex or Gemini, the workers. The user writes them in the app, or Claude
+// Package tasks hands tasks to the workers: Codex, Gemini or, for images, Nano Banana. The user writes them in the app, or Claude
 // proposes them from its own sessions: this app never starts it. Nothing runs until the user says yes in a
 // dialog of the app. They work in their own copy of the project (a Git worktree) and nothing here
 // merges, pushes or applies its changes.
@@ -63,27 +63,29 @@ type Usage struct {
 
 // Task is one proposal and what became of it.
 type Task struct {
-	ID        string `json:"id"`
-	State     string `json:"state"`
-	Mode      string `json:"mode"`
-	Title     string `json:"title"`
-	Prompt    string `json:"prompt"`
-	Worker    string `json:"worker,omitempty"`   // empty in the tasks of earlier versions: Codex
-	Kind      string `json:"kind,omitempty"`     // empty in the tasks of earlier versions: Code
-	FromApp   bool   `json:"from_app,omitempty"` // written in the app, not proposed by Claude
-	Repo      string `json:"repo"`
-	Base      string `json:"base"`  // commit the copy starts from
-	Dirty     bool   `json:"dirty"` // the project had uncommitted changes, which the copy lacks
-	CreatedAt int64  `json:"created_at"`
-	StartedAt int64  `json:"started_at,omitempty"`
-	EndedAt   int64  `json:"ended_at,omitempty"`
-	Summary   string `json:"summary,omitempty"`
-	Error     string `json:"error,omitempty"`
-	Stat      string `json:"stat,omitempty"` // git diff --stat
-	Patch     string `json:"patch,omitempty"`
-	Usage     *Usage `json:"usage,omitempty"`
-	Blocked   bool   `json:"blocked,omitempty"` // some command could not run in the sandbox
-	GitDir    string `json:"git_dir,omitempty"` // of the copy, noted before the worker could touch it
+	ID        string  `json:"id"`
+	State     string  `json:"state"`
+	Mode      string  `json:"mode"`
+	Title     string  `json:"title"`
+	Prompt    string  `json:"prompt"`
+	Worker    string  `json:"worker,omitempty"`   // empty in the tasks of earlier versions: Codex
+	Kind      string  `json:"kind,omitempty"`     // empty in the tasks of earlier versions: Code
+	FromApp   bool    `json:"from_app,omitempty"` // written in the app, not proposed by Claude
+	Repo      string  `json:"repo"`
+	Base      string  `json:"base"`  // commit the copy starts from
+	Dirty     bool    `json:"dirty"` // the project had uncommitted changes, which the copy lacks
+	CreatedAt int64   `json:"created_at"`
+	StartedAt int64   `json:"started_at,omitempty"`
+	EndedAt   int64   `json:"ended_at,omitempty"`
+	Summary   string  `json:"summary,omitempty"`
+	Error     string  `json:"error,omitempty"`
+	Stat      string  `json:"stat,omitempty"` // git diff --stat
+	Patch     string  `json:"patch,omitempty"`
+	Image     string  `json:"image,omitempty"` // the picture Nano Banana made, apart from the copy
+	Usage     *Usage  `json:"usage,omitempty"`
+	USD       float64 `json:"usd,omitempty"`     // estimated cost; only Nano Banana charges by use
+	Blocked   bool    `json:"blocked,omitempty"` // some command could not run in the sandbox
+	GitDir    string  `json:"git_dir,omitempty"` // of the copy, noted before the worker could touch it
 }
 
 // Closed reports whether nothing else will happen to the task by itself.
@@ -114,6 +116,8 @@ type Manager struct {
 	Timeout time.Duration
 	// Gemini is the other worker; nil when it is not available.
 	Gemini GeminiTool
+	// Images is Nano Banana; nil when it is not available.
+	Images ImageTool
 	// Choose returns who the user wants for a kind of work, empty when they have not chosen.
 	Choose func(kind string) string
 	// OnChange runs after every change, without the lock.
@@ -551,11 +555,11 @@ func (m *Manager) Patch(id string) ([]byte, error) {
 	return os.ReadFile(m.path(id, "changes.patch"))
 }
 
-// Prune forgets the closed tasks older than cut. Those with changes stay until the user discards
+// Prune forgets the closed tasks older than cut. Those with changes or an image stay until the user discards
 // them.
 func (m *Manager) Prune(ctx context.Context, cut time.Time) {
 	for _, t := range m.List() {
-		if t.Closed() && t.EndedAt < cut.UnixNano() && (t.Mode == Read || t.StartedAt == 0 || (t.State == Done && t.Patch == "")) {
+		if t.Closed() && t.EndedAt < cut.UnixNano() && (t.Mode == Read || t.StartedAt == 0 || (t.State == Done && t.Patch == "" && t.Image == "")) {
 			_ = m.remove(ctx, t)
 		}
 	}
@@ -655,16 +659,23 @@ func ApprovalText(t Task, login string, usage *limits.Reading, chosen string) st
 	if WorkerName(chosen) != name {
 		fmt.Fprintf(&b, "ATENCIÓN: en Ajustes elegiste a %s para esto.\n", WorkerName(chosen))
 	}
-	if t.Mode == Write {
+	paid := t.Worker == NanoBanana // it gets the request and nothing else
+	if paid {
+		b.WriteString("Permiso: agregar una imagen, solo en una copia aparte.\n")
+	} else if t.Mode == Write {
 		b.WriteString("Permiso: cambiar archivos, solo en una copia aparte.\n")
 	} else {
 		b.WriteString("Permiso: solo leer.\n")
 	}
-	if t.Dirty {
+	if t.Dirty && !paid {
 		b.WriteString("La copia sale del último commit: no incluye tus cambios sin guardar en Git.\n")
 	}
-	fmt.Fprintf(&b, "Sesión de %s: %s\nUso de %s: %s\n", name, login, name, describe(usage))
-	fmt.Fprintf(&b, "\nGasta uso de tu cuenta de %s. %s\n", name, risk(t.Worker))
+	if paid {
+		fmt.Fprintf(&b, "Se paga con: %s\n\n%s\n", login, imageCost)
+	} else {
+		fmt.Fprintf(&b, "Sesión de %s: %s\nUso de %s: %s\n", name, login, name, describe(usage))
+		fmt.Fprintf(&b, "\nGasta uso de tu cuenta de %s. %s\n", name, risk(t.Worker))
+	}
 	shown, left := quote(request, dialogLines)
 	if left > 0 {
 		fmt.Fprintf(&b, "\nATENCIÓN: faltan unos %d caracteres. Leé el pedido completo en la pantalla Tareas antes de aceptar.\n", left)

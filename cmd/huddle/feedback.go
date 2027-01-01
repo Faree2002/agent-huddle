@@ -22,6 +22,12 @@ func feedbackURL(kind, version, osVer string) (string, error) {
 		return repoURL + "/security/advisories/new", nil
 	case "gemini-terms":
 		return "https://antigravity.google/terms", nil
+	case "nanobanana-key":
+		return "https://aistudio.google.com/apikey", nil
+	case "nanobanana-prices":
+		return "https://ai.google.dev/pricing", nil
+	case "nanobanana-terms":
+		return "https://ai.google.dev/gemini-api/terms", nil
 	}
 	return "", fmt.Errorf("tipo de comentario desconocido: %q", kind)
 }

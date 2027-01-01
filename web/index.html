@@ -203,7 +203,7 @@
           <h2 class="section-title" id="sharing-title" tabindex="-1" data-i18n="settings.sharing">Reparto de tareas</h2>
           <p data-i18n="sharing.text">Codex o Gemini hacen cada tarea en una copia aparte del proyecto. La escribís vos en Tareas, o te la propone Claude desde sus propias sesiones: Agent Huddle no inicia Claude. Nada empieza sin tu aprobación, y Agent Huddle nunca aplica ni sube los cambios.</p>
           <p data-i18n="sharing.cost">A diferencia del resto de Agent Huddle, esto gasta uso: de la IA que hace la tarea y, si la propone Claude, también de su sesión. Codex puede leer otros archivos de esta PC y usar la red.</p>
-          <p class="hint" data-i18n="sharing.independent">Agent Huddle es un proyecto independiente: no es de Anthropic, OpenAI, Google ni GitHub, ni está avalado por esas empresas. Cada IA trabaja con su programa oficial y con tu propia cuenta. El uso corre por tu cuenta y se rige por tus términos con cada empresa.</p>
+          <p class="hint" data-i18n="sharing.independent">Agent Huddle es un proyecto independiente: no es de Anthropic, OpenAI, Google ni GitHub, ni está avalado por esas empresas. Cada IA trabaja con su programa o su API oficial y con tu propia cuenta. El uso corre por tu cuenta y se rige por tus términos con cada empresa.</p>
           <div id="sharing" class="maint" hidden>
             <label class="check"><input type="checkbox" id="sharing-on"> <span data-i18n="sharing.on">Activar las tareas para Codex y Gemini</span></label>
             <div id="gemini" hidden>
@@ -214,6 +214,25 @@
               <p id="gemini-state" role="status"></p>
               <p id="gemini-error" class="result bad" hidden></p>
               <div class="row-actions" id="gemini-actions"></div>
+            </div>
+            <div id="nanobanana" hidden>
+              <h3 class="sub-title" data-i18n="nanobanana.title">Usar Nano Banana para imágenes (opcional, con costo)</h3>
+              <p class="hint" data-i18n="nanobanana.text">Nano Banana es el modelo de imágenes de Google. Cada imagen cuesta unos US$ 0,04 (precio de enero de 2027: puede cambiar), que Google le cobra a la cuenta de tu clave. No tiene cupo gratuito y los planes de la app Gemini no lo cubren, tampoco el de estudiantes.</p>
+              <p class="hint" data-i18n="nanobanana.risk">Hace una imagen nueva a partir del texto de tu pedido: no ve ni edita archivos del proyecto. Google recibe ese texto. Sus términos piden ser mayor de 18 años y un uso profesional o comercial, no personal.</p>
+              <div class="row-actions">
+                <button class="btn ghost" type="button" data-feedback="nanobanana-prices" data-i18n="nanobanana.prices">Ver los precios de Google</button>
+                <button class="btn ghost" type="button" data-feedback="nanobanana-terms" data-i18n="nanobanana.terms">Leer los términos de la API</button>
+              </div>
+              <p id="nanobanana-state" role="status"></p>
+              <form id="nanobanana-form" class="maint" hidden>
+                <label class="field"><span data-i18n="nanobanana.key">Clave de API de Google, con facturación activada</span><input type="password" id="nanobanana-key" autocomplete="off" spellcheck="false" maxlength="400" aria-describedby="nanobanana-key-hint" required></label>
+                <p class="hint" id="nanobanana-key-hint" data-i18n="nanobanana.key_hint">Se guarda en esta PC, cifrada con tu usuario de Windows. Al guardarla se comprueba con Google, sin costo; si falta la facturación, recién se sabe con la primera imagen.</p>
+                <div class="row-actions">
+                  <button class="btn primary" type="submit" id="nanobanana-save" data-i18n="nanobanana.save">Guardar y activar</button>
+                  <button class="btn ghost" type="button" data-feedback="nanobanana-key" data-i18n="nanobanana.get_key">Crear una clave en Google</button>
+                </div>
+              </form>
+              <div class="row-actions" id="nanobanana-actions"></div>
             </div>
             <div id="kinds" hidden>
               <h3 class="sub-title" data-i18n="kinds.title">Quién hace cada trabajo</h3>

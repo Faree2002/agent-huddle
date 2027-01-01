@@ -456,6 +456,7 @@ async function loadTasks() {
   $('sharing-command').textContent = d.command || '';
   S.kinds = d.kinds || [];
   showGemini(d.gemini, d.on);
+  showNanoBanana(d.nanobanana, d.on);
   showKinds(!!d.on);
   if (S.route?.name === 'tasks') renderTasks(!!d.on);
 }
@@ -486,6 +487,33 @@ function showGemini(g, on) {
   box.replaceChildren(...actions.map((a) => el('button', { type: 'button', class: 'btn' + (a === 'start' ? ' primary' : ''),
     text: t('gemini.do.' + (a === 'start' && g.state === 'signed_out' ? 'again' : a)), onclick: (e) => geminiAction(a, e.currentTarget) })));
 }
+// Nano Banana makes images with the user's Google key. The key only goes in: the app never sends it back.
+function showNanoBanana(n, on) {
+  // With task sharing off it can still be turned off and its key deleted, but not turned on.
+  $('nanobanana').hidden = !n || (!on && !n.key);
+  if ($('nanobanana').hidden) return;
+  $('nanobanana-form').hidden = n.key;
+  $('nanobanana-state').textContent = t('nanobanana.state.' + (n.on ? 'on' : n.key ? 'off' : 'none'));
+  const actions = !n.key ? [] : n.on ? ['off', 'remove'] : on ? ['start', 'remove'] : ['remove'];
+  const box = $('nanobanana-actions');
+  const key = [...actions, t('nanobanana.do.off')].join(' '); // drawn again only when it changes: the focus stays
+  if (box.dataset.drawn === key) return;
+  box.dataset.drawn = key;
+  box.replaceChildren(...actions.map((a) => el('button', { type: 'button', class: 'btn' + (a === 'start' ? ' primary' : ''),
+    text: t('nanobanana.do.' + a), onclick: (e) => nanoBananaAction({ action: a }, e.currentTarget) })));
+}
+async function nanoBananaAction(body, btn) {
+  btn.disabled = true;
+  if (body.action === 'key' || body.action === 'start') toast(t('tasks.look'));
+  try {
+    const r = await localJSON('api/tasks/nanobanana', body);
+    if (!r.ok) toast(await r.text(), true);
+    else if (body.key) $('nanobanana-key').value = '';
+  } catch { toast(t('tasks.error'), true); }
+  btn.disabled = false;
+  await loadTasks();
+  if (!$('kinds').hidden) checkKinds(); // the chosen ones may have become able to start, or the opposite
+}
 // Who does each kind of work. What the chosen ones lack is asked apart: it takes a few seconds.
 function showKinds(on) {
   $('kinds').hidden = !on || !S.kinds.length;
@@ -503,8 +531,8 @@ function showKinds(on) {
   }));
   if (focused?.startsWith('kind-')) $(focused)?.focus();
 }
-// The AIs that cannot do that kind of work are listed but cannot be chosen.
-const workerSelect = (kind, now, attrs) => el('select', attrs, ...['codex', 'gemini'].map((id) => {
+// The AIs that cannot do that kind of work are listed but cannot be chosen. Nano Banana only shows where it can.
+const workerSelect = (kind, now, attrs) => el('select', attrs, ...['codex', 'gemini', 'nanobanana'].filter((id) => id !== 'nanobanana' || kind?.can.includes(id)).map((id) => {
   const can = !kind || kind.can.includes(id);
   return el('option', { value: id, selected: id === now, disabled: !can, text: can ? workerName(id) : t('kinds.cannot', { who: workerName(id) }) });
 }));
@@ -534,7 +562,13 @@ async function geminiAction(action, btn) {
   btn.disabled = false;
   loadTasks();
 }
-const workerName = (id) => (id === 'gemini' ? 'Gemini' : 'Codex');
+const workerName = (id) => ({ gemini: 'Gemini', nanobanana: 'Nano Banana' }[id] || 'Codex');
+// The pictures on screen, by task: the list is drawn again on every change and they must not load again.
+const pictures = new Map();
+function picture(x) {
+  if (!pictures.has(x.id)) pictures.set(x.id, el('img', { class: 'task-image', src: 'api/tasks/' + x.id + '/image', alt: x.title }));
+  return pictures.get(x.id);
+}
 async function taskAction(id, action, btn, more) {
   btn.disabled = true;
   if (action === 'approve') toast(t('tasks.look'));
@@ -577,11 +611,13 @@ function taskCard(x, on) {
       x.dirty ? el('p', { class: 'hint', text: t('tasks.dirty') }) : null,
       x.error ? el('p', { class: 'result bad', text: x.error }) : null,
       x.blocked ? el('p', { class: 'result bad', text: t('tasks.blocked', { who }) }) : null,
+      x.image ? picture(x) : null,
+      x.image ? el('p', { class: 'hint' }, t('tasks.image'), ' ', el('code', { text: x.image })) : null,
       more('prompt', el('pre', { class: 'code', text: x.prompt })),
       x.summary ? more('summary', el('pre', { class: 'code', text: plain(x.summary) })) : null,
       patch,
-      x.state === 'done' && x.mode === 'write' && !x.patch ? el('p', { class: 'hint', text: t('tasks.no_changes', { who }) }) : null,
-      u ? el('p', { class: 'hint', text: t('tasks.usage', { who, input: u.input_tokens.toLocaleString(), cached: u.cached_input_tokens.toLocaleString(), output: u.output_tokens.toLocaleString() }) }) : null,
+      x.state === 'done' && x.mode === 'write' && !x.patch && !x.image ? el('p', { class: 'hint', text: t('tasks.no_changes', { who }) }) : null,
+      x.usd ? el('p', { class: 'hint', text: t('tasks.cost', { usd: x.usd.toLocaleString(document.documentElement.lang, { minimumFractionDigits: 3, maximumFractionDigits: 3 }) }) }) : u ? el('p', { class: 'hint', text: t('tasks.usage', { who, input: u.input_tokens.toLocaleString(), cached: u.cached_input_tokens.toLocaleString(), output: u.output_tokens.toLocaleString() }) }) : null,
       x.state === 'pending' && on ? el('label', { class: 'field' }, t('tasks.worker'),
         workerSelect(S.kinds.find((k) => k.kind === (x.kind || 'code')), x.worker || 'codex', { onchange: (e) => taskAction(x.id, 'assign', e.target, { worker: e.target.value }) })) : null,
       el('div', { class: 'row-actions' }, ...actions)));
@@ -1853,6 +1889,7 @@ async function init() {
   $('notify-on').addEventListener('change', (ev) => saveNotify({ on: ev.target.checked }));
   $('notify-sample').addEventListener('click', () => saveNotify({ sample: true }));
   $('order-form').addEventListener('submit', sendOrder);
+  $('nanobanana-form').addEventListener('submit', (e) => { e.preventDefault(); nanoBananaAction({ action: 'key', key: $('nanobanana-key').value }, $('nanobanana-save')); });
   $('order-kind').addEventListener('change', orderKind);
   $('sharing-on').addEventListener('change', (ev) => setSharing(ev.target.checked));
   $('doctor-btn').addEventListener('click', () => runDoctor());

@@ -17,10 +17,10 @@ const (
 // Kinds and Names list them, and the workers, in the order they are shown.
 var (
 	Kinds = []string{Code, Text, Image}
-	Names = []string{Codex, Gemini}
+	Names = []string{Codex, Gemini, NanoBanana}
 )
 
-const errWorker = UserError("quien hace la tarea tiene que ser codex o gemini")
+const errWorker = UserError("quien hace la tarea tiene que ser codex, gemini o nanobanana")
 
 func kindName(kind string) string {
 	switch kind {
@@ -40,8 +40,8 @@ func kindOf(kind string) string {
 	return kind
 }
 
-// Can reports whether a worker is able to do a kind of work. Images are made only by Codex: the
-// guard of Gemini allows it nothing but the terminal.
+// Can reports whether a worker is able to do a kind of work. Gemini makes no
+// images, because its guard allows it nothing but the terminal; Nano Banana makes nothing else.
 func Can(worker, kind string) bool { return CheckChoice(kind, worker) == nil }
 
 // CheckChoice fails unless a worker can be chosen for a kind of work.
@@ -51,7 +51,7 @@ func CheckChoice(kind, worker string) error {
 		return UserError("el tipo de trabajo tiene que ser code, text o image")
 	case !slices.Contains(Names, worker):
 		return errWorker
-	case kind == Image && worker != Codex:
+	case kind == Image && worker == Gemini, kind != Image && worker == NanoBanana:
 		return UserError(fmt.Sprintf("%s no puede hacer %s: elegí otra IA", WorkerName(worker), kindName(kind)))
 	}
 	return nil

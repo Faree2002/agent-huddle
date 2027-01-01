@@ -8,9 +8,10 @@ import (
 	"strings"
 )
 
-// feedbackKinds are the pages "Enviar comentarios" can open, and Google's terms for Gemini. The request only names one: the
+// feedbackKinds are the pages "Enviar comentarios" can open, and Google's about its AIs. The request only names one: the
 // address is always built here, never taken from the client.
-var feedbackKinds = map[string]bool{"bug": true, "idea": true, "security": true, "gemini-terms": true}
+var feedbackKinds = map[string]bool{"bug": true, "idea": true, "security": true, "gemini-terms": true,
+	"nanobanana-key": true, "nanobanana-prices": true, "nanobanana-terms": true}
 
 // localPost accepts only same-origin JSON requests from this PC: a phone on the LAN must not open
 // windows nor write files on it.
