@@ -77,7 +77,7 @@ Claude Code ──hook async (exec, sin shell)──► huddle hook ──► 12
 
 ## Proyecto independiente
 
-Agent Huddle es un proyecto independiente: no es de Anthropic ni está avalado por ella. Ejecuta el Claude Code que vos instalaste, con tu propia cuenta, clave o proveedor. El uso corre por tu cuenta y se rige por tus términos con Anthropic o con ese proveedor. Claude y Claude Code son marcas de Anthropic.
+Agent Huddle es un proyecto independiente: no es de Anthropic, OpenAI, Google ni GitHub, ni está avalado por esas empresas. Cada IA trabaja con su programa oficial y con tu propia cuenta, clave o proveedor. El uso corre por tu cuenta y se rige por tus términos con cada empresa. Claude y Claude Code son marcas de Anthropic; los demás nombres son marcas de sus dueños.
 
 ## Licencia
 

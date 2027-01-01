@@ -69,7 +69,7 @@ Hooks are asynchronous, print nothing and always exit 0, so Claude's behavior is
 
 ## Independent project
 
-Agent Huddle is an independent project: it is not made or endorsed by Anthropic. It runs the Claude Code you installed, with your own account, key or provider. The usage is yours and follows your terms with Anthropic or that provider. Claude and Claude Code are trademarks of Anthropic.
+Agent Huddle is an independent project: it is not made or endorsed by Anthropic, OpenAI, Google or GitHub. Each AI works through its official program, with your own account, key or provider. The usage is yours and follows your terms with each company. Claude and Claude Code are trademarks of Anthropic; the other names are trademarks of their owners.
 
 ## License
 
