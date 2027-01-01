@@ -140,6 +140,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/tasks", s.handleTaskAction)
 	mux.HandleFunc("GET /api/tasks/{id}/patch", s.handleTaskPatch)
 	mux.HandleFunc("POST /api/tasks/enable", s.handleTasksEnable)
+	mux.HandleFunc("POST /api/tasks/new", s.handleTaskNew)
+	mux.HandleFunc("POST /api/tasks/kinds", s.handleTaskKinds)
 	mux.HandleFunc("POST /api/tasks/gemini", s.handleGemini)
 	mux.HandleFunc("POST /api/tasks/propose", s.handleTaskPropose)
 	mux.HandleFunc("GET /api/tasks/{id}/result", s.handleTaskResult)

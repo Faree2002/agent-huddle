@@ -41,14 +41,6 @@ func risk(id string) string {
 	return "Codex puede leer otros archivos de esta PC y usar la red."
 }
 
-// Workers returns who can get tasks now.
-func (m *Manager) Workers() []string {
-	if m.Gemini != nil && m.Gemini.On() {
-		return []string{Codex, Gemini}
-	}
-	return []string{Codex}
-}
-
 func (m *Manager) checkWorker(id string) (string, error) {
 	switch id {
 	case "", Codex:
@@ -59,7 +51,7 @@ func (m *Manager) checkWorker(id string) (string, error) {
 		}
 		return Gemini, nil
 	}
-	return "", UserError("quien hace la tarea tiene que ser codex o gemini")
+	return "", errWorker
 }
 
 // worker is one of them, as it was found just now.

@@ -115,7 +115,7 @@ func geminiManager(t *testing.T, kind string) (*Manager, *asked, *fakeTool) {
 
 func geminiTask(t *testing.T, m *Manager, repo, mode string) Task {
 	t.Helper()
-	task, err := m.Propose(t.Context(), "Título", "Hacé algo", mode, repo, Gemini)
+	task, err := m.Propose(t.Context(), "Título", "Hacé algo", mode, repo, Gemini, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,16 +210,16 @@ func TestGeminiIsStopped(t *testing.T) {
 func TestGeminiHasToBeOn(t *testing.T) {
 	repo := newRepo(t)
 	m, a, f := geminiManager(t, "edit")
-	task, err := m.Propose(t.Context(), "T", "P", Read, repo, Gemini)
+	task, err := m.Propose(t.Context(), "T", "P", Read, repo, Gemini, "")
 	must(err)
 	f.off = true
 	if err := m.Approve(t.Context(), task.ID); err == nil || len(a.texts) != 0 {
 		t.Fatal("approved with Gemini off")
 	}
-	if _, err := m.Propose(t.Context(), "T", "P", Read, repo, Gemini); err == nil {
+	if _, err := m.Propose(t.Context(), "T", "P", Read, repo, Gemini, ""); err == nil {
 		t.Fatal("proposed with Gemini off")
 	}
-	if _, err := m.Propose(t.Context(), "T", "P", Read, repo, "otro"); err == nil {
+	if _, err := m.Propose(t.Context(), "T", "P", Read, repo, "otro", ""); err == nil {
 		t.Fatal("unknown worker")
 	}
 	f.off, f.limit = false, used(100)

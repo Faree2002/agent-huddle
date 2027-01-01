@@ -121,7 +121,7 @@ func TestMCPErrorsAndResults(t *testing.T) {
 	if !json.Valid([]byte(mcpTools)) {
 		t.Error("tools are not valid JSON")
 	}
-	if !strings.Contains(mcpTools, "do not ask it to run Python, tests, builds or Git") {
+	if !strings.Contains(mcpTools, "do not ask it to run Python, tests, builds or Git") || !strings.Contains(mcpTools, "When you leave worker out it may be gemini") {
 		t.Error("Claude does not know what Gemini cannot run")
 	}
 	t.Setenv(tasks.EnvMarker, "1")

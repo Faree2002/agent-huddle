@@ -25,8 +25,8 @@ const mcpMaxWait = 25 * time.Minute
 
 // mcpTools is all Claude sees of this feature. Every word here can end up in its context.
 const mcpTools = `{"tools":[` +
-	`{"name":"propose_task","description":"Propose a self-contained coding task for another AI: Codex, or Gemini when the user has turned it on. The user must approve it in the Agent Huddle app before it runs, and it spends the user's quota of that AI: use it only when the user wants to share work with it. It starts from the last commit in a separate copy and does not see this conversation. Returns an id.",` +
-	`"inputSchema":{"type":"object","properties":{"title":{"type":"string","maxLength":120},"prompt":{"type":"string","maxLength":8000,"description":"Everything the other AI needs to know"},"mode":{"type":"string","enum":["read","write"],"description":"read: analyse only. write: may change files in its copy"},"worker":{"type":"string","enum":["codex","gemini"],"description":"codex by default. gemini: only small, clear tasks; its quota is tiny. It can only read, search and edit files with PowerShell: do not ask it to run Python, tests, builds or Git. If a check needs that, use codex or tell the user it is left to do"}},"required":["title","prompt","mode"]}},` +
+	`{"name":"propose_task","description":"Propose a self-contained task (code, text or image) for another AI: Codex, or Gemini when the user has turned it on. The user must approve it in the Agent Huddle app before it runs, and it spends the user's quota of that AI: use it only when the user wants to share work with it. It starts from the last commit in a separate copy and does not see this conversation. Returns an id.",` +
+	`"inputSchema":{"type":"object","properties":{"title":{"type":"string","maxLength":120},"prompt":{"type":"string","maxLength":8000,"description":"Everything the other AI needs to know"},"mode":{"type":"string","enum":["read","write"],"description":"read: analyse only. write: may change files in its copy"},"kind":{"type":"string","enum":["code","text","image"],"description":"code by default. text: documentation, translations, writing. image: create or edit pictures; needs mode write, and only codex can"},"worker":{"type":"string","enum":["codex","gemini"],"description":"Leave it out unless the user named one: Agent Huddle then uses the AI they chose for that kind of work. gemini: only small, clear tasks; its quota is tiny. It can only read, search and edit files with PowerShell: do not ask it to run Python, tests, builds or Git. When you leave worker out it may be gemini: ask for such checks only if the AI can run them, and tell the user that they may be left to do"}},"required":["title","prompt","mode"]}},` +
 	`{"name":"task_result","description":"Wait until a proposed task ends and return the other AI's summary. Call it once: it waits for the user's approval and for that AI.",` +
 	`"inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}}]}`
 
@@ -192,8 +192,8 @@ func (s *mcpServer) reply(id json.RawMessage, result any, code int, msg string) 
 
 func (s *mcpServer) tool(ctx context.Context, params json.RawMessage) (string, error) {
 	var p struct {
-		Name string                                           `json:"name"`
-		Args struct{ ID, Title, Prompt, Mode, Worker string } `json:"arguments"`
+		Name string                                                 `json:"name"`
+		Args struct{ ID, Title, Prompt, Mode, Worker, Kind string } `json:"arguments"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
 		return "", errors.New("invalid arguments")
@@ -201,7 +201,7 @@ func (s *mcpServer) tool(ctx context.Context, params json.RawMessage) (string, e
 	switch p.Name {
 	case "propose_task":
 		b, err := s.call(ctx, http.MethodPost, "/api/tasks/propose",
-			map[string]string{"title": p.Args.Title, "prompt": p.Args.Prompt, "mode": p.Args.Mode, "dir": s.dir, "worker": p.Args.Worker})
+			map[string]string{"title": p.Args.Title, "prompt": p.Args.Prompt, "mode": p.Args.Mode, "dir": s.dir, "worker": p.Args.Worker, "kind": p.Args.Kind})
 		if err != nil {
 			return "", err
 		}

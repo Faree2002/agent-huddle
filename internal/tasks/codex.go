@@ -152,7 +152,7 @@ func (m *Manager) run(ctx context.Context, t Task) Task {
 			return fail(err)
 		}
 		cmd.Dir, cmd.Env = home, codexEnv(os.Environ())
-		cmd.Stdin = strings.NewReader(t.Prompt)
+		cmd.Stdin = strings.NewReader(workPrompt(t))
 		runErr = m.runCodex(cmd, &t)
 	}
 	after, stop := later()
@@ -173,6 +173,9 @@ func (m *Manager) run(ctx context.Context, t Task) Task {
 	}
 	if runErr != nil {
 		return fail(runErr)
+	}
+	if t.Kind == Image && t.Patch == "" {
+		return fail(UserError(WorkerName(t.Worker) + " terminó sin dejar ninguna imagen en la copia. Puede que su versión o su cuenta no permitan generarlas: leé su respuesta."))
 	}
 	t.State = Done
 	return t

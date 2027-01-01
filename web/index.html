@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es" data-theme="dark">
+<html lang="es" data-theme="auto">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -8,44 +8,66 @@
 <link rel="stylesheet" href="style.css">
 <meta name="description" content="Agent Huddle: consola local para supervisar agentes de IA en tiempo real." data-i18n-content="app.description">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#0b1017">
+<meta name="theme-color" content="#eef2ec">
 <link rel="icon" id="favicon" type="image/svg+xml" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 </head>
-<body>
-<header class="topbar">
-  <div class="brand"><img class="logo" src="icon.svg" alt="" width="26" height="26"><span data-i18n="app.name">Agent Huddle</span></div>
-  <div class="status" id="status" role="status" aria-live="polite">
-    <span class="status-icon" id="status-icon" aria-hidden="true"></span>
-    <span class="status-text"><strong id="status-title"></strong><span id="status-sub"></span></span>
-  </div>
-  <div class="tools">
-    <span class="conn" id="conn"><span class="dot"></span><span class="label"></span></span>
-    <button class="btn ghost icon" id="theme-btn" type="button"></button>
-    <a class="btn ghost icon" id="help-btn" href="#/ajustes/ayuda" aria-label="Ayuda" title="Ayuda" data-i18n-aria-label="help.button" data-i18n-title="help.button">?</a>
-  </div>
-</header>
+<body class="app">
+<svg class="defs" width="0" height="0" aria-hidden="true" focusable="false">
+  <!-- Soft clay look of the figures: shade at the bottom right, light at the top left, shadow below. -->
+  <filter id="clay" filterUnits="userSpaceOnUse" x="-90" y="-90" width="180" height="180" color-interpolation-filters="sRGB">
+    <feGaussianBlur in="SourceAlpha" stdDeviation="5" result="blur"/>
+    <feOffset in="blur" dx="-5" dy="-6" result="up"/><feComposite in="SourceAlpha" in2="up" operator="out"/><feGaussianBlur stdDeviation="2.6"/><feComposite in2="SourceAlpha" operator="in"/>
+    <feColorMatrix values="0 0 0 0 .16  0 0 0 0 .05  0 0 0 0 .04  0 0 0 .5 0" result="shade"/>
+    <feOffset in="blur" dx="5" dy="6" result="down"/><feComposite in="SourceAlpha" in2="down" operator="out"/><feGaussianBlur stdDeviation="2.4"/><feComposite in2="SourceAlpha" operator="in"/>
+    <feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .5 0" result="light"/>
+    <feGaussianBlur in="SourceAlpha" stdDeviation="3"/><feOffset dx="2" dy="5"/>
+    <feColorMatrix values="0 0 0 0 .05  0 0 0 0 .05  0 0 0 0 .03  0 0 0 .3 0" result="drop"/>
+    <feMerge><feMergeNode in="drop"/><feMergeNode in="SourceGraphic"/><feMergeNode in="shade"/><feMergeNode in="light"/></feMerge>
+  </filter>
+</svg>
+
+<div class="side">
+  <div class="brand"><svg class="logo" viewBox="20 20 216 216" aria-hidden="true" focusable="false"><circle cx="128" cy="66" r="42" fill="#d97757"/><circle cx="190" cy="128" r="42" fill="#4f9cf7"/><circle cx="128" cy="190" r="42" fill="#22c55e"/><circle cx="66" cy="128" r="42" fill="#a78bfa"/><circle class="logo-ring" cx="128" cy="128" r="26"/><circle class="logo-dot" cx="128" cy="128" r="11"/></svg><span data-i18n="app.name">Agent Huddle</span></div>
 
 <nav class="nav" id="nav" aria-label="Secciones" data-i18n-aria-label="nav.label">
   <a class="nav-item" href="#/inicio" data-route="home">
-    <span class="nav-icon" aria-hidden="true">⌂</span><span class="nav-text" data-i18n="nav.home">Inicio</span>
+    <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg><span class="nav-text" data-i18n="nav.home">Inicio</span>
     <span class="nav-badge" id="nav-attn" aria-hidden="true" hidden></span><span class="sr-only" id="nav-attn-sr"></span>
   </a>
   <a class="nav-item" href="#/sesiones" data-route="sessions">
-    <span class="nav-icon" aria-hidden="true">▦</span><span class="nav-text" data-i18n="nav.sessions">Sesiones</span>
+    <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h16v11H9l-5 4z"/></svg><span class="nav-text" data-i18n="nav.sessions">Sesiones</span>
   </a>
   <a class="nav-item" href="#/actividad" data-route="activity">
-    <span class="nav-icon" aria-hidden="true">≡</span><span class="nav-text" data-i18n="nav.activity">Actividad</span>
+    <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="nav-text" data-i18n="nav.activity">Actividad</span>
   </a>
   <a class="nav-item" href="#/tareas" data-route="tasks" id="nav-tasks" hidden>
-    <span class="nav-icon" aria-hidden="true">⇄</span><span class="nav-text" data-i18n="nav.tasks">Tareas</span>
+    <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 6l1.5 1.5L9 5M5 13l1.5 1.5L9 12M12 6.5h8M12 13.5h8M12 19.5h8M5 19.5h3"/></svg><span class="nav-text" data-i18n="nav.tasks">Tareas</span>
     <span class="nav-badge" id="nav-tasks-n" aria-hidden="true" hidden></span><span class="sr-only" id="nav-tasks-sr"></span>
   </a>
   <a class="nav-item" href="#/ajustes" data-route="settings">
-    <span class="nav-icon" aria-hidden="true">⚙</span><span class="nav-text" data-i18n="nav.settings">Ajustes</span>
+    <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h9m5 0h2M4 17h2m5 0h9M13 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 0 0-5 0M6 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 0 0-5 0"/></svg><span class="nav-text" data-i18n="nav.settings">Ajustes</span>
   </a>
 </nav>
+
+  <section class="side-projects" id="side-projects" aria-labelledby="side-projects-title" hidden>
+    <h2 class="side-title" id="side-projects-title" data-i18n="side.projects">Proyectos</h2>
+    <ul id="side-projects-list"></ul>
+  </section>
+
+  <div class="side-foot">
+    <div class="usage" id="side-usage" hidden></div>
+    <div class="tools">
+      <span class="conn" id="conn"><span class="dot"></span><span class="label"></span></span>
+      <button class="btn ghost icon" id="theme-btn" type="button"></button>
+      <a class="btn ghost icon" id="help-btn" href="#/ajustes/ayuda" aria-label="Ayuda" title="Ayuda" data-i18n-aria-label="help.button" data-i18n-title="help.button">?</a>
+    </div>
+  </div>
+</div>
+
+<!-- One sentence for screen readers on every screen; seen only when the connection is lost. -->
+<div class="status" id="status" role="status" aria-live="polite"><strong id="status-title"></strong> <span id="status-sub"></span></div>
 
 <div class="update-banner" id="update-banner" role="status" aria-live="polite" hidden>
   <p class="update-text"><strong id="update-title"></strong> <span id="update-sub" data-i18n="update.sub">Ya se descargó y se verificó su firma. Se instala cuando lo confirmes o al salir de Agent Huddle.</span></p>
@@ -57,31 +79,34 @@
 </div>
 
 <main class="main" id="main">
-  <!-- Inicio: summary and "Te necesitan" -->
+  <!-- Inicio: the round table and "Te necesitan" -->
   <section class="screen" data-screen="home" aria-labelledby="home-title">
-    <h1 class="screen-title" id="home-title" tabindex="-1" data-i18n="nav.home">Inicio</h1>
-    <section class="block" id="attention-block" aria-labelledby="attention-title">
-      <h2 class="block-title warn" id="attention-title"><span data-i18n="attention.title">Te necesitan</span> <span class="count" id="attn-count"></span></h2>
-      <p class="block-hint" id="attention-hint" data-i18n="attention.hint">Agent Huddle solo observa: para responder, andá a la ventana de esa sesión.</p>
-      <div id="attention" class="attn-list"></div>
-    </section>
-    <section class="block" aria-labelledby="overview-title">
-      <div class="block-head">
-        <h2 class="block-title" id="overview-title" data-i18n="home.overview">Resumen</h2>
-        <a class="btn ghost small push" href="#/sesiones" data-i18n="home.all_sessions">Ver todas las sesiones</a>
+    <h1 class="screen-title sr-only" id="home-title" tabindex="-1" data-i18n="nav.home">Inicio</h1>
+    <section class="ronda-panel" aria-labelledby="ronda-title">
+      <div class="ronda" id="ronda">
+        <div class="mesa"><img src="mesa.svg" alt="" width="600" height="600"></div>
+        <div class="mesa-text"><h2 id="ronda-title"></h2><p id="ronda-sub"></p></div>
+        <ul class="seats" id="ronda-seats"></ul>
       </div>
-      <div id="home-overview"></div>
+      <div id="home-welcome"></div>
     </section>
-    <section class="block" aria-labelledby="home-recent-title">
-      <div class="block-head">
-        <h2 class="block-title" id="home-recent-title" data-i18n="home.recent">Último movimiento</h2>
-        <a class="btn ghost small push" href="#/actividad" data-i18n="home.all_activity">Ver toda la actividad</a>
-      </div>
-      <ol id="home-recent" class="timeline flat"></ol>
-    </section>
+    <div class="home-side">
+      <section class="block" id="attention-block" aria-labelledby="attention-title">
+        <h2 class="block-title" id="attention-title"><span data-i18n="attention.title">Te necesitan</span> <span class="count" id="attn-count"></span></h2>
+        <div id="attention" class="attn-list"></div>
+        <p class="block-hint" id="attention-hint" data-i18n="attention.hint">Agent Huddle solo observa: para responder, andá a la ventana de esa sesión.</p>
+      </section>
+      <section class="block" aria-labelledby="home-recent-title">
+        <div class="block-head">
+          <h2 class="block-title" id="home-recent-title" data-i18n="home.recent">Último movimiento</h2>
+          <a class="btn ghost small push" href="#/actividad" data-i18n="home.all_activity">Ver toda la actividad</a>
+        </div>
+        <ol id="home-recent" class="timeline"></ol>
+      </section>
+    </div>
   </section>
 
-  <!-- Sesiones: one card per session, grouped by project -->
+  <!-- Sesiones: a list grouped by what each one needs; on a wide screen the detail is beside it -->
   <section class="screen" data-screen="sessions" aria-labelledby="sessions-title" hidden>
     <div class="screen-head">
       <h1 class="screen-title" id="sessions-title" tabindex="-1"><span data-i18n="sessions.title">Sesiones</span> <span class="count" id="session-count"></span></h1>
@@ -119,7 +144,20 @@
   <section class="screen" data-screen="tasks" aria-labelledby="tasks-title" hidden>
     <h1 class="screen-title" id="tasks-title" tabindex="-1" data-i18n="tasks.title">Tareas</h1>
     <p class="hint" data-i18n="tasks.hint">Nada empieza sin tu aprobación. Se trabaja en una copia: tu proyecto no cambia. Las IAs se equivocan: revisá los cambios antes de usarlos.</p>
-    <ul id="tasks-list" class="rows"></ul>
+    <div class="tasks-layout">
+      <form id="order-form" class="plan-form" aria-labelledby="order-title" hidden>
+        <h2 class="sub-title" id="order-title" data-i18n="order.title">¿Qué hacemos hoy?</h2>
+        <label class="field"><span data-i18n="order.prompt">¿Qué querés que haga?</span><textarea id="order-prompt" rows="4" maxlength="8000" required></textarea></label>
+        <label class="field"><span data-i18n="order.dir">Carpeta del proyecto</span><input type="text" id="order-dir" list="order-dirs" autocomplete="off" spellcheck="false" required></label>
+        <datalist id="order-dirs"></datalist>
+        <label class="field"><span data-i18n="order.kind">Tipo de trabajo</span><select id="order-kind"><option value="code" data-i18n="kinds.code">Código</option><option value="text" data-i18n="kinds.text">Textos</option><option value="image" data-i18n="kinds.image">Imágenes</option></select></label>
+        <label class="field"><span data-i18n="tasks.worker">Quién la hace</span><select id="order-worker"></select></label>
+        <label class="field"><span data-i18n="order.mode">Qué puede hacer</span><select id="order-mode"><option value="write" data-i18n="tasks.mode.write">Puede cambiar su copia</option><option value="read" data-i18n="tasks.mode.read">Solo leer</option></select></label>
+        <p class="hint" data-i18n="order.hint">Trabaja sobre el último commit del proyecto. Al mandarlo se abre un cuadro para que lo apruebes.</p>
+        <button type="submit" class="btn primary" id="order-send" data-i18n="order.send">Revisar y mandar</button>
+      </form>
+      <ul id="tasks-list" class="rows"></ul>
+    </div>
   </section>
 
   <!-- Ajustes -->
@@ -130,7 +168,7 @@
         <a class="subnav-item" href="#/ajustes/proveedores" data-section-link="proveedores"><span class="subnav-title" data-i18n="providers.button">Proveedores</span><span class="subnav-hint" data-i18n="settings.providers_hint">Conectar tus IAs y elegir cuáles se muestran.</span></a>
         <a class="subnav-item" href="#/ajustes/celular" data-section-link="celular"><span class="subnav-title" data-i18n="lan.button">Celular</span><span class="subnav-hint" data-i18n="settings.phone_hint">Conectar un celular con un QR.</span></a>
         <a class="subnav-item" href="#/ajustes/avisos" data-section-link="avisos"><span class="subnav-title" data-i18n="settings.notify">Avisos</span><span class="subnav-hint" data-i18n="settings.notify_hint">Que Windows te avise cuando un agente te necesita.</span></a>
-        <a class="subnav-item" href="#/ajustes/reparto" data-section-link="reparto"><span class="subnav-title" data-i18n="settings.sharing">Reparto de tareas</span><span class="subnav-hint" data-i18n="settings.sharing_hint">Que Claude le pase trabajo a otras IAs, con tu aprobación.</span></a>
+        <a class="subnav-item" href="#/ajustes/reparto" data-section-link="reparto"><span class="subnav-title" data-i18n="settings.sharing">Reparto de tareas</span><span class="subnav-hint" data-i18n="settings.sharing_hint">Darles trabajo a Codex y Gemini, con tu aprobación.</span></a>
         <a class="subnav-item" href="#/ajustes/copias" data-section-link="copias"><span class="subnav-title" data-i18n="settings.backup">Copias de seguridad</span><span class="subnav-hint" data-i18n="settings.backup_hint">Guardar una copia del historial o volver a una.</span></a>
         <a class="subnav-item" href="#/ajustes/revisar" data-section-link="revisar"><span class="subnav-title" data-i18n="settings.doctor">Revisar y reparar</span><span class="subnav-hint" data-i18n="settings.doctor_hint">Comprobar que todo funcione.</span></a>
         <a class="subnav-item" href="#/ajustes/actualizaciones" data-section-link="actualizaciones"><span class="subnav-title" data-i18n="settings.updates">Actualizaciones</span><span class="subnav-hint" data-i18n="settings.updates_hint">Versión instalada y búsqueda automática.</span></a>
@@ -140,7 +178,7 @@
         <a class="btn ghost back settings-back" href="#/ajustes"><span aria-hidden="true">←</span> <span data-i18n="nav.settings">Ajustes</span></a>
 
         <section class="settings-section" data-section="proveedores" data-kind="providers" aria-labelledby="providers-title" hidden>
-          <h2 class="section-title" id="providers-title" tabindex="-1" data-i18n="providers.title">Proveedores de agentes</h2>
+          <h2 class="section-title" id="providers-title" tabindex="-1" data-i18n="providers.title">¿Quiénes se sientan a la mesa?</h2>
           <p class="hint" data-i18n="providers.intro">Los agentes que Agent Huddle sabe leer en esta versión.</p>
           <div id="providers-list" class="providers-list"></div>
           <p class="hint"><span data-i18n="providers.add_hint">Cada proveedor nuevo se agrega con un adaptador en el código.</span></p>
@@ -163,11 +201,11 @@
 
         <section class="settings-section" data-section="reparto" data-kind="sharing" aria-labelledby="sharing-title" hidden>
           <h2 class="section-title" id="sharing-title" tabindex="-1" data-i18n="settings.sharing">Reparto de tareas</h2>
-          <p data-i18n="sharing.text">Claude te propone tareas desde sus propias sesiones, y Codex o Gemini hacen cada una en una copia aparte del proyecto. Agent Huddle no inicia Claude. Nada empieza sin tu aprobación, y Agent Huddle nunca aplica ni sube los cambios.</p>
-          <p data-i18n="sharing.cost">A diferencia del resto de Agent Huddle, esto gasta uso: de la sesión de Claude que propone la tarea y de la IA que la hace. Codex puede leer otros archivos de esta PC y usar la red.</p>
+          <p data-i18n="sharing.text">Codex o Gemini hacen cada tarea en una copia aparte del proyecto. La escribís vos en Tareas, o te la propone Claude desde sus propias sesiones: Agent Huddle no inicia Claude. Nada empieza sin tu aprobación, y Agent Huddle nunca aplica ni sube los cambios.</p>
+          <p data-i18n="sharing.cost">A diferencia del resto de Agent Huddle, esto gasta uso: de la IA que hace la tarea y, si la propone Claude, también de su sesión. Codex puede leer otros archivos de esta PC y usar la red.</p>
           <p class="hint" data-i18n="sharing.independent">Agent Huddle es un proyecto independiente: no es de Anthropic, OpenAI, Google ni GitHub, ni está avalado por esas empresas. Cada IA trabaja con su programa oficial y con tu propia cuenta. El uso corre por tu cuenta y se rige por tus términos con cada empresa.</p>
           <div id="sharing" class="maint" hidden>
-            <label class="check"><input type="checkbox" id="sharing-on"> <span data-i18n="sharing.on">Permitir que Claude proponga tareas</span></label>
+            <label class="check"><input type="checkbox" id="sharing-on"> <span data-i18n="sharing.on">Activar las tareas para Codex y Gemini</span></label>
             <div id="gemini" hidden>
               <h3 class="sub-title" data-i18n="gemini.title">Usar también Gemini (opcional)</h3>
               <p class="hint" data-i18n="gemini.text">Agent Huddle baja el programa oficial de Google (337 MB) y vos solo iniciás sesión en el navegador. El cupo gratuito es chico: alcanza para pocas tareas por semana.</p>
@@ -177,9 +215,15 @@
               <p id="gemini-error" class="result bad" hidden></p>
               <div class="row-actions" id="gemini-actions"></div>
             </div>
+            <div id="kinds" hidden>
+              <h3 class="sub-title" data-i18n="kinds.title">Quién hace cada trabajo</h3>
+              <p class="hint" data-i18n="kinds.hint">Cada tarea va a la IA que elijas acá, salvo que pidas otra. Podés cambiarla antes de aprobar. Las imágenes gastan mucho más cupo de Codex que las demás tareas.</p>
+              <div id="kinds-list" class="maint"></div>
+              <p class="hint" id="kinds-status" role="status"></p>
+            </div>
             <div id="sharing-connect" hidden>
-              <h3 class="sub-title" data-i18n="sharing.connect">Conectar Claude</h3>
-              <p class="hint" data-i18n="sharing.connect_text">Ejecutá esto una sola vez en una terminal y abrí una sesión nueva de Claude. Para darle tareas a Codex, tiene que estar instalado y con la sesión iniciada.</p>
+              <h3 class="sub-title" data-i18n="sharing.connect">Conectar Claude (opcional)</h3>
+              <p class="hint" data-i18n="sharing.connect_text">Para que Claude también te proponga tareas, ejecutá esto una sola vez en una terminal y abrí una sesión nueva de Claude.</p>
               <pre class="code" id="sharing-command" tabindex="0"></pre>
             </div>
           </div>
@@ -217,7 +261,7 @@
 
         <section class="settings-section" data-section="ayuda" data-kind="help" aria-labelledby="help-title" hidden>
           <h2 class="section-title" id="help-title" tabindex="-1" data-i18n="help.title">Cómo leer Agent Huddle</h2>
-          <p data-i18n="help.intro">Cada tarjeta es una sesión de un agente (Claude Code o Codex) abierta en tu PC.</p>
+          <p data-i18n="help.intro">Cada personaje de la mesa es una sesión de un agente (Claude Code o Codex) abierta en tu PC.</p>
           <ul class="legend" id="help-legend"></ul>
           <p data-i18n="help.go">«Ir a la sesión» trae al frente la ventana donde corre esa sesión.</p>
           <p data-i18n="help.hide">«Ocultar» saca una sesión de la vista y «Descartar» saca un aviso.</p>
