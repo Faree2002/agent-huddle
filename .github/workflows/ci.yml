@@ -65,6 +65,62 @@ jobs:
           path: dist/AgentHuddle-*-macos.zip
           retention-days: 14
 
+  setup:
+    name: Armar el instalador de Windows
+    # Same image as release.yml, so the installer is made with the same NSIS.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Instalar NSIS
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis
+
+      - name: Armar
+        run: scripts/build-release.sh "$(cat scripts/next-version)-dev.${GITHUB_SHA::7}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: AgentHuddle-Setup
+          path: dist/AgentHuddle-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  windows-installer:
+    name: Windows (actualizar desde la 1.0.0 y desinstalar)
+    needs: setup
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: AgentHuddle-Setup
+          path: dist
+
+      - name: Actualizar y desinstalar
+        env:
+          OLD_SHA256: 35958904f7ffe0cd12798f39e694b2e71e4c78d0ca32ee55d57fe38693f63654
+        run: |
+          $old = "$env:RUNNER_TEMP\AgentHuddle-Setup-1.0.0.exe"
+          Invoke-WebRequest https://github.com/Faree2002/agent-huddle/releases/download/v1.0.0/AgentHuddle-Setup-1.0.0.exe -OutFile $old
+          if ((Get-FileHash $old).Hash -ne $env:OLD_SHA256) { throw 'el instalador de la 1.0.0 no es el publicado' }
+          $new = (Get-Item dist\AgentHuddle-Setup-*.exe).FullName
+          $version = (Split-Path $new -Leaf) -replace '^AgentHuddle-Setup-|\.exe$'
+          scripts\test-windows-installer.ps1 $old $new $version
+
   govulncheck:
     name: Vulnerabilidades (govulncheck)
     runs-on: ubuntu-latest
