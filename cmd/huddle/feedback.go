@@ -20,6 +20,8 @@ func feedbackURL(kind, version, osVer string) (string, error) {
 		return repoURL + "/issues/new?template=feature.yml", nil
 	case "security":
 		return repoURL + "/security/advisories/new", nil
+	case "gemini-terms":
+		return "https://antigravity.google/terms", nil
 	}
 	return "", fmt.Errorf("tipo de comentario desconocido: %q", kind)
 }

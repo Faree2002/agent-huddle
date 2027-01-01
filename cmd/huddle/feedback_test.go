@@ -48,6 +48,9 @@ func TestFeedbackURLCarriesOnlyVersionAndSystem(t *testing.T) {
 	if u, _ := feedbackURL("security", "1", ""); !strings.HasSuffix(u, "/security/advisories/new") {
 		t.Errorf("security reports must be private, got %q", u)
 	}
+	if u, _ := feedbackURL("gemini-terms", "1", ""); u != "https://antigravity.google/terms" {
+		t.Errorf("unexpected address for Google's terms: %q", u)
+	}
 	if u, err := feedbackURL("https://example.com", "1", ""); err == nil {
 		t.Errorf("unknown kind accepted: %q", u)
 	}

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -54,6 +55,9 @@ func fakeAgy(args []string) int {
 		}
 		return 1
 	case "logout":
+		if _, err := os.Stat(filepath.Join(home, "stuck")); err == nil {
+			return 1
+		}
 		_ = os.Remove(session)
 	case "usage":
 		fmt.Println("Gemini Models\tWeekly Limit Remaining\t59%\t2027-01-07T19:50:46Z")
@@ -338,6 +342,40 @@ func TestTurningItOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(tool.Dir); !os.IsNotExist(err) || tool.Status().State != Off {
+		t.Fatal("something was left", err)
+	}
+}
+
+// Only Google's program can close its session: without that, it must not be deleted.
+func TestRemoveKeepsEverythingWhileSignedIn(t *testing.T) {
+	tool := newTool(t)
+	install(t, tool)
+	if err := os.MkdirAll(tool.home(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	session, stuck := filepath.Join(tool.home(), "session"), filepath.Join(tool.home(), "stuck")
+	for _, p := range []string{session, stuck} {
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var leftovers *LeftoverError
+	if err := tool.Remove(t.Context()); err == nil || errors.As(err, &leftovers) {
+		t.Fatal("removed with the session open", err)
+	}
+	for _, p := range []string{tool.exe(), session} {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Signing out also fails when there is no session: nothing is left to close.
+	if err := os.Remove(session); err != nil {
+		t.Fatal(err)
+	}
+	if err := tool.Remove(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(tool.Dir); !os.IsNotExist(err) {
 		t.Fatal("something was left", err)
 	}
 }
