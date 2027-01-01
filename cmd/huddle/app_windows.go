@@ -21,6 +21,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/Faree2002/agent-huddle/assets/branding"
+	"github.com/Faree2002/agent-huddle/internal/gemini"
 	"github.com/Faree2002/agent-huddle/internal/server"
 	"github.com/Faree2002/agent-huddle/internal/setup"
 	"github.com/Faree2002/agent-huddle/internal/tasks"
@@ -138,8 +139,14 @@ func runApp(args []string) error {
 			r.srv.Log.Printf("tareas: %v", err)
 		} else {
 			m.Confirm, m.OnChange = guiConfirm, r.srv.WatchTasks
+			m.Choose = r.cfg.TaskWorker
 			r.srv.Tasks = m
 			if self, err := selfPath(); err == nil {
+				g := gemini.New(r.cfg.GeminiWorkerDir(), setup.MainExe(filepath.Dir(self)))
+				g.Open, g.Enabled, g.Enable = openBrowser, r.cfg.GeminiWorkerEnabled, r.cfg.SaveGeminiWorker
+				g.OnChange = func() { r.srv.WatchTasks(tasks.Task{}) }
+				m.Gemini, r.srv.Gemini = g, g
+				defer g.Cancel()
 				r.srv.MCPCommand = `claude mcp add --scope user agent-huddle -- "` + setup.HookExe(filepath.Dir(self)) + `" mcp`
 			}
 			defer m.Close()

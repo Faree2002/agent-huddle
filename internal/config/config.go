@@ -2,6 +2,7 @@
 package config
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -32,8 +33,13 @@ type Config struct {
 	AutoUpdate *bool `json:"auto_update,omitempty"`
 	// Notifications: the Windows app announces the agents that wait for the user. nil = on.
 	Notifications *bool `json:"notifications,omitempty"`
-	// TaskSharing: Claude may propose tasks for Codex. Off unless the user turns it on.
+	// TaskSharing: Claude may propose tasks for other AIs. Off unless the user turns it on.
 	TaskSharing bool `json:"task_sharing,omitempty"`
+	// GeminiWorker: Gemini may get tasks too. Off unless the user turns it on.
+	GeminiWorker bool `json:"gemini_worker,omitempty"`
+	// TaskWorkers: who does each kind of work (code, text, image). Without one, the default of the
+	// tasks applies.
+	TaskWorkers map[string]string `json:"task_workers,omitempty"`
 	// UpdateChannel: "stable" (final versions only) or "beta" (also prereleases). Empty = deduced
 	// from the installed version, as before: a prerelease install stays in beta.
 	UpdateChannel string `json:"update_channel,omitempty"`
@@ -75,7 +81,7 @@ func (c *Config) SaveNotifications(on bool) error {
 	return nil
 }
 
-// TaskSharingEnabled reports whether Claude may propose tasks for Codex (default: no).
+// TaskSharingEnabled reports whether Claude may propose tasks for other AIs (default: no).
 func (c *Config) TaskSharingEnabled() bool {
 	saveMu.Lock()
 	defer saveMu.Unlock()
@@ -93,7 +99,53 @@ func (c *Config) SaveTaskSharing(on bool) error {
 	return nil
 }
 
-// TasksDir is where the tasks for Codex and their copies of the projects are kept.
+// GeminiWorkerEnabled reports whether Gemini may get tasks (default: no).
+func (c *Config) GeminiWorkerEnabled() bool {
+	saveMu.Lock()
+	defer saveMu.Unlock()
+	return c.GeminiWorker
+}
+
+// SaveGeminiWorker writes "gemini_worker" into config.json (keeping every other key) and applies it.
+func (c *Config) SaveGeminiWorker(on bool) error {
+	saveMu.Lock()
+	defer saveMu.Unlock()
+	if err := c.saveKey("gemini_worker", on); err != nil {
+		return err
+	}
+	c.GeminiWorker = on
+	return nil
+}
+
+// TaskWorker returns who the user chose for a kind of work, empty when they have not.
+func (c *Config) TaskWorker(kind string) string {
+	saveMu.Lock()
+	defer saveMu.Unlock()
+	return c.TaskWorkers[kind]
+}
+
+// SaveTaskWorker writes who does a kind of work into config.json (keeping every other key) and
+// applies it. The caller checks the values.
+func (c *Config) SaveTaskWorker(kind, worker string) error {
+	saveMu.Lock()
+	defer saveMu.Unlock()
+	next := map[string]string{kind: worker}
+	for k, v := range c.TaskWorkers {
+		if k != kind {
+			next[k] = v
+		}
+	}
+	if err := c.saveKey("task_workers", next); err != nil {
+		return err
+	}
+	c.TaskWorkers = next
+	return nil
+}
+
+// GeminiWorkerDir is where Google's program for Gemini and everything it keeps live.
+func (c *Config) GeminiWorkerDir() string { return filepath.Join(c.DataDir, "gemini") }
+
+// TasksDir is where the tasks and their copies of the projects are kept.
 func (c *Config) TasksDir() string { return filepath.Join(c.DataDir, "tasks") }
 
 // UpdatesDir is where downloaded installers are kept until they run.
@@ -179,7 +231,7 @@ func Load() (*Config, error) {
 	c := &Config{DataDir: dir, Port: DefaultPort, Listen: "127.0.0.1"}
 	b, err := os.ReadFile(filepath.Join(dir, "config.json"))
 	if err == nil {
-		if err := json.Unmarshal(b, c); err != nil {
+		if err := json.Unmarshal(StripBOM(b), c); err != nil {
 			return nil, fmt.Errorf("config.json inválido: %w", err)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -232,6 +284,10 @@ func (c *Config) TokenPath() string { return filepath.Join(c.DataDir, "token") }
 func (c *Config) IngestURL() string {
 	return fmt.Sprintf("http://127.0.0.1:%d/api/ingest", c.Port)
 }
+
+// StripBOM removes the mark that Windows PowerShell and Notepad may put at the start of a UTF-8 file.
+// JSON does not allow it.
+func StripBOM(b []byte) []byte { return bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")) }
 
 // EnsureDirs creates the data and spool directories with user-only permissions.
 func (c *Config) EnsureDirs() error {

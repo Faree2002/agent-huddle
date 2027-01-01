@@ -24,6 +24,7 @@ import (
 
 	"github.com/Faree2002/agent-huddle/internal/config"
 	"github.com/Faree2002/agent-huddle/internal/core"
+	"github.com/Faree2002/agent-huddle/internal/gemini"
 	"github.com/Faree2002/agent-huddle/internal/pipeline"
 	"github.com/Faree2002/agent-huddle/internal/proc"
 	"github.com/Faree2002/agent-huddle/internal/providers"
@@ -61,14 +62,19 @@ type Server struct {
 	// Doctor reviews the installation and Repair runs one confirmed repair (repairKinds), returning
 	// what it did. RestoreBackup closes the app, restores that copy and opens it again; only the
 	// Windows app sets it, because it owns the database. LastRestore is how that went.
-	Doctor        func() []DoctorItem
-	Repair        func(kind string) string
+	Doctor func() []DoctorItem
+	Repair func(kind string) string
+	// ChangeHooks connects a provider or, with remove, disconnects it; without apply it only
+	// describes the change.
+	ChangeHooks   func(provider string, remove, apply bool) (string, error)
 	RestoreBackup func(path string) error
 	LastRestore   *RestoreNote
 	repairMu      sync.Mutex // one repair at a time
-	// Tasks are the ones Claude proposes for Codex; only the Windows app sets it (before Run),
+	// Tasks are the ones Claude proposes for other AIs; only the Windows app sets it (before Run),
 	// because the approval is a dialog of the app.
 	Tasks *tasks.Manager
+	// Gemini turns Google's program on and off as a worker of the tasks; nil when not available.
+	Gemini *gemini.Tool
 	// Command is how to run huddle from a terminal; the UI shows it in its instructions.
 	Command string
 	// MCPCommand is what the user runs once to connect Claude with the tasks.
@@ -127,12 +133,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/providers", s.handleProviders)
 	mux.HandleFunc("GET /api/diagnostics", s.handleDiagnostics)
 	mux.HandleFunc("GET /api/hooks", s.handleHooks)
+	mux.HandleFunc("POST /api/hooks", s.handleHooksChange)
 	mux.HandleFunc("GET /api/limits", s.handleLimits)
 	mux.HandleFunc("POST /api/limits/codex", s.handleCodexLimits)
 	mux.HandleFunc("GET /api/tasks", s.handleTasks)
 	mux.HandleFunc("POST /api/tasks", s.handleTaskAction)
 	mux.HandleFunc("GET /api/tasks/{id}/patch", s.handleTaskPatch)
 	mux.HandleFunc("POST /api/tasks/enable", s.handleTasksEnable)
+	mux.HandleFunc("POST /api/tasks/new", s.handleTaskNew)
+	mux.HandleFunc("POST /api/tasks/kinds", s.handleTaskKinds)
+	mux.HandleFunc("POST /api/tasks/gemini", s.handleGemini)
 	mux.HandleFunc("POST /api/tasks/propose", s.handleTaskPropose)
 	mux.HandleFunc("GET /api/tasks/{id}/result", s.handleTaskResult)
 	mux.HandleFunc("POST /api/backup", s.handleBackup)
@@ -381,7 +391,7 @@ func (s *Server) handleLabel(w http.ResponseWriter, r *http.Request) {
 // focusFn brings the window of a session, given its pid and folder, to the front (replaced in tests).
 var focusFn = proc.Focus
 
-// handleFocus brings the window of a live session (its terminal, VS Code…) to the front. Only from
+// handleFocus takes the user to a live session (the Claude app, its terminal, VS Code…). Only from
 // this PC: a phone on the LAN must not move windows on the desktop.
 func (s *Server) handleFocus(w http.ResponseWriter, r *http.Request) {
 	if !isLoopback(r) || !s.sameOrigin(r) || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
@@ -409,7 +419,7 @@ func (s *Server) handleFocus(w http.ResponseWriter, r *http.Request) {
 		res(http.StatusConflict, "ended")
 		return
 	}
-	switch err := focusFn(sess.ClaudePID, sess.Cwd); {
+	switch err := goToSession(sess); {
 	case err == nil:
 		res(http.StatusOK, "")
 	case errors.Is(err, proc.ErrUnsure):
@@ -548,7 +558,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 			if revoked != nil && !s.LAN.authed(r) { // safety net for non-loopback streams
 				return
 			}
-			fmt.Fprint(w, ": ping\n\n")
+			fmt.Fprint(w, "event: ping\ndata: 1\n\n") // an event, so the page can tell a dead connection
 			fl.Flush()
 		case msg, ok := <-ch:
 			if !ok {
@@ -715,7 +725,7 @@ func (s *Server) checkLiveness() {
 		if now.UnixNano()-ls.LastEventAt < s.LostGrace.Nanoseconds() {
 			continue
 		}
-		if proc.Check(ls.PID) == proc.Gone {
+		if proc.Check(ls.PID) == proc.Gone || proc.StartedAfter(ls.PID, time.Unix(0, ls.LastEventAt)) {
 			if err := s.Store.MarkLost(id, now); err == nil {
 				s.Log.Printf("sesión %s: el proceso %d ya no existe (sin SessionEnd)", short(id), ls.PID)
 				s.broadcastSession(id, 0)

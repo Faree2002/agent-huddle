@@ -88,7 +88,7 @@ func Open(path string, resolver *projects.Resolver, opts ...Option) (*Store, err
 			return nil, err
 		}
 	}
-	dsn := "file:" + path + dsnPragmas
+	dsn := fileURI(path) + dsnPragmas
 	if path == ":memory:" {
 		dsn = ":memory:"
 	}
@@ -113,13 +113,19 @@ func Open(path string, resolver *projects.Resolver, opts ...Option) (*Store, err
 	return &Store{db: db, resolver: resolver, schema: SchemaVersion, Recovered: recovered}, nil
 }
 
+// fileURI is the address of a database file. SQLite reads it as a URI, where these mean something
+// else, and a folder can have them in its name.
+func fileURI(path string) string {
+	return "file:" + strings.NewReplacer("%", "%25", "#", "%23", "?", "%3f").Replace(path)
+}
+
 // OpenReadOnly opens the database for diagnostics: no migration, no backup, no writes. The
 // schema may be older than SchemaVersion (see SchemaVersion method); queries may then fail.
 func OpenReadOnly(path string) (*Store, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(5000)&_pragma=query_only(1)")
+	db, err := sql.Open("sqlite", fileURI(path)+"?mode=ro&_pragma=busy_timeout(5000)&_pragma=query_only(1)")
 	if err != nil {
 		return nil, err
 	}
@@ -483,6 +489,11 @@ func (a *applier) rules(fresh bool) error {
 			if err := a.confirmParent(e.SpawnedAgentID); err != nil {
 				return err
 			}
+			if strOf(d, "resp_status") == "completed" && d["resp_isAsync"] != true {
+				if err := a.finishSubagent(e.SpawnedAgentID); err != nil {
+					return err
+				}
+			}
 		}
 	case core.PermissionDenied:
 		if err := a.resolveRequests("permission", e.ToolName, "", "denied_auto", true, e.HookTS); err != nil {
@@ -519,16 +530,20 @@ func (a *applier) rules(fresh bool) error {
 		return a.closeAllRequests("session_ended")
 	}
 
-	// The first request names the session, whatever order its hooks came in.
+	// The first request names the session, whatever order its hooks came in. Versions before 1.1 could
+	// keep an envelope of tags instead of the request: the next one replaces it.
 	if e.Type == core.TurnStarted && e.AgentID == core.MainAgent && d["system_turn"] != true {
 		if p := strOf(d, "prompt"); p != "" {
-			if err := a.exec(`UPDATE sessions SET title=? WHERE session_id=? AND title=''`, truncate(p, 140), e.SessionID); err != nil {
+			if err := a.exec(`UPDATE sessions SET title=? WHERE session_id=? AND (title='' OR title LIKE '<relay from=%' OR title LIKE '<wake reason=%')`, truncate(p, 140), e.SessionID); err != nil {
 				return err
 			}
 		}
 	}
 
 	if !fresh {
+		if over, err := a.endedSince(e.HookTS); err != nil || (over && e.Type != core.AgentStopped) {
+			return err
+		}
 		var err error
 		if fresh, err = a.lateButDecisive(detailJSON); err != nil || !fresh {
 			return err // out-of-order event: keep the newer state
@@ -538,11 +553,15 @@ func (a *applier) rules(fresh bool) error {
 	}
 
 	clearTool := `current_tool='',current_tool_use_id='',current_detail=''`
+	noLoop := `,consecutive_failures=0,last_failed_tool=''` // failures only make a loop within one turn
 	switch e.Type {
 	case core.SessionStarted:
-		return a.setState(e.AgentID, StateIdle, clearTool+`,error_type=''`)
+		if strOf(d, "source") == "compact" {
+			return nil // the context was compacted, often in the middle of a turn that goes on
+		}
+		return a.setState(e.AgentID, StateIdle, clearTool+noLoop+`,error_type=''`)
 	case core.TurnStarted:
-		return a.setState(e.AgentID, StateWorking, clearTool+`,error_type=''`)
+		return a.setState(e.AgentID, StateWorking, clearTool+noLoop+`,error_type=''`)
 	case core.ToolStarted:
 		st := StateTool
 		if e.ToolCategory == core.ToolUserQuestion {
@@ -591,12 +610,12 @@ func (a *applier) rules(fresh bool) error {
 				return err
 			}
 		}
-		return a.setState(e.AgentID, StateIdle, clearTool+`,last_message=?`, strOf(d, "last_message"))
+		return a.setState(e.AgentID, StateIdle, clearTool+noLoop+`,last_message=?`, strOf(d, "last_message"))
 	case core.TurnInterrupted:
 		if err := a.resolveRequestsBefore("permission", "closed_without_tool", false, e.HookTS); err != nil {
 			return err
 		}
-		return a.setState(e.AgentID, StateIdle, clearTool)
+		return a.setState(e.AgentID, StateIdle, clearTool+noLoop)
 	case core.TurnFailed:
 		return a.setState(e.AgentID, StateError, clearTool+`,error_type=?,last_message=?`, strOf(d, "error"), strOf(d, "last_message"))
 	case core.AgentIdle:
@@ -638,6 +657,9 @@ func (a *applier) alreadySettled(detail string) (bool, error) {
 		}
 		if err != nil {
 			return false, err
+		}
+		if over, err := a.endedSince(started); over || err != nil {
+			return over, err
 		}
 		var last string
 		err = a.tx.QueryRow(`SELECT event_type FROM events WHERE session_id=? AND agent_id=? AND hook_ts>? AND hook_ts<=?
@@ -902,6 +924,32 @@ func (a *applier) confirmParent(child string) error {
 	}
 	return a.exec(`UPDATE agents SET parent_agent_id=?,parent_confirmed=1,parent_provenance='confirmed',spawn_tool_use_id=?,description=CASE WHEN description='' THEN ? ELSE description END
 		WHERE session_id=? AND agent_id=?`, e.AgentID, e.ToolUseID, desc, e.SessionID, child)
+}
+
+// finishSubagent ends a subagent whose Agent call returned its report. Claude Code sends no
+// SubagentStop for some built-in ones (web-fetch), which would otherwise look active until the
+// session closes and then be taken for lost. One that did something new since then was resumed.
+func (a *applier) finishSubagent(child string) error {
+	e := a.e
+	resumed, err := a.exists(`SELECT 1 FROM events WHERE session_id=? AND agent_id=? AND hook_ts>? AND event_type NOT IN ('tool.completed','tool.failed') LIMIT 1`,
+		e.SessionID, child, e.HookTS)
+	if resumed || err != nil {
+		return err
+	}
+	settled, err := a.exists(`SELECT 1 FROM agents WHERE session_id=? AND agent_id=? AND state IN (?,?)`, e.SessionID, child, StateFinished, StateEnded)
+	if settled || err != nil {
+		return err
+	}
+	if err := a.exec(`UPDATE requests SET resolved_at=?,resolution='closed_without_tool',resolution_confirmed=0
+		WHERE resolved_at IS NULL AND session_id=? AND agent_id=?`, e.HookTS, e.SessionID, child); err != nil {
+		return err
+	}
+	return a.setState(child, StateFinished, `current_tool='',current_tool_use_id='',current_detail='',ended_at=?`, e.HookTS)
+}
+
+// endedSince reports whether the agent finished at or after ts.
+func (a *applier) endedSince(ts int64) (bool, error) {
+	return a.exists(`SELECT 1 FROM agents WHERE session_id=? AND agent_id=? AND state=? AND ended_at>=?`, a.e.SessionID, a.e.AgentID, StateFinished, ts)
 }
 
 // recomputeSession derives the session state from its agents.

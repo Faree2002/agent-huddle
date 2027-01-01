@@ -1,11 +1,14 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/Faree2002/agent-huddle/internal/gemini"
 	"github.com/Faree2002/agent-huddle/internal/install"
 	"github.com/Faree2002/agent-huddle/internal/setup"
 )
@@ -72,5 +75,32 @@ func TestUsageUninstallLine(t *testing.T) {
 		if !strings.Contains(usage, cmd) {
 			t.Errorf("help must list %q", cmd)
 		}
+	}
+}
+
+// The Windows uninstaller closes Google's session before it removes anything, and stops if it
+// cannot: afterwards there would be no program left to close it.
+func TestUninstallerStopsIfGoogleStaysSignedIn(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "installer", "agent-huddle.nsi"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, s, ok := strings.Cut(string(b), `Section "Uninstall"`)
+	if !ok {
+		t.Fatal("no uninstall section")
+	}
+	if c := exitCode(&gemini.LeftoverError{Err: errors.New("x")}); c != exitGeminiLeftovers {
+		t.Fatal("leftover files:", c)
+	}
+	if c := exitCode(gemini.UserError("x")); c != 1 {
+		t.Fatal("session still open:", c)
+	}
+	at := 0
+	for _, w := range []string{"!insertmacro CloseHuddle", " gemini-remove' $0", `${If} $0 != "0"`, fmt.Sprintf(`${AndIf} $0 != "%d"`, exitGeminiLeftovers), "IDRETRY gemini_remove", "Abort ", "Delete ", " uninstall-hooks' $0", "RMDir /r "} {
+		i := strings.Index(s, w)
+		if i < at {
+			t.Fatalf("%q is missing or out of order", w)
+		}
+		at = i
 	}
 }

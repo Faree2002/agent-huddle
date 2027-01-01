@@ -25,7 +25,7 @@ func BackupFile(dbPath, dir string) (string, error) {
 	if _, err := os.Stat(dbPath); err != nil {
 		return "", err
 	}
-	db, err := sql.Open("sqlite", "file:"+dbPath+"?mode=ro&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", fileURI(dbPath)+"?mode=ro&_pragma=busy_timeout(5000)")
 	if err != nil {
 		return "", err
 	}
@@ -86,7 +86,7 @@ func Restore(src, dbPath, backupDir string) (RestoreResult, error) {
 
 // copyDatabase writes a consistent single-file copy of the database at src to dst.
 func copyDatabase(src, dst string) error {
-	db, err := sql.Open("sqlite", "file:"+src+"?mode=ro&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", fileURI(src)+"?mode=ro&_pragma=busy_timeout(5000)")
 	if err != nil {
 		return err
 	}
@@ -96,7 +96,7 @@ func copyDatabase(src, dst string) error {
 }
 
 func validateCopy(path string) (int, error) {
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+	db, err := sql.Open("sqlite", fileURI(path)+"?mode=ro")
 	if err != nil {
 		return 0, err
 	}
@@ -123,7 +123,7 @@ func validateCopy(path string) (int, error) {
 // backupCurrent copies the database about to be replaced into backupDir. A database that cannot
 // be copied is moved there instead, byte for byte, with its -wal and -shm.
 func backupCurrent(dbPath, backupDir string) (string, error) {
-	db, err := sql.Open("sqlite", "file:"+dbPath+"?mode=ro&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", fileURI(dbPath)+"?mode=ro&_pragma=busy_timeout(5000)")
 	if err == nil {
 		var dst string
 		dst, err = vacuumInto(db, backupDir, "huddle-before-restore")

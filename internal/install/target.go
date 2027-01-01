@@ -64,6 +64,20 @@ var Copilot = Target{
 	entry: copilotEntry, ownFile: true,
 }
 
+// Detected reports whether the tool was used on this computer: it keeps its settings folder.
+func (t Target) Detected() bool {
+	path, err := t.Path()
+	if err != nil {
+		return false
+	}
+	dir := filepath.Dir(path)
+	if t.ownFile { // in a folder of its own inside the settings folder
+		dir = filepath.Dir(dir)
+	}
+	st, err := os.Stat(dir)
+	return err == nil && st.IsDir()
+}
+
 // Targets lists every provider with an installer.
 var Targets = []Target{Claude, Codex, Gemini, Copilot}
 
@@ -133,7 +147,7 @@ func geminiHooksOff(path string) bool {
 		} `json:"hooksConfig"`
 	}
 	b, err := os.ReadFile(path)
-	if err != nil || json.Unmarshal(b, &root) != nil {
+	if err != nil || json.Unmarshal(config.StripBOM(b), &root) != nil {
 		return false
 	}
 	return (root.Hooks.Enabled != nil && !*root.Hooks.Enabled) || slices.Contains(root.Hooks.Disabled, "agent-huddle")
@@ -260,7 +274,7 @@ func ReadCodexTrust(hooksPath string) (CodexTrust, error) {
 		return tr, err
 	}
 	var root map[string]any
-	if err := json.Unmarshal(b, &root); err != nil {
+	if err := json.Unmarshal(config.StripBOM(b), &root); err != nil {
 		return tr, fmt.Errorf("%s no es JSON válido: %w", hooksPath, err)
 	}
 	hooks, _ := root["hooks"].(map[string]any)

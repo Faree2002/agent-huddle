@@ -119,9 +119,11 @@ func (m *Manager) run(ctx context.Context, t Task) Task {
 		return fail(err)
 	}
 	copyDir := filepath.Join(home, "copy")
-	args, err := codexArgs(t.Mode, copyDir)
-	if err != nil {
-		return fail(err)
+	var args []string
+	if t.Worker != Gemini {
+		if args, err = codexArgs(t.Mode, copyDir); err != nil {
+			return fail(err)
+		}
 	}
 	// Also after a failure or a stop: what was done must be visible. With its own time limit.
 	later := func() (context.Context, context.CancelFunc) {
@@ -139,13 +141,20 @@ func (m *Manager) run(ctx context.Context, t Task) Task {
 	if err := os.WriteFile(filepath.Join(tmp, ".gitignore"), []byte("*\n"), 0o600); err != nil {
 		return fail(err)
 	}
-	cmd, err := m.Command(ctx, args...)
-	if err != nil {
-		return fail(err)
+	var runErr error
+	if t.Worker == Gemini {
+		if runErr, err = m.runGemini(ctx, home, copyDir, tmp, &t); err != nil { // the copy is not as the project had it
+			return fail(errors.Join(runErr, err, restoreGitFile(copyDir, t.GitDir)))
+		}
+	} else {
+		cmd, err := m.Command(ctx, args...)
+		if err != nil {
+			return fail(err)
+		}
+		cmd.Dir, cmd.Env = home, codexEnv(os.Environ())
+		cmd.Stdin = strings.NewReader(workPrompt(t))
+		runErr = m.runCodex(cmd, &t)
 	}
-	cmd.Dir, cmd.Env = home, codexEnv(os.Environ())
-	cmd.Stdin = strings.NewReader(t.Prompt)
-	runErr := m.runCodex(cmd, &t)
 	after, stop := later()
 	defer stop()
 	if t.Mode == Write {
@@ -164,6 +173,9 @@ func (m *Manager) run(ctx context.Context, t Task) Task {
 	}
 	if runErr != nil {
 		return fail(runErr)
+	}
+	if t.Kind == Image && t.Patch == "" {
+		return fail(UserError(WorkerName(t.Worker) + " terminó sin dejar ninguna imagen en la copia. Puede que su versión o su cuenta no permitan generarlas: leé su respuesta."))
 	}
 	t.State = Done
 	return t
@@ -186,7 +198,8 @@ func (m *Manager) runCodex(cmd *exec.Cmd, t *Task) error {
 	end() // nothing it started may outlive it
 	t.Summary, t.Usage = clip(clean(res.last, true), maxSummary), res.usage
 	// Codex says "done" even when its sandbox let no command run; it only logs the reason.
-	t.Blocked = errTail.blocked
+	// It often tries again another way: a command that worked later means it got past it.
+	t.Blocked = errTail.blockedAt.After(res.ranAt)
 	switch {
 	case res.completed: // how it exits afterwards does not matter
 		return nil
@@ -202,6 +215,7 @@ type outcome struct {
 	last, failure string
 	usage         *Usage
 	completed     bool
+	ranAt         time.Time // when the last command that worked ended
 }
 
 // readEvents reads the JSON lines of `codex exec --json`. Unknown ones are skipped.
@@ -213,8 +227,9 @@ func readEvents(r io.Reader) outcome {
 		var e struct {
 			Type string `json:"type"`
 			Item struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
+				Type     string `json:"type"`
+				Text     string `json:"text"`
+				ExitCode *int   `json:"exit_code"`
 			} `json:"item"`
 			Usage *Usage `json:"usage"`
 			Error struct {
@@ -224,8 +239,11 @@ func readEvents(r io.Reader) outcome {
 		if json.Unmarshal(line, &e) == nil {
 			switch e.Type {
 			case "item.completed":
-				if e.Item.Type == "agent_message" {
+				switch {
+				case e.Item.Type == "agent_message":
 					o.last = e.Item.Text
+				case e.Item.Type == "command_execution" && e.Item.ExitCode != nil && *e.Item.ExitCode == 0:
+					o.ranAt = time.Now()
 				}
 			case "turn.completed":
 				o.completed, o.usage = true, e.Usage
@@ -261,14 +279,18 @@ func readLine(rd *bufio.Reader, limit int) ([]byte, error) {
 
 // tail keeps the end of what is written to it.
 type tail struct {
-	max     int
-	b       []byte
-	blocked bool // Codex could not start a command
+	max       int
+	b         []byte
+	blockedAt time.Time // when Codex last failed to start a command
 }
 
 func (t *tail) Write(p []byte) (int, error) {
+	const failed = "exec_command failed: CreateProcess"
+	// Only what is new, plus the end of the previous write in case the text came in two parts.
+	if bytes.Contains(append(t.b[max(0, len(t.b)-len(failed)+1):len(t.b):len(t.b)], p...), []byte(failed)) {
+		t.blockedAt = time.Now()
+	}
 	t.b = append(t.b, p...)
-	t.blocked = t.blocked || bytes.Contains(t.b, []byte("exec_command failed: CreateProcess"))
 	if n := len(t.b) - t.max; n > 0 {
 		t.b = append([]byte(nil), t.b[n:]...)
 	}

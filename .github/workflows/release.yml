@@ -29,8 +29,52 @@ jobs:
     permissions:
       contents: read
 
-  build:
+  version:
     needs: ci
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - name: Versión
+        id: v
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [[ -n "$INPUT_TAG" ]]; then
+            [[ "$INPUT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "tag inválido: $INPUT_TAG" >&2; exit 1; }
+            TAG="$INPUT_TAG"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then TAG="$GITHUB_REF_NAME"
+          else TAG=""; fi
+          if [[ -n "$TAG" ]]; then
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"; echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=0.0.0-dev.${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+
+  # The installer that opens with a double click needs the tools of macOS.
+  macos:
+    needs: version
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Compilar el instalador de macOS
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: scripts/build-macos-app.sh "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-app
+          path: dist/AgentHuddle-*-macos.zip
+          retention-days: 1
+
+  build:
+    needs: [version, macos]
     # Fixed image so the NSIS from its archive is the version checked below.
     runs-on: ubuntu-24.04
     permissions:
@@ -59,21 +103,6 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Versión
-        id: v
-        env:
-          INPUT_TAG: ${{ inputs.tag }}
-        run: |
-          if [[ -n "$INPUT_TAG" ]]; then
-            [[ "$INPUT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "tag inválido: $INPUT_TAG" >&2; exit 1; }
-            TAG="$INPUT_TAG"
-          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then TAG="$GITHUB_REF_NAME"
-          else TAG=""; fi
-          if [[ -n "$TAG" ]]; then
-            echo "tag=$TAG" >> "$GITHUB_OUTPUT"; echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
-          else
-            echo "version=0.0.0-dev.${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
-          fi
       - name: Instalar NSIS (Setup.exe) y minisign
         env:
           NSIS_VERSION: v3.09
@@ -85,15 +114,19 @@ jobs:
             echo "::error::NSIS $got instalado; se espera $NSIS_VERSION. Revisar el instalador antes de cambiar la versión fija." >&2
             exit 1
           fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-app
+          path: dist
       - name: Compilar los paquetes
-        run: scripts/build-release.sh "${{ steps.v.outputs.version }}"
+        run: scripts/build-release.sh "${{ needs.version.outputs.version }}"
       # Signs SHA256SUMS.txt (which lists the Setup.exe and the zip) and checks the signature
       # against the committed public key, so a secret that does not match it fails here.
       - name: Firmar SHA256SUMS.txt (minisign)
         env:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
           MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
-          VERSION: ${{ steps.v.outputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           umask 077
           key="$RUNNER_TEMP/minisign.key"
@@ -109,7 +142,7 @@ jobs:
       # Build provenance for every published file. Attestations need a public repository (or
       # GitHub Enterprise Cloud), so they are skipped while the repository is private.
       - name: Attestation de procedencia
-        if: steps.v.outputs.tag != '' && !github.event.repository.private
+        if: needs.version.outputs.tag != '' && !github.event.repository.private
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
@@ -119,7 +152,7 @@ jobs:
             dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: AgentHuddle-${{ steps.v.outputs.version }}
+          name: AgentHuddle-${{ needs.version.outputs.version }}
           path: |
             dist/*.zip
             dist/*.exe
@@ -127,11 +160,11 @@ jobs:
             dist/SHA256SUMS.txt
             dist/SHA256SUMS.txt.minisig
       - name: Publicar release
-        if: steps.v.outputs.tag != ''
+        if: needs.version.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.v.outputs.tag }}
-          VERSION: ${{ steps.v.outputs.version }}
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
         # Works both for a pushed tag and for a release created on the GitHub website
         # (which creates the tag first): in that case the files are attached to it.
         run: |

@@ -26,10 +26,10 @@ func TestCodexHooksAreOptIn(t *testing.T) {
 	if _, err := os.Stat(codexFile); !os.IsNotExist(err) {
 		t.Fatalf("se tocó Codex sin pedirlo: %v", err)
 	}
-	if out := cmd(false, "--provider", "codex"); !strings.Contains(out, "/hooks") {
+	if out := cmd(false, "--provider", "codex"); !strings.Contains(out, codexHooksWhere) {
 		t.Errorf("no avisa que falta aprobarlos: %s", out)
 	}
-	if got := capturePrint(t, func() { _ = status() }); !strings.Contains(got, "falta aprobarlos") {
+	if got := capturePrint(t, func() { _ = status() }); !strings.Contains(got, "falta aprobarlos ("+codexHooksWhere) {
 		t.Errorf("status:\n%s", got)
 	}
 	// Reinstalling elsewhere refreshes them, and removing the hooks removes them too.
@@ -38,7 +38,7 @@ func TestCodexHooksAreOptIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "/hooks") {
+	if !strings.Contains(out, codexHooksWhere) {
 		t.Errorf("no avisa que hay que aprobarlos de nuevo: %s", out)
 	}
 	if b, _ := os.ReadFile(codexFile); !strings.Contains(string(b), "otra") {

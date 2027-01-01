@@ -12,7 +12,8 @@
 ; (/UPDATE, /KEEPHOOKS) solo refrescan los hooks que ya existan: nunca los agregan.
 ; El desinstalador quita los hooks, los accesos directos y el programa. El historial y la
 ; configuración se conservan salvo que el usuario desmarque «Conservar mi historial y
-; configuración»; en modo silencioso (/S) se conservan siempre.
+; configuración»; en modo silencioso (/S) se conservan siempre. Si pide borrarlos y no se puede
+; cerrar la sesión de Google de Gemini, avisa y se detiene antes de quitar nada.
 
 Unicode true
 ManifestDPIAware true
@@ -352,6 +353,24 @@ Section "Uninstall"
   ; The uninstaller comes with the installed huddle.exe, which has close-app.
   !insertmacro CloseHuddle "$INSTDIR\huddle.exe"
 
+  ; Google's session is kept by Windows, not in the data folder deleted below, and only Google's
+  ; program in that folder can close it. So this goes before removing anything, and if it fails the
+  ; uninstaller stops: the user can try again later or uninstall keeping the data.
+  ${If} $KeepData == ${BST_UNCHECKED}
+  ${AndIf} ${FileExists} "$LOCALAPPDATA\AgentHuddle\gemini\agy.exe"
+    DetailPrint "Cerrando la sesión de Google que usa Gemini..."
+    gemini_remove:
+    StrCpy $0 "" ; not a code: it stays if the program cannot be started
+    ExecWait '"$INSTDIR\${APPEXE}" gemini-remove' $0
+    ; 4 = the session is closed and only files are left (cmd/huddle exitGeminiLeftovers): they are
+    ; deleted below.
+    ${If} $0 != "0"
+    ${AndIf} $0 != "4"
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "No se pudo confirmar que se cerró la sesión de Google que usa Gemini.$\r$\n$\r$\nWindows la guarda aparte: si se borran los datos ahora, podría quedar abierta en esta PC.$\r$\n$\r$\nRevisá tu conexión a Internet y elegí «Reintentar». Si cancelás, la desinstalación se detiene: Agent Huddle, tu historial y tu configuración quedan como estaban, y Gemini queda apagado.$\r$\n$\r$\nSi sigue fallando, podés desinstalar conservando tus datos y revisar los accesos de tu cuenta en myaccount.google.com." /SD IDCANCEL IDRETRY gemini_remove
+      Abort "Desinstalación detenida: no se pudo cerrar la sesión de Google (código $0)."
+    ${EndIf}
+  ${EndIf}
+
   ; An interrupted update must not bring the program back at the next sign-in.
   Delete "$LOCALAPPDATA\AgentHuddle\updates\apply.json"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\RunOnce" "!AgentHuddleUpdate"
@@ -364,21 +383,45 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${APPNAME}.lnk"
   Delete "$DESKTOP\${APPNAME}.lnk"
 
-  Delete "$INSTDIR\huddle.exe"
-  Delete "$INSTDIR\huddlew.exe"
-  ; Left by an update until the next start of the app.
-  Delete "$INSTDIR\huddle.exe.old"
-  Delete "$INSTDIR\huddlew.exe.old"
-  Delete "$INSTDIR\LICENSE.txt"
-  Delete "$INSTDIR\THIRD_PARTY_NOTICES.txt"
-  Delete "$INSTDIR\uninstall.exe"
-  RMDir "$INSTDIR"
+  ; Something else (an antivirus, a hook that is ending) can hold a file for a moment: try for up to
+  ; 10 s before leaving anything behind.
+  StrCpy $1 0
+  ${Do}
+    Delete "$INSTDIR\huddle.exe"
+    Delete "$INSTDIR\huddlew.exe"
+    ; Left by an update until the next start of the app.
+    Delete "$INSTDIR\huddle.exe.old"
+    Delete "$INSTDIR\huddlew.exe.old"
+    Delete "$INSTDIR\LICENSE.txt"
+    Delete "$INSTDIR\THIRD_PARTY_NOTICES.txt"
+    Delete "$INSTDIR\uninstall.exe"
+    RMDir "$INSTDIR"
+    ${IfNot} ${FileExists} "$INSTDIR\*.*"
+    ${OrIf} $1 >= 20
+      ${ExitDo}
+    ${EndIf}
+    Sleep 500
+    IntOp $1 $1 + 1
+  ${Loop}
 
   ; History, configuration, access codes, backups, logs and the WebView2 profile: only when the
   ; user unticked "Conservar mi historial y configuración" (never with /S).
   ${If} $KeepData == ${BST_UNCHECKED}
     DetailPrint "Borrando el historial y la configuración de Agent Huddle..."
-    RMDir /r "$LOCALAPPDATA\AgentHuddle"
+    StrCpy $1 0
+    ${Do}
+      RMDir /r "$LOCALAPPDATA\AgentHuddle"
+      ${IfNot} ${FileExists} "$LOCALAPPDATA\AgentHuddle\*.*"
+      ${OrIf} $1 >= 20
+        ${ExitDo}
+      ${EndIf}
+      Sleep 500
+      IntOp $1 $1 + 1
+    ${Loop}
+    ; The user asked to delete it: say so if something stays.
+    ${If} ${FileExists} "$LOCALAPPDATA\AgentHuddle\*.*"
+      MessageBox MB_OK|MB_ICONEXCLAMATION "No se pudieron borrar todos tus datos: otro programa está usando alguno de esos archivos.$\r$\n$\r$\nReiniciá la PC y borrá esta carpeta:$\r$\n$LOCALAPPDATA\AgentHuddle" /SD IDOK
+    ${EndIf}
     ; Hooks run by a packaged app (the Claude desktop app) leave events in that app's private copy.
     FindFirst $0 $1 "$LOCALAPPDATA\Packages\*"
     ${DoWhile} $1 != ""

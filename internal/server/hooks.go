@@ -1,6 +1,8 @@
 package server
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
 	"path/filepath"
 
@@ -100,6 +102,48 @@ func (s *Server) handleHooks(w http.ResponseWriter, r *http.Request) {
 	for _, t := range []install.Target{install.Gemini, install.Copilot} {
 		out[t.Provider] = optionalHooks(t)
 	}
+	detected := map[string]bool{}
+	for _, t := range install.Targets {
+		detected[t.Provider] = t.Detected()
+	}
+	out["detected"] = detected
 	// A read error is shown in the UI as "unknown"; it is not logged because the UI polls this.
 	writeJSON(w, r, out)
+}
+
+// handleHooksChange connects or disconnects one provider from Ajustes → Proveedores. Without
+// "apply" it only says what would change, which is what the user confirms.
+func (s *Server) handleHooksChange(w http.ResponseWriter, r *http.Request) {
+	if !s.localPost(w, r) {
+		return
+	}
+	var in struct {
+		Provider string `json:"provider"`
+		Remove   bool   `json:"remove"`
+		Apply    bool   `json:"apply"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 256)).Decode(&in); err != nil {
+		http.Error(w, "datos inválidos", http.StatusBadRequest)
+		return
+	}
+	if _, ok := install.TargetFor(in.Provider); !ok {
+		http.Error(w, "datos inválidos", http.StatusBadRequest)
+		return
+	}
+	if s.ChangeHooks == nil {
+		http.Error(w, "no disponible", http.StatusNotImplemented)
+		return
+	}
+	s.repairMu.Lock()
+	text, err := s.ChangeHooks(in.Provider, in.Remove, in.Apply)
+	s.repairMu.Unlock()
+	if err != nil {
+		s.Log.Printf("hooks de %s: %v", in.Provider, err)
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	if in.Apply {
+		s.Log.Printf("hooks de %s: %s", in.Provider, text)
+	}
+	writeJSON(w, r, map[string]any{"text": text})
 }

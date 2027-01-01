@@ -200,7 +200,7 @@ func readHookEntries(path string) ([]hookEntry, error) {
 	}
 	// Loose decoding, like install.Status: entries of other shapes are not ours and are skipped.
 	var root map[string]any
-	if err := json.Unmarshal(b, &root); err != nil {
+	if err := json.Unmarshal(config.StripBOM(b), &root); err != nil {
 		return nil, fmt.Errorf("%s no es JSON válido: %w", path, err)
 	}
 	hooks, _ := root["hooks"].(map[string]any)
@@ -323,7 +323,7 @@ func checkCodexHooks(env doctorEnv) []finding {
 	}
 	if env.hookExe != "" {
 		if res, err := install.Codex.Install(p, env.hookExe, nil, true); err != nil || !res.Unchanged {
-			return fail("no ejecutan el programa instalado", reinstall+" y después aprobalos en Codex con /hooks")
+			return fail("no ejecutan el programa instalado", reinstall+" y después aprobalos en Codex ("+codexHooksWhere+")")
 		}
 	}
 	trust, err := install.ReadCodexTrust(p)
@@ -331,11 +331,11 @@ func checkCodexHooks(env doctorEnv) []finding {
 	case err != nil:
 		return fail(err.Error(), "revisá ese archivo; Agent Huddle no lo modifica")
 	case trust.AllOff || len(trust.Off) > 0:
-		return fail("están desactivados en Codex", "abrí Codex y activalos con /hooks")
+		return fail("están desactivados en Codex", "activalos en Codex ("+codexHooksWhere+")")
 	case len(trust.Pending) > 0:
-		return fail("Codex todavía no los ejecuta: falta aprobarlos", "abrí Codex, escribí /hooks y aprobá los de Agent Huddle")
+		return fail("Codex todavía no los ejecuta: falta aprobarlos", "aprobá los de Agent Huddle en Codex ("+codexHooksWhere+")")
 	}
-	return []finding{{level: lvOK, area: area, msg: fmt.Sprintf("%d eventos, con una aprobación guardada en Codex (si no ves sus sesiones, revisala con /hooks)", len(inst))}}
+	return []finding{{level: lvOK, area: area, msg: fmt.Sprintf("%d eventos, con una aprobación guardada en Codex (si no ves sus sesiones, revisala: %s)", len(inst), codexHooksWhere)}}
 }
 
 // checkOptionalHooks reports nothing when the user never registered the hooks of t.

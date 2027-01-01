@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Faree2002/agent-huddle/internal/config"
+	"github.com/Faree2002/agent-huddle/internal/gemini"
 	"github.com/Faree2002/agent-huddle/internal/hookcli"
 	"github.com/Faree2002/agent-huddle/internal/install"
 	"github.com/Faree2002/agent-huddle/internal/logfile"
@@ -74,8 +76,11 @@ Opciones de install/uninstall:
 Uso interno (lo invoca Claude Code, no lo ejecutes a mano):
   huddle hook
 
-  huddle mcp                              Conexión para que Claude proponga tareas para Codex (se
+  huddle mcp                              Conexión para que Claude proponga tareas a otras IAs (se
                                           enciende en Ajustes, Reparto de tareas)
+  huddle gemini-guard                     Control de cada acción de Gemini durante una tarea
+  huddle gemini-remove                    Cierra la sesión de Google de Gemini y borra su programa
+                                          (lo usa el desinstalador)
 
 Uso interno del actualizador:
   huddle --healthcheck                    Abre y migra la base, responde /api/health en un puerto libre
@@ -93,12 +98,16 @@ Uso interno del actualizador:
 `
 
 func main() {
-	if len(os.Args) < 2 || (os.Args[1] != "hook" && os.Args[1] != "statusline") { // those only have to be fast
+	if len(os.Args) < 2 || (os.Args[1] != "hook" && os.Args[1] != "statusline" && os.Args[1] != "gemini-guard") { // those only have to be fast
 		if self, err := selfPath(); err == nil {
 			cmdName = setup.Command(self)
 		}
 	}
 	if len(os.Args) < 2 {
+		if inInstallerApp() { // macOS: a person double-clicked the downloaded installer
+			exitIf(runInstallerApp(nil))
+			return
+		}
 		switch noArgsAction(runtime.GOOS, stdinIsConsole()) {
 		case noArgsSilent:
 			os.Exit(0) // e.g. a hook that lost its arguments: never disturb the AI tool
@@ -126,6 +135,11 @@ func main() {
 	case "statusline":
 		runStatusLine(os.Stdin, os.Stdout)
 		os.Exit(0) // like "hook": never an error in the AI tool
+	case "gemini-guard":
+		gemini.Guard(os.Stdin, os.Stdout, ".") // Antigravity CLI starts it in the folder of its settings
+		os.Exit(0)
+	case "gemini-remove":
+		exitIf(removeGemini())
 	case "mcp":
 		exitIf(runMCP())
 	case "limits":
@@ -136,6 +150,8 @@ func main() {
 		exitIf(runApp(args))
 	case "setup":
 		exitIf(runSetup(args))
+	case "install-app":
+		exitIf(runInstallerApp(args))
 	case "uninstall":
 		exitIf(runUninstall(args))
 	case "install-hooks":
@@ -180,7 +196,7 @@ func exitIf(err error) {
 	if code == 0 {
 		return
 	}
-	if code == 1 {
+	if code != exitHooksDeclined {
 		fmt.Fprintln(os.Stderr, "error:", err)
 	}
 	os.Exit(code)
@@ -190,15 +206,22 @@ func exitIf(err error) {
 // records it (HooksDeclined=1) so silent installs and updates do not add the hooks later.
 const exitHooksDeclined = 3
 
+// exitGeminiLeftovers is gemini-remove's exit code when Google's session is closed but some files are
+// left: the uninstaller goes on, since it deletes the data folder itself.
+const exitGeminiLeftovers = 4
+
 // errHooksDeclined: the user did not accept the hooks. Not a failure.
 var errHooksDeclined = errors.New("el usuario no aceptó los hooks")
 
 func exitCode(err error) int {
+	var leftovers *gemini.LeftoverError
 	switch {
 	case err == nil:
 		return 0
 	case errors.Is(err, errHooksDeclined):
 		return exitHooksDeclined
+	case errors.As(err, &leftovers):
+		return exitGeminiLeftovers
 	}
 	return 1
 }
@@ -299,6 +322,9 @@ func startServer(port int, lan bool) (*running, error) {
 	srv.Command = cmdName
 	srv.Doctor = func() []server.DoctorItem { return doctorItems(cfg, defaultDoctorEnv(false)) }
 	srv.Repair = func(kind string) string { return repairFromUI(cfg, defaultDoctorEnv(false), kind) }
+	srv.ChangeHooks = func(provider string, remove, apply bool) (string, error) {
+		return hooksFromUI(defaultDoctorEnv(false), provider, remove, apply)
+	}
 	srv.ExportDiagnostics = func() (string, error) { return exportDiagnostics("", defaultDoctorEnv(false)) }
 	lg.Printf("Agent Huddle %s escuchando en http://%s (datos: %s)", version, addr, cfg.DataDir)
 	if st.Recovered != "" {
@@ -496,8 +522,12 @@ func installHooks(args []string, remove bool) (err error) {
 	return nil
 }
 
+// codexHooksWhere says where Codex lists its hooks: /hooks only works in its terminal program, the
+// desktop app sends it as a message.
+const codexHooksWhere = "en la app, Ajustes → Hooks; en la terminal, /hooks"
+
 // codexApproval is shown whenever the Codex hooks change: Codex drops the previous approval.
-const codexApproval = "\nFalta un paso: abrí Codex, escribí /hooks y aprobá los de Agent Huddle. Hasta entonces Codex no los ejecuta."
+const codexApproval = "\nFalta un paso: aprobá los hooks de Agent Huddle en Codex (" + codexHooksWhere + "). Hasta entonces Codex no los ejecuta."
 
 // otherHooks removes, or points to exe, the hooks of the providers other than Claude Code. It never
 // adds any: those are opt-in. It fails only when hooks of ours may be left behind.
@@ -582,7 +612,7 @@ func installHooksGUI(path, exe string) error {
 	}
 	var b strings.Builder
 	b.WriteString("Agent Huddle necesita registrar hooks de observación en la configuración de Claude Code.\n")
-	b.WriteString("Solo leen metadatos de cada evento: no gastan tokens ni cambian lo que hace Claude.\n\n")
+	b.WriteString("Guardan en esta PC un resumen de cada evento, con recortes de tus pedidos y de las respuestas: no gastan tokens ni cambian lo que hace Claude.\n\n")
 	fmt.Fprintf(&b, "Archivo:\n   %s\n\nPrograma que ejecutará Claude:\n   %s\n\n", path, exe)
 	b.WriteString(preview.DescribeChanges() + "\n")
 	if others, err := install.ForeignHooks(path); err == nil && len(others) > 0 {
@@ -619,6 +649,17 @@ func selfPath() (string, error) {
 		p = r
 	}
 	return filepath.Abs(p)
+}
+
+// removeGemini leaves nothing of Google's program; its session is not in the data folder.
+func removeGemini() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	g := gemini.New(cfg.GeminiWorkerDir(), "")
+	g.Enabled, g.Enable = cfg.GeminiWorkerEnabled, cfg.SaveGeminiWorker
+	return g.Remove(context.Background())
 }
 
 func openBrowser(url string) error {

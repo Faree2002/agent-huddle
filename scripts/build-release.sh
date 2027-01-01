@@ -49,6 +49,8 @@ for ARCH in arm64 amd64; do
   tar -C dist --owner=0 --group=0 -czf "dist/$MAC.tar.gz" "$MAC"
   ASSETS+=("$MAC.tar.gz")
 done
+# The double-click installer of macOS is built on a Mac (scripts/build-macos-app.sh) before this.
+if [ -f "dist/AgentHuddle-${VERSION}-macos.zip" ]; then ASSETS+=("AgentHuddle-${VERSION}-macos.zip"); fi
 (cd dist && sha256sum "${ASSETS[@]}" > SHA256SUMS.txt)
 echo "Listo: ${ASSETS[*]/#/dist/}"
 cat dist/SHA256SUMS.txt

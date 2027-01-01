@@ -1,6 +1,7 @@
-// Package tasks lets Claude hand a task to Codex. Claude only proposes: nothing runs until the user
-// says yes in a dialog of the app. Codex works in its own copy of the project (a Git worktree) and
-// nothing here merges, pushes or applies its changes.
+// Package tasks hands tasks to Codex or Gemini, the workers. The user writes them in the app, or Claude
+// proposes them from its own sessions: this app never starts it. Nothing runs until the user says yes in a
+// dialog of the app. They work in their own copy of the project (a Git worktree) and nothing here
+// merges, pushes or applies its changes.
 package tasks
 
 import (
@@ -67,6 +68,9 @@ type Task struct {
 	Mode      string `json:"mode"`
 	Title     string `json:"title"`
 	Prompt    string `json:"prompt"`
+	Worker    string `json:"worker,omitempty"`   // empty in the tasks of earlier versions: Codex
+	Kind      string `json:"kind,omitempty"`     // empty in the tasks of earlier versions: Code
+	FromApp   bool   `json:"from_app,omitempty"` // written in the app, not proposed by Claude
 	Repo      string `json:"repo"`
 	Base      string `json:"base"`  // commit the copy starts from
 	Dirty     bool   `json:"dirty"` // the project had uncommitted changes, which the copy lacks
@@ -78,8 +82,8 @@ type Task struct {
 	Stat      string `json:"stat,omitempty"` // git diff --stat
 	Patch     string `json:"patch,omitempty"`
 	Usage     *Usage `json:"usage,omitempty"`
-	Blocked   bool   `json:"blocked,omitempty"` // some command could not run in Codex's sandbox
-	GitDir    string `json:"git_dir,omitempty"` // of the copy, noted before Codex could touch it
+	Blocked   bool   `json:"blocked,omitempty"` // some command could not run in the sandbox
+	GitDir    string `json:"git_dir,omitempty"` // of the copy, noted before the worker could touch it
 }
 
 // Closed reports whether nothing else will happen to the task by itself.
@@ -108,13 +112,17 @@ type Manager struct {
 	// Command builds the Codex process.
 	Command func(ctx context.Context, args ...string) (*exec.Cmd, error)
 	Timeout time.Duration
+	// Gemini is the other worker; nil when it is not available.
+	Gemini GeminiTool
+	// Choose returns who the user wants for a kind of work, empty when they have not chosen.
+	Choose func(kind string) string
 	// OnChange runs after every change, without the lock.
 	OnChange func(Task)
 
 	dir     string
 	mu      sync.Mutex
 	tasks   map[string]*Task
-	running string
+	running string // task
 	cancel  context.CancelFunc
 	closed  bool
 	wg      sync.WaitGroup
@@ -164,19 +172,27 @@ func (m *Manager) path(id string, name ...string) string {
 	return filepath.Join(append([]string{m.dir, id}, name...)...)
 }
 
-func (m *Manager) save(t *Task) error {
-	b, err := json.MarshalIndent(t, "", "  ")
+func (m *Manager) save(t *Task) error { return m.write(t.ID, "task.json", t) }
+
+func (m *Manager) write(id, name string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(m.path(t.ID), 0o700); err != nil {
+	if err := os.MkdirAll(m.path(id), 0o700); err != nil {
 		return err
 	}
-	tmp := m.path(t.ID, "task.json.tmp")
+	tmp := m.path(id, name+".tmp")
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, m.path(t.ID, "task.json"))
+	return os.Rename(tmp, m.path(id, name))
+}
+
+func newID() (string, error) {
+	var id [6]byte
+	_, err := rand.Read(id[:])
+	return hex.EncodeToString(id[:]), err
 }
 
 func (m *Manager) changed(t Task) {
@@ -207,30 +223,60 @@ func (m *Manager) Get(id string) (Task, error) {
 	return Task{}, ErrNotFound
 }
 
-// Propose records a task for the user to decide. dir is any folder of the project.
-func (m *Manager) Propose(ctx context.Context, title, prompt, mode, dir string) (Task, error) {
-	title, prompt = strings.TrimSpace(clean(title, false)), strings.TrimSpace(clean(prompt, true))
-	switch {
-	case title == "" || prompt == "":
-		return Task{}, UserError("faltan el título o el pedido")
-	case utf8.RuneCountInString(title) > maxTitle:
-		return Task{}, UserError(fmt.Sprintf("el título pasa de %d caracteres", maxTitle))
-	case utf8.RuneCountInString(prompt) > maxPrompt:
-		return Task{}, UserError(fmt.Sprintf("el pedido pasa de %d caracteres", maxPrompt))
-	case mode != Read && mode != Write:
-		return Task{}, UserError("el modo tiene que ser read o write")
-	case !filepath.IsAbs(dir):
+// Propose records a task for the user to decide. dir is any folder of the project; worker is who
+// would do it; when empty, the one the user chose for that kind of work.
+func (m *Manager) Propose(ctx context.Context, title, prompt, mode, dir, worker, kind string) (Task, error) {
+	return m.add(ctx, Task{Title: title, Prompt: prompt, Mode: mode, Worker: worker, Kind: kind}, dir)
+}
+
+// Order records a task written in the app. It waits for the same dialog as the ones Claude proposes:
+// another program on this PC could have sent it.
+func (m *Manager) Order(ctx context.Context, prompt, mode, dir, worker, kind string) (Task, error) {
+	// Windows copies a path as "C:\like this".
+	dir = strings.Trim(strings.TrimSpace(dir), `"`)
+	return m.add(ctx, Task{Title: firstLine(prompt), Prompt: prompt, Mode: mode, Worker: worker, Kind: kind, FromApp: true}, dir)
+}
+
+// firstLine is the title of a request written without one.
+func firstLine(prompt string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(clean(prompt, true)), "\n")
+	if r := []rune(line); len(r) > 80 {
+		return strings.TrimSpace(string(r[:80])) + "…"
+	}
+	return line
+}
+
+func (m *Manager) add(ctx context.Context, in Task, dir string) (Task, error) {
+	mode, worker := in.Mode, in.Worker
+	title, prompt, err := checkText(in.Title, in.Prompt, mode)
+	if err != nil {
+		return Task{}, err
+	}
+	kind := kindOf(in.Kind)
+	if worker == "" {
+		worker = m.Choice(kind)
+	}
+	if err := CheckChoice(kind, worker); err != nil {
+		return Task{}, err
+	}
+	if kind == Image && mode != Write {
+		return Task{}, UserError("para hacer imágenes, la tarea tiene que poder cambiar su copia")
+	}
+	if worker, err = m.checkWorker(worker); err != nil {
+		return Task{}, err
+	}
+	if !filepath.IsAbs(dir) {
 		return Task{}, UserError("falta la carpeta del proyecto")
 	}
 	repo, base, dirty, err := inspect(ctx, dir)
 	if err != nil {
 		return Task{}, err
 	}
-	var id [6]byte
-	if _, err := rand.Read(id[:]); err != nil {
+	id, err := newID()
+	if err != nil {
 		return Task{}, err
 	}
-	t := &Task{ID: hex.EncodeToString(id[:]), State: Pending, Mode: mode, Title: title, Prompt: prompt,
+	t := &Task{ID: id, State: Pending, Mode: mode, Title: title, Prompt: prompt, Worker: worker, Kind: kind, FromApp: in.FromApp,
 		Repo: repo, Base: base, Dirty: dirty, CreatedAt: time.Now().UnixNano()}
 	m.mu.Lock()
 	n := 0
@@ -254,6 +300,22 @@ func (m *Manager) Propose(ctx context.Context, title, prompt, mode, dir string) 
 	return out, nil
 }
 
+// checkText returns the title and the request of a task as they will be shown and sent.
+func checkText(title, prompt, mode string) (string, string, error) {
+	title, prompt = strings.TrimSpace(clean(title, false)), strings.TrimSpace(clean(prompt, true))
+	switch {
+	case title == "" || prompt == "":
+		return "", "", UserError("faltan el título o el pedido")
+	case utf8.RuneCountInString(title) > maxTitle:
+		return "", "", UserError(fmt.Sprintf("el título pasa de %d caracteres", maxTitle))
+	case utf8.RuneCountInString(prompt) > maxPrompt:
+		return "", "", UserError(fmt.Sprintf("el pedido pasa de %d caracteres", maxPrompt))
+	case mode != Read && mode != Write:
+		return "", "", UserError("el modo tiene que ser read o write")
+	}
+	return title, prompt, nil
+}
+
 // clean drops what could make a text look different from what it is: control and invisible
 // characters, such as the ones that reverse the reading order.
 func clean(s string, lines bool) string {
@@ -275,7 +337,7 @@ func clean(s string, lines bool) string {
 	}, s)
 }
 
-// Approve checks Codex, asks the user and starts the task. Whoever calls it cannot answer for the
+// Approve checks the worker, asks the user and starts the task. Whoever calls it cannot answer for the
 // user: the yes comes only from Confirm.
 func (m *Manager) Approve(ctx context.Context, id string) error {
 	if m.Confirm == nil {
@@ -289,24 +351,27 @@ func (m *Manager) Approve(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	login, err := m.Login(ctx)
+	w, err := m.look(ctx, t.Worker)
 	if err != nil {
 		return err
 	}
-	usage, err := m.Limits(ctx)
-	if err != nil {
-		usage = nil // the dialog says that there is no data
-	}
-	if exhausted(usage, time.Now()) {
-		return UserError("Codex llegó a su límite de uso. La tarea queda esperando.")
+	if exhausted(w.usage, time.Now()) {
+		return UserError(w.name() + " llegó a su límite de uso. La tarea queda esperando.")
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if !m.Confirm("Agent Huddle: darle una tarea a Codex", ApprovalText(t, login, usage)) {
+	if !m.Confirm("Agent Huddle: darle una tarea a "+w.name(), ApprovalText(t, w.login, w.usage, m.Choice(kindOf(t.Kind)))) {
 		return ErrDeclined
 	}
 	return m.start(id)
+}
+
+// Busy reports whether a task is in progress.
+func (m *Manager) Busy() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.running != ""
 }
 
 // Ask shows one more question of the app; false when another is open or there is no app.
@@ -429,7 +494,7 @@ func (m *Manager) Discard(ctx context.Context, id string) error {
 		return ErrState
 	}
 	if t.StartedAt != 0 {
-		if !m.Ask("Agent Huddle: borrar una tarea", "¿Borrar la tarea «"+t.Title+"», con la respuesta y los cambios de Codex?\n\n"+
+		if !m.Ask("Agent Huddle: borrar una tarea", "¿Borrar la tarea «"+t.Title+"», con la respuesta y los cambios de "+WorkerName(t.Worker)+"?\n\n"+
 			"No se pueden recuperar. Tu proyecto no se toca.") {
 			return ErrDeclined
 		}
@@ -463,7 +528,7 @@ func (m *Manager) remove(ctx context.Context, t Task) error {
 // removeCopy deletes the copy and what was needed to compare it.
 func (m *Manager) removeCopy(ctx context.Context, t Task) error {
 	// RemoveAll deletes a link itself, never what it points to; git might follow it.
-	for _, name := range []string{"copy", "objects", "index"} {
+	for _, name := range []string{"copy", "objects", "index", asideName} {
 		if err := os.RemoveAll(m.path(t.ID, name)); err != nil {
 			return fmt.Errorf("no se pudo borrar la copia: %w", err)
 		}
@@ -474,7 +539,7 @@ func (m *Manager) removeCopy(ctx context.Context, t Task) error {
 	return nil
 }
 
-// Patch returns the changes Codex made.
+// Patch returns the changes the worker made.
 func (m *Manager) Patch(id string) ([]byte, error) {
 	t, err := m.Get(id)
 	if err != nil {
@@ -512,12 +577,16 @@ func exhausted(r *limits.Reading, now time.Time) bool {
 	if r == nil {
 		return false
 	}
+	renewed := false
 	for _, w := range r.Windows {
-		if w.UsedPercent >= 100 && (w.ResetsAt == 0 || w.ResetsAt > now.Unix()) {
-			return true
+		if w.UsedPercent >= 100 {
+			if w.ResetsAt == 0 || w.ResetsAt > now.Unix() {
+				return true
+			}
+			renewed = true
 		}
 	}
-	return r.Reached
+	return r.Reached && !renewed // a saved reading keeps saying it after the reset
 }
 
 // The dialog must fit on the screen; a longer request is shown in part, saying so.
@@ -543,7 +612,7 @@ func width(r rune) int {
 	return 20
 }
 
-// quote marks every line of what Claude wrote, cut to the dialog's width, so that none can pass for
+// quote marks every line of the request, cut to the dialog's width, so that none can pass for
 // a line of the app. It returns how many characters did not fit.
 func quote(s string, maxLines int) (string, int) {
 	var b strings.Builder
@@ -573,10 +642,19 @@ func quote(s string, maxLines int) (string, int) {
 }
 
 // ApprovalText is everything the user needs to decide, without relying on any other screen. What
-// the app knows goes first; what Claude wrote, last and marked.
-func ApprovalText(t Task, login string, usage *limits.Reading) string {
+// the app knows goes first; the request, last and marked. chosen is who the user wants for that
+// kind of work: Claude may have named another.
+func ApprovalText(t Task, login string, usage *limits.Reading, chosen string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Claude propone una tarea para Codex.\n\nProyecto: %s\n", t.Repo)
+	name := WorkerName(t.Worker)
+	first, label, request := "Claude propone una tarea para "+name+".", "Lo que escribió Claude:", t.Title+"\n\n"+t.Prompt
+	if t.FromApp {
+		first, label, request = "Tarea para "+name+", escrita en la pantalla Tareas. Si no la escribiste vos, elegí No.", "El pedido:", t.Prompt
+	}
+	fmt.Fprintf(&b, "%s\n\nProyecto: %s\nTipo de trabajo: %s\n", first, t.Repo, kindName(t.Kind))
+	if WorkerName(chosen) != name {
+		fmt.Fprintf(&b, "ATENCIÓN: en Ajustes elegiste a %s para esto.\n", WorkerName(chosen))
+	}
 	if t.Mode == Write {
 		b.WriteString("Permiso: cambiar archivos, solo en una copia aparte.\n")
 	} else {
@@ -585,22 +663,25 @@ func ApprovalText(t Task, login string, usage *limits.Reading) string {
 	if t.Dirty {
 		b.WriteString("La copia sale del último commit: no incluye tus cambios sin guardar en Git.\n")
 	}
-	fmt.Fprintf(&b, "Sesión de Codex: %s\nUso de Codex: %s\n", login, describe(usage))
-	b.WriteString("\nGasta uso de tu cuenta de Codex. Codex puede leer otros archivos de esta PC y usar la red.\n")
-	shown, left := quote(t.Title+"\n\n"+t.Prompt, dialogLines)
+	fmt.Fprintf(&b, "Sesión de %s: %s\nUso de %s: %s\n", name, login, name, describe(usage))
+	fmt.Fprintf(&b, "\nGasta uso de tu cuenta de %s. %s\n", name, risk(t.Worker))
+	shown, left := quote(request, dialogLines)
 	if left > 0 {
 		fmt.Fprintf(&b, "\nATENCIÓN: faltan unos %d caracteres. Leé el pedido completo en la pantalla Tareas antes de aceptar.\n", left)
 	}
-	b.WriteString("\nLo que escribió Claude:\n" + shown + "\n¿Empezar?")
+	b.WriteString("\n" + label + "\n" + shown + "\n¿Empezar?")
 	return b.String()
 }
 
 func describe(r *limits.Reading) string {
-	if r == nil || len(r.Windows) == 0 {
+	if r == nil {
 		return "sin datos"
 	}
 	var parts []string
 	for _, w := range r.Windows {
+		if w.ResetsAt != 0 && w.ResetsAt <= time.Now().Unix() {
+			continue // renewed since it was read
+		}
 		name := "uso"
 		switch {
 		case w.Minutes > 0 && w.Minutes%1440 == 0:
@@ -609,6 +690,9 @@ func describe(r *limits.Reading) string {
 			name = fmt.Sprintf("%d h", w.Minutes/60)
 		}
 		parts = append(parts, fmt.Sprintf("%.0f %% (%s)", w.UsedPercent, name))
+	}
+	if len(parts) == 0 {
+		return "sin datos"
 	}
 	return strings.Join(parts, ", ")
 }
