@@ -134,7 +134,14 @@ func (t *Tool) TurnOff() error {
 	return err
 }
 
-// Remove signs out and deletes everything the program left.
+// LeftoverError means that the session is closed but some files could not be deleted.
+type LeftoverError struct{ Err error }
+
+func (e *LeftoverError) Error() string { return e.Err.Error() }
+func (e *LeftoverError) Unwrap() error { return e.Err }
+
+// Remove signs out and deletes everything the program left. If only the files are left, the error
+// is a LeftoverError.
 func (t *Tool) Remove(ctx context.Context) error {
 	if err := t.TurnOff(); err != nil {
 		return err
@@ -152,5 +159,8 @@ func (t *Tool) Remove(ctx context.Context) error {
 	}
 	err := os.RemoveAll(t.Dir)
 	t.set(Status{})
-	return err
+	if err != nil {
+		return &LeftoverError{err}
+	}
+	return nil
 }
