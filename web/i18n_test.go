@@ -66,6 +66,8 @@ func TestI18nKeysUsedByUIExist(t *testing.T) {
 	es := loadDict(t, "es")
 	html, _ := fs.ReadFile(Files, "index.html")
 	js, _ := fs.ReadFile(Files, "app.js")
+	demo, _ := fs.ReadFile(Files, "demo.js")
+	js = append(js, demo...)
 	var used []string
 	for _, m := range regexp.MustCompile(`data-i18n(?:-[a-z-]+)?="([^"]+)"`).FindAllStringSubmatch(string(html), -1) {
 		used = append(used, m[1])

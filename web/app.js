@@ -8,6 +8,7 @@ import { parseIds, withId, withoutId, noticeKey, keepCurrent, splitNotices } fro
 import { seatPlan, seatAngles, labelAbove, figure, head } from './ronda.js';
 import { plain, isEnvelope } from './text.js';
 import { syncer, follow } from './live.js';
+import { createDemo } from './demo.js';
 
 const S = {
   cmd: 'huddle', // how to run it from a terminal; api/providers says it
@@ -24,6 +25,11 @@ const S = {
   hiddenSess: new Set(), dismissed: new Set(), // chosen on this device (see dismiss.js)
   local: false,      // this PC (not a phone on the LAN): PC-only actions such as the backup
 };
+// ./?demo shows example sessions (see demo.js). It is a page of its own: it never reads the real
+// sessions, and nothing done in it is sent to the server or saved.
+const DEMO = new URLSearchParams(location.search).has('demo');
+const DEMO_STEP_MS = 3500;
+let demo = null;
 const ERROR_TYPES = new Set(['tool.failed', 'turn.failed', 'permission.denied']);
 const RUN = new Set(['working', 'tool']);
 const CLOSED = new Set(['ended', 'lost']);
@@ -356,6 +362,7 @@ function setConn(state) {
 // ---------- "Ir a la sesión" ----------
 function canGo(s) { return S.canFocus && s && !CLOSED.has(s.state) && s.claude_pid > 0; }
 async function goToSession(sid) {
+  if (DEMO) { demo.answer(sid).forEach(applyUpdate); toast(t('demo.go')); return; }
   try {
     const r = await fetch('api/sessions/focus', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: sid }) });
     let reason = '';
@@ -750,12 +757,14 @@ const liveSessions = () => [...S.sessions.values()].filter((s) => visibleSession
 
 const DISMISS_KEYS = { hiddenSess: 'huddle.hidden_sessions', dismissed: 'huddle.dismissed' };
 function loadDismissed() {
+  if (DEMO) return;
   for (const [field, key] of Object.entries(DISMISS_KEYS)) {
     try { S[field] = parseIds(localStorage.getItem(key)); } catch { /* storage unavailable */ }
   }
 }
 function saveDismissed(field, ids) {
   S[field] = ids;
+  if (DEMO) return;
   if (field === 'hiddenSess') sendHidden();
   try { localStorage.setItem(DISMISS_KEYS[field], JSON.stringify([...ids])); } catch { /* storage unavailable */ }
 }
@@ -1022,7 +1031,7 @@ function sessionBucket(s, st) {
 }
 function setSessionFilter(f) {
   S.sfilter = SFILTERS.includes(f) ? f : 'working';
-  try { localStorage.setItem('huddle.sfilter', S.sfilter); } catch { /* storage unavailable */ }
+  if (!DEMO) try { localStorage.setItem('huddle.sfilter', S.sfilter); } catch { /* storage unavailable */ }
   document.querySelectorAll('[data-sfilter]').forEach((b) => {
     b.classList.toggle('active', b.dataset.sfilter === S.sfilter);
     b.setAttribute('aria-pressed', String(b.dataset.sfilter === S.sfilter));
@@ -1087,7 +1096,8 @@ function welcome() {
     el('ol', {},
       el('li', {}, el('b', { text: t('welcome.step1') }), ' ', t('welcome.step1_hint')),
       el('li', {}, el('b', { text: t('welcome.step2') }), ' ', t('welcome.step2_hint')),
-      el('li', {}, el('b', { text: t('welcome.step3') }), ' ', t('welcome.step3_hint'))));
+      el('li', {}, el('b', { text: t('welcome.step3') }), ' ', t('welcome.step3_hint'))),
+    el('div', { class: 'row-actions' }, el('a', { class: 'btn', href: './?demo', text: t('demo.open') })));
 }
 
 // ---------- activity panel ----------
@@ -1107,7 +1117,7 @@ function summary(e) {
     case 'tool.started': return `${toolVerb(e.tool_name)}${tg ? ': ' + tg : ''}`;
     case 'tool.completed': return `${toolVerb(e.tool_name, 'done')}${tg ? ': ' + tg : ''}`;
     case 'tool.failed': return t('ev.fail', { tool: e.tool_name, error: d.error || '' });
-    case 'permission.requested': return t('ev.permission.requested', { what: toolVerb(e.tool_name, 'inf'), target: tg });
+    case 'permission.requested': return d.questions ? t('attn.question') : t('ev.permission.requested', { what: toolVerb(e.tool_name, 'inf'), target: tg });
     case 'permission.denied': return t('ev.permission.denied', { tool: e.tool_name });
     case 'notification': return d.error ? (d.error === 'rate_limit' ? t('attn.limit') : t('ev.retry')) : t('ev.notification', { text: d.message || d.notification_type || '' });
     case 'agent.started': return t('ev.agent.started', { type: e.agent_type || '' });
@@ -1279,7 +1289,9 @@ function renderDetail() {
   const s = S.sessions.get(sid);
   const a = S.agents.get(`${sid}|${aid}`);
   const sections = [el('div', { id: 'detail-live', class: 'detail-live' })];
-  if (a) {
+  const events = el('section', {}, el('h2', { text: t('detail.events', { name: agentName(a) }) }), el('ol', { class: 'timeline flat', id: 'detail-events' }));
+  if (a && DEMO) sections.push(el('section', { id: 'detail-message', hidden: true }), events); // no labels: they are saved
+  else if (a) {
     const alias = el('input', { type: 'text', value: a.alias || '', maxlength: 60, placeholder: agentName({ ...a, alias: '' }) });
     const role = el('input', { type: 'text', value: a.role || '', maxlength: 60 });
     const saved = el('span', { class: 'meta' });
@@ -1293,7 +1305,7 @@ function renderDetail() {
     } });
     sections.push(
       el('section', { id: 'detail-message', hidden: true }),
-      el('section', {}, el('h2', { text: t('detail.events', { name: agentName(a) }) }), el('ol', { class: 'timeline flat', id: 'detail-events' })),
+      events,
       el('section', {}, el('h2', { text: t('detail.labels') }), el('p', { class: 'hint', text: t('detail.labels_hint') }),
         el('div', { class: 'form-row' }, el('label', {}, t('detail.alias'), alias), el('label', {}, t('detail.role'), role), save, saved)));
   }
@@ -1327,9 +1339,12 @@ function providerSection(s) {
 async function refreshDetailEvents() {
   if (!S.detail) return;
   const { sid, aid } = S.detail;
-  const r = await fetch(`api/events?session=${encodeURIComponent(sid)}&agent=${encodeURIComponent(aid)}&limit=300`, { cache: 'no-store' });
-  if (!r.ok) return;
-  const rows = await r.json();
+  let rows = S.recent.filter((e) => e.session_id === sid && e.agent_id === aid);
+  if (!DEMO) {
+    const r = await fetch(`api/events?session=${encodeURIComponent(sid)}&agent=${encodeURIComponent(aid)}&limit=300`, { cache: 'no-store' });
+    if (!r.ok) return;
+    rows = await r.json();
+  }
   if (S.detail?.sid !== sid || S.detail?.aid !== aid) return; // another session or agent was opened meanwhile
   const box = document.getElementById('detail-events');
   if (box) keepFocus(() => box.replaceChildren(...(rows.length ? rows.map((e) => timelineItem(e, false)) : [el('li', { class: 'empty', text: t('activity.empty') })])));
@@ -1782,6 +1797,8 @@ function applyRoute(focus) {
   if (location.hash === LEGACY_PROVIDERS) history.replaceState(null, '', PROVIDERS_ROUTE);
   let r = parseRoute(location.hash);
   if (!r) { history.replaceState(null, '', ROUTE.home); r = { name: 'home' }; }
+  // Tareas and Ajustes are always the real ones. The app can also open a real session (a notice).
+  if (DEMO && (r.name === 'tasks' || r.name === 'settings' || (r.name === 'session' && !S.sessions.has(r.sid)))) { location.replace('./' + location.hash); return; }
   const wasPhone = settingsKind() === 'phone';
   const inSessions = WIDE.matches && S.route?.name === 'session' && r.name === 'session';
   S.route = r;
@@ -1851,6 +1868,22 @@ async function enterSection(kind) {
   }
 }
 
+// startDemo fills the table with the example; runDemo keeps it moving.
+async function startDemo() {
+  $('demo-banner').hidden = false;
+  $('help-btn').hidden = true;
+  document.querySelector('[data-route="settings"]').hidden = true;
+  await loadProviders().catch(console.error); // names and colors
+  demo = createDemo(t, () => Date.now() * 1e6);
+  S.limits = demo.limits();
+  setConn('demo');
+  replaceAll(demo.snapshot());
+}
+function runDemo() {
+  setInterval(() => { if (!document.hidden) demo.step().forEach(applyUpdate); }, DEMO_STEP_MS);
+  setInterval(() => { if (!document.hidden) scheduleRender(); }, 1000);
+}
+
 async function init() {
   const lang = pickLang();
   try { dict = await (await fetch(`i18n/${lang}.json`)).json(); } catch { dict = await (await fetch('i18n/es.json')).json(); }
@@ -1886,10 +1919,11 @@ async function init() {
   }));
   document.querySelectorAll('#update-banner [data-update-action]').forEach((b) => b.addEventListener('click', () => updateAction(b.dataset.updateAction)));
   await loadHealth(); // first: Ajustes shows different things on this PC and on a phone
-  sendHidden();
+  if (DEMO) await startDemo(); else sendHidden();
   window.addEventListener('hashchange', () => applyRoute(true));
   WIDE.addEventListener('change', () => applyRoute(false));
   applyRoute(false);
+  if (DEMO) { runDemo(); return; }
 
   await Promise.all([loadProviders().then(renderHooks).catch(console.error), loadDiagnostics(), loadHooks(), loadUI(), loadUpdate(), loadTasks(), loadLimits()]);
   try { await loadSnapshot(); } catch (e) { console.error(e); }
