@@ -1,13 +1,22 @@
 name: CI
 
 on:
+  # Branches are tested through their pull request. Testing every push too ran each commit twice, and
+  # the second Mac job often failed because GitHub had no Mac free within 15 minutes.
   push:
+    branches: [main, dev]
   pull_request:
   # release.yml calls this workflow so a release is only published from a commit that passes it.
   workflow_call:
 
 permissions:
   contents: read
+
+# A new commit in a pull request replaces the run of the previous one. Runs of main, dev and
+# releases have a group of their own, so they are never cancelled.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   test:
