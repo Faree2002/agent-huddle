@@ -383,21 +383,45 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${APPNAME}.lnk"
   Delete "$DESKTOP\${APPNAME}.lnk"
 
-  Delete "$INSTDIR\huddle.exe"
-  Delete "$INSTDIR\huddlew.exe"
-  ; Left by an update until the next start of the app.
-  Delete "$INSTDIR\huddle.exe.old"
-  Delete "$INSTDIR\huddlew.exe.old"
-  Delete "$INSTDIR\LICENSE.txt"
-  Delete "$INSTDIR\THIRD_PARTY_NOTICES.txt"
-  Delete "$INSTDIR\uninstall.exe"
-  RMDir "$INSTDIR"
+  ; Something else (an antivirus, a hook that is ending) can hold a file for a moment: try for up to
+  ; 10 s before leaving anything behind.
+  StrCpy $1 0
+  ${Do}
+    Delete "$INSTDIR\huddle.exe"
+    Delete "$INSTDIR\huddlew.exe"
+    ; Left by an update until the next start of the app.
+    Delete "$INSTDIR\huddle.exe.old"
+    Delete "$INSTDIR\huddlew.exe.old"
+    Delete "$INSTDIR\LICENSE.txt"
+    Delete "$INSTDIR\THIRD_PARTY_NOTICES.txt"
+    Delete "$INSTDIR\uninstall.exe"
+    RMDir "$INSTDIR"
+    ${IfNot} ${FileExists} "$INSTDIR\*.*"
+    ${OrIf} $1 >= 20
+      ${ExitDo}
+    ${EndIf}
+    Sleep 500
+    IntOp $1 $1 + 1
+  ${Loop}
 
   ; History, configuration, access codes, backups, logs and the WebView2 profile: only when the
   ; user unticked "Conservar mi historial y configuración" (never with /S).
   ${If} $KeepData == ${BST_UNCHECKED}
     DetailPrint "Borrando el historial y la configuración de Agent Huddle..."
-    RMDir /r "$LOCALAPPDATA\AgentHuddle"
+    StrCpy $1 0
+    ${Do}
+      RMDir /r "$LOCALAPPDATA\AgentHuddle"
+      ${IfNot} ${FileExists} "$LOCALAPPDATA\AgentHuddle\*.*"
+      ${OrIf} $1 >= 20
+        ${ExitDo}
+      ${EndIf}
+      Sleep 500
+      IntOp $1 $1 + 1
+    ${Loop}
+    ; The user asked to delete it: say so if something stays.
+    ${If} ${FileExists} "$LOCALAPPDATA\AgentHuddle\*.*"
+      MessageBox MB_OK|MB_ICONEXCLAMATION "No se pudieron borrar todos tus datos: otro programa está usando alguno de esos archivos.$\r$\n$\r$\nReiniciá la PC y borrá esta carpeta:$\r$\n$LOCALAPPDATA\AgentHuddle" /SD IDOK
+    ${EndIf}
     ; Hooks run by a packaged app (the Claude desktop app) leave events in that app's private copy.
     FindFirst $0 $1 "$LOCALAPPDATA\Packages\*"
     ${DoWhile} $1 != ""
