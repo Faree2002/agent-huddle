@@ -1,5 +1,5 @@
-// Package tasks lets Claude hand tasks to Codex or Gemini, the workers, one by one or as a plan made
-// from a request of the user. Claude only proposes: they do nothing until the user says yes in a
+// Package tasks lets Claude hand tasks to Codex or Gemini, the workers. Claude only proposes, from its
+// own sessions: this app never starts it. Nothing runs until the user says yes in a
 // dialog of the app. They work in their own copy of the project (a Git worktree) and nothing here
 // merges, pushes or applies its changes.
 package tasks
@@ -69,7 +69,7 @@ type Task struct {
 	Title     string `json:"title"`
 	Prompt    string `json:"prompt"`
 	Worker    string `json:"worker,omitempty"` // empty in the tasks of earlier versions: Codex
-	Kind      string `json:"kind,omitempty"`   // empty in the tasks of earlier versions
+	Kind      string `json:"kind,omitempty"`   // empty in the tasks of earlier versions: Code
 	Repo      string `json:"repo"`
 	Base      string `json:"base"`  // commit the copy starts from
 	Dirty     bool   `json:"dirty"` // the project had uncommitted changes, which the copy lacks
@@ -83,7 +83,6 @@ type Task struct {
 	Usage     *Usage `json:"usage,omitempty"`
 	Blocked   bool   `json:"blocked,omitempty"` // some command could not run in the sandbox
 	GitDir    string `json:"git_dir,omitempty"` // of the copy, noted before the worker could touch it
-	Plan      string `json:"plan,omitempty"`    // the plan it belongs to
 }
 
 // Closed reports whether nothing else will happen to the task by itself.
@@ -114,38 +113,28 @@ type Manager struct {
 	Timeout time.Duration
 	// Gemini is the other worker; nil when it is not available.
 	Gemini GeminiTool
-	// Admin builds the Claude process that makes the plans, AdminLogin says how it is signed in and
-	// ClaudeLimits returns the last usage it reported, if any.
-	Admin        func(ctx context.Context, args ...string) (*exec.Cmd, error)
-	AdminLogin   func(context.Context) (string, error)
-	ClaudeLimits func() (*limits.Reading, error)
 	// Choose returns who the user wants for a kind of work, empty when they have not chosen.
 	Choose func(kind string) string
 	// OnChange runs after every change, without the lock.
 	OnChange func(Task)
-	// OnPlan runs when a plan is ready to be reviewed or ends by itself, also without the lock.
-	OnPlan func(Plan)
 
-	dir        string
-	mu         sync.Mutex
-	tasks      map[string]*Task
-	plans      map[string]*Plan
-	running    string // task
-	cancel     context.CancelFunc
-	plan       string // the one being made or done: nothing else runs meanwhile
-	cancelPlan context.CancelFunc
-	closed     bool
-	wg         sync.WaitGroup
-	dialog     sync.Mutex
+	dir     string
+	mu      sync.Mutex
+	tasks   map[string]*Task
+	running string // task
+	cancel  context.CancelFunc
+	closed  bool
+	wg      sync.WaitGroup
+	dialog  sync.Mutex
 }
 
 var validID = regexp.MustCompile(`^[0-9a-f]{12}$`)
 
 // Open reads the tasks kept in dir. One that was running is marked as interrupted, never resumed.
 func Open(dir string) (*Manager, error) {
-	m := &Manager{dir: dir, tasks: map[string]*Task{}, plans: map[string]*Plan{}, Timeout: 20 * time.Minute,
+	m := &Manager{dir: dir, tasks: map[string]*Task{}, Timeout: 20 * time.Minute,
 		Login: CodexLogin, Limits: func(ctx context.Context) (*limits.Reading, error) { return limits.Codex(ctx, time.Now) },
-		Command: codexCommand, Admin: claudeCommand, AdminLogin: ClaudeLogin}
+		Command: codexCommand}
 	ents, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return m, nil
@@ -159,9 +148,6 @@ func Open(dir string) (*Manager, error) {
 		}
 		b, err := os.ReadFile(filepath.Join(dir, e.Name(), "task.json"))
 		if err != nil {
-			if err := m.openPlan(e.Name()); err != nil {
-				return nil, err
-			}
 			continue
 		}
 		var t Task
@@ -237,7 +223,7 @@ func (m *Manager) Get(id string) (Task, error) {
 }
 
 // Propose records a task for the user to decide. dir is any folder of the project; worker is who
-// would do it; when empty, the one the user chose for that kind of work, or Codex.
+// would do it; when empty, the one the user chose for that kind of work.
 func (m *Manager) Propose(ctx context.Context, title, prompt, mode, dir, worker, kind string) (Task, error) {
 	title, prompt, err := checkText(title, prompt, mode)
 	if err != nil {
@@ -245,14 +231,15 @@ func (m *Manager) Propose(ctx context.Context, title, prompt, mode, dir, worker,
 	}
 	kind = kindOf(kind)
 	if worker == "" {
-		if worker = m.Choice(kind); worker == Auto {
-			worker = Codex
-		}
+		worker = m.Choice(kind)
 	}
-	if worker, err = m.checkWorker(worker); err != nil {
+	if err := CheckChoice(kind, worker); err != nil {
 		return Task{}, err
 	}
-	if err := checkKind(kind, worker, mode); err != nil {
+	if kind == Image && mode != Write {
+		return Task{}, UserError("para hacer imágenes, la tarea tiene que poder cambiar su copia")
+	}
+	if worker, err = m.checkWorker(worker); err != nil {
 		return Task{}, err
 	}
 	if !filepath.IsAbs(dir) {
@@ -306,20 +293,6 @@ func checkText(title, prompt, mode string) (string, string, error) {
 	return title, prompt, nil
 }
 
-// checkKind fails when a worker cannot do a kind of work, or not in that mode.
-func checkKind(kind, worker, mode string) error {
-	if worker == Auto {
-		return errWorker
-	}
-	if err := CheckChoice(kind, worker); err != nil {
-		return err
-	}
-	if kind == Image && mode != Write {
-		return UserError("para hacer imágenes, la tarea tiene que poder cambiar su copia")
-	}
-	return nil
-}
-
 // clean drops what could make a text look different from what it is: control and invisible
 // characters, such as the ones that reverse the reading order.
 func clean(s string, lines bool) string {
@@ -368,15 +341,14 @@ func (m *Manager) Approve(ctx context.Context, id string) error {
 	if !m.Confirm("Agent Huddle: darle una tarea a "+w.name(), ApprovalText(t, w.login, w.usage, m.Choice(kindOf(t.Kind)))) {
 		return ErrDeclined
 	}
-	_, err = m.start(id)
-	return err
+	return m.start(id)
 }
 
-// Busy reports whether a task or a plan is in progress.
+// Busy reports whether a task is in progress.
 func (m *Manager) Busy() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.running != "" || m.plan != ""
+	return m.running != ""
 }
 
 // Ask shows one more question of the app; false when another is open or there is no app.
@@ -401,30 +373,26 @@ func (m *Manager) readyLocked(id string) (Task, error) {
 		return Task{}, ErrNotFound
 	case t.State != Pending || m.closed:
 		return Task{}, ErrState
-	case m.running != "" || m.plan != t.Plan:
+	case m.running != "":
 		return Task{}, ErrBusy
-	case t.Plan != "" && m.plans[t.Plan].Closed(): // stopped between two tasks
-		return Task{}, ErrState
 	}
 	return *t, nil
 }
 
-// start runs a task and returns a channel that closes when it has ended.
-func (m *Manager) start(id string) (<-chan struct{}, error) {
+func (m *Manager) start(id string) error {
 	m.mu.Lock()
 	if _, err := m.readyLocked(id); err != nil { // it may have changed while the dialog was open
 		m.mu.Unlock()
-		return nil, err
+		return err
 	}
 	t := m.tasks[id]
 	next := *t
 	next.State, next.StartedAt = Running, time.Now().UnixNano()
 	if err := m.save(&next); err != nil {
 		m.mu.Unlock()
-		return nil, err
+		return err
 	}
 	*t = next
-	end := make(chan struct{})
 	ctx, cancel := context.WithTimeout(context.Background(), m.Timeout)
 	m.running, m.cancel = id, cancel
 	m.wg.Add(1)
@@ -432,7 +400,6 @@ func (m *Manager) start(id string) (<-chan struct{}, error) {
 	m.changed(next)
 	go func() {
 		defer m.wg.Done()
-		defer close(end)
 		defer cancel()
 		res := m.run(ctx, next)
 		res.EndedAt = time.Now().UnixNano()
@@ -448,7 +415,7 @@ func (m *Manager) start(id string) (<-chan struct{}, error) {
 		m.mu.Unlock()
 		m.changed(res)
 	}()
-	return end, nil
+	return nil
 }
 
 func minutes(d time.Duration) string { return fmt.Sprintf("%d minutos", int(d.Minutes())) }
@@ -569,11 +536,6 @@ func (m *Manager) Prune(ctx context.Context, cut time.Time) {
 			_ = m.remove(ctx, t)
 		}
 	}
-	for _, p := range m.Plans() {
-		if p.Closed() && p.EndedAt < cut.UnixNano() {
-			_ = m.DiscardPlan(p.ID)
-		}
-	}
 }
 
 // Close stops the running task, which is left as interrupted, and waits for it.
@@ -583,13 +545,6 @@ func (m *Manager) Close() {
 	if t := m.tasks[m.running]; t != nil && t.State == Running {
 		t.State, t.Error = Interrupted, "Agent Huddle se cerró mientras la tarea estaba en curso."
 		m.cancel()
-	}
-	if p := m.plans[m.plan]; p != nil && m.cancelPlan != nil {
-		if !p.Closed() {
-			p.State, p.Error, p.EndedAt = Interrupted, "Agent Huddle se cerró mientras el plan estaba en curso.", time.Now().UnixNano()
-			_ = m.savePlan(p)
-		}
-		m.cancelPlan()
 	}
 	m.mu.Unlock()
 	m.wg.Wait()
@@ -670,7 +625,7 @@ func ApprovalText(t Task, login string, usage *limits.Reading, chosen string) st
 	var b strings.Builder
 	name := WorkerName(t.Worker)
 	fmt.Fprintf(&b, "Claude propone una tarea para %s.\n\nProyecto: %s\nTipo de trabajo: %s\n", name, t.Repo, kindName(t.Kind))
-	if chosen != Auto && chosen != t.Worker && (t.Worker != "" || chosen != Codex) {
+	if WorkerName(chosen) != name {
 		fmt.Fprintf(&b, "ATENCIÓN: en Ajustes elegiste a %s para esto.\n", WorkerName(chosen))
 	}
 	if t.Mode == Write {

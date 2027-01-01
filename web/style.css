@@ -286,6 +286,7 @@ pre { overflow-x: auto; }
 .maint { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .sub-title { font-size: 15.5px; margin-top: 14px; }
 .maint > p { margin: 0; }
+.maint > .field { width: 100%; }
 .result { padding: 9px 13px; border-radius: var(--radius-s); background: var(--ok-bg); color: var(--ok); font-weight: 600; }
 .result.bad { background: var(--bad-bg); color: var(--bad); }
 .rows { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; gap: 8px; }
@@ -382,9 +383,3 @@ pre { overflow-x: auto; }
 .task summary { cursor: pointer; min-height: 28px; }
 .task .row-actions { margin-top: 10px; }
 textarea { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-s); padding: 7px 10px; width: 100%; resize: vertical; }
-.plan-form { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin: 14px 0 20px; max-width: 760px; }
-.plan-form .field, .plan-item .field { width: 100%; }
-.plan-item { border: 1px solid var(--line); border-radius: var(--radius-s); padding: 10px 12px; margin: 10px 0 0; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-.plan-item:only-child .plan-remove { display: none; }
-.plan-report p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 0; }
-.plan .rows { margin-top: 10px; }

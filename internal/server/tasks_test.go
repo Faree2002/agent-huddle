@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Faree2002/agent-huddle/internal/gemini"
 	"github.com/Faree2002/agent-huddle/internal/limits"
@@ -108,37 +107,6 @@ func TestTasksNeedTheDialog(t *testing.T) {
 	}
 }
 
-// A plan comes only from the app window, with the feature on, and also waits for the dialog.
-func TestPlansNeedTheWindow(t *testing.T) {
-	m := taskManager(t, func(string, string) bool { t.Error("asked too soon"); return true })
-	m.AdminLogin = func(context.Context) (string, error) { return "claude.ai", nil }
-	m.Admin = func(context.Context, ...string) (*exec.Cmd, error) { return nil, tasks.UserError("sin Claude") }
-	e := start(t, func(s *Server) { s.Tasks = m })
-	body := `{"prompt":"P","dir":"` + filepath.ToSlash(gitRepo(t)) + `"}`
-	if code, _ := postJSON(t, e, "/api/plans", e.base, body); code != http.StatusConflict {
-		t.Errorf("off by default: %d", code)
-	}
-	if err := e.srv.Cfg.SaveTaskSharing(true); err != nil {
-		t.Fatal(err)
-	}
-	if code, _ := postJSON(t, e, "/api/plans", "http://evil.example", body); code != http.StatusForbidden || len(m.Plans()) != 0 {
-		t.Errorf("another origin: %d", code)
-	}
-	if code, out := postJSON(t, e, "/api/plans", e.base, body); code != http.StatusNoContent || len(m.Plans()) != 1 {
-		t.Fatalf("%d %s", code, out)
-	}
-	for m.Plans()[0].State == tasks.Planning {
-		time.Sleep(20 * time.Millisecond)
-	}
-	id := m.Plans()[0].ID
-	if code, _ := postJSON(t, e, "/api/plans/action", e.base, `{"id":"`+id+`","action":"approve","rev":1}`); code != http.StatusConflict {
-		t.Errorf("a failed plan was approved: %d", code)
-	}
-	if code, _ := postJSON(t, e, "/api/plans/action", e.base, `{"id":"`+id+`","action":"discard"}`); code != http.StatusNoContent || len(m.Plans()) != 0 {
-		t.Errorf("discard: %d", code)
-	}
-}
-
 // A phone sees nothing of the tasks and can do nothing with them, not even with the token.
 func TestTasksStayOnThisPC(t *testing.T) {
 	s, h := lanServer(t, true)
@@ -166,7 +134,7 @@ func TestTasksStayOnThisPC(t *testing.T) {
 		return w.Code
 	}
 	for path, body := range map[string]string{"/api/tasks": `{"id":"` + task.ID + `","action":"approve"}`, "/api/tasks/enable": `{"on":true}`,
-		"/api/tasks/gemini": `{"action":"start"}`, "/api/tasks/kinds": `{"kind":"code","worker":"claude"}`, "/api/plans": `{"prompt":"x"}`, "/api/plans/action": `{"id":"` + task.ID + `","action":"approve"}`} {
+		"/api/tasks/kinds": `{"kind":"code","worker":"codex"}`, "/api/tasks/gemini": `{"action":"start"}`} {
 		if code := json(path, body); code != http.StatusForbidden {
 			t.Errorf("%s: %d", path, code)
 		}
@@ -228,23 +196,29 @@ func TestGeminiNeedsTheDialog(t *testing.T) {
 // Who does each kind of work is chosen in the app window, and it is kept.
 func TestTaskKinds(t *testing.T) {
 	m := taskManager(t, func(string, string) bool { t.Error("asked"); return false })
-	m.AdminLogin = func(context.Context) (string, error) { return "", tasks.UserError("Claude sin sesión") }
 	e := start(t, func(s *Server) { s.Tasks, m.Choose = m, s.Cfg.TaskWorker })
-	post := func(origin, body string) (int, string) { return postJSON(t, e, "/api/tasks/kinds", origin, body) }
-	if code, out := post(e.base, `{"kind":"text","worker":"claude"}`); code != http.StatusOK || !strings.Contains(out, "Claude sin sesión") {
+	post := func(path, origin, body string) (int, string) { return postJSON(t, e, path, origin, body) }
+	if code, out := post("/api/tasks/kinds", e.base, `{"kind":"text","worker":"gemini"}`); code != http.StatusOK || !strings.Contains(out, "no está activado") {
 		t.Fatalf("%d %s", code, out)
 	}
-	if code, out := post(e.base, `{"kind":"image","worker":"claude"}`); code != http.StatusConflict || !strings.Contains(out, "no puede hacer imágenes") {
+	if code, out := post("/api/tasks/kinds", e.base, `{"kind":"image","worker":"gemini"}`); code != http.StatusConflict || !strings.Contains(out, "no puede hacer imágenes") {
 		t.Errorf("%d %s", code, out)
 	}
-	if code, _ := post("http://evil.example", `{"kind":"code","worker":"claude"}`); code != http.StatusForbidden {
+	if code, _ := post("/api/tasks/kinds", "http://evil.example", `{"kind":"code","worker":"gemini"}`); code != http.StatusForbidden {
 		t.Errorf("another origin: %d", code)
 	}
-	if code, _ := post(e.base, `{"kind":"code","worker":"codex"}`); code != http.StatusOK {
+	if code, _ := post("/api/tasks/kinds", e.base, `{"kind":"code","worker":"codex"}`); code != http.StatusOK {
 		t.Error(code)
 	}
 	cfg, err := os.ReadFile(filepath.Join(e.srv.Cfg.DataDir, "config.json"))
-	if err != nil || !strings.Contains(string(cfg), `"task_workers"`) || e.srv.Cfg.TaskWorker("text") != "claude" || e.srv.Cfg.TaskWorker("code") != "codex" || e.srv.Cfg.TaskWorker("image") != "" {
+	if err != nil || !strings.Contains(string(cfg), `"task_workers"`) || e.srv.Cfg.TaskWorker("text") != "gemini" || e.srv.Cfg.TaskWorker("code") != "codex" || e.srv.Cfg.TaskWorker("image") != "" {
 		t.Errorf("%v %s", err, cfg)
+	}
+	task, err := m.Propose(t.Context(), "T", "P", tasks.Write, gitRepo(t), "", tasks.Image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, out := post("/api/tasks", e.base, `{"id":"`+task.ID+`","action":"assign","worker":"codex"}`); code != http.StatusNoContent {
+		t.Errorf("%d %s", code, out)
 	}
 }

@@ -431,11 +431,8 @@ async function loadTasks() {
   let d = {};
   try { d = await (await fetch('api/tasks', { cache: 'no-store' })).json(); } catch { /* shown as not available */ }
   S.tasks = d.tasks || [];
-  S.plans = d.plans || [];
-  S.workers = d.workers || ['codex'];
-  S.kinds = d.kinds || [];
-  const waiting = [...S.tasks, ...S.plans].filter((x) => x.state === 'pending').length;
-  $('nav-tasks').hidden = !d.available || (!d.on && !S.tasks.length && !S.plans.length);
+  const waiting = S.tasks.filter((x) => x.state === 'pending').length;
+  $('nav-tasks').hidden = !d.available || (!d.on && !S.tasks.length);
   $('nav-tasks-n').hidden = !waiting;
   $('nav-tasks-n').textContent = waiting || '';
   $('nav-tasks-sr').textContent = waiting ? t('tasks.waiting', { n: waiting }) : '';
@@ -444,6 +441,7 @@ async function loadTasks() {
   $('sharing-on').checked = !!d.on;
   $('sharing-connect').hidden = !d.on || !d.command;
   $('sharing-command').textContent = d.command || '';
+  S.kinds = d.kinds || [];
   showGemini(d.gemini, d.on);
   showKinds(!!d.on);
   if (S.route?.name === 'tasks') renderTasks(!!d.on);
@@ -479,25 +477,24 @@ function showGemini(g, on) {
 function showKinds(on) {
   $('kinds').hidden = !on || !S.kinds.length;
   const box = $('kinds-list');
-  const key = JSON.stringify([S.kinds, S.workers, S.kindProblems, t('kinds.auto')]); // drawn again only when it changes: the focus stays
+  const key = JSON.stringify([S.kinds, S.kindProblems, t('kinds.code')]); // drawn again only when it changes: the focus stays
   if (box.dataset.drawn === key) return;
   box.dataset.drawn = key;
   const focused = document.activeElement?.id;
   box.replaceChildren(...S.kinds.map((k) => {
     const problem = S.kindProblems?.[k.kind];
-    const option = (id) => {
-      const can = id === 'auto' || k.can.includes(id);
-      const text = id === 'auto' ? t('kinds.auto') : workerName(id);
-      return el('option', { value: id, selected: id === k.choice, disabled: !can, text: can ? text : t('kinds.cannot', { who: text }) });
-    };
     return el('div', { class: 'field' },
       el('label', { for: 'kind-' + k.kind, text: t('kinds.' + k.kind) }),
-      el('select', { id: 'kind-' + k.kind, 'aria-describedby': problem ? 'kind-problem-' + k.kind : null, onchange: (e) => checkKinds({ kind: k.kind, worker: e.target.value }) },
-        ...['auto', 'codex', 'gemini'].map(option)),
+      workerSelect(k, k.choice, { id: 'kind-' + k.kind, 'aria-describedby': problem ? 'kind-problem-' + k.kind : null, onchange: (e) => checkKinds({ kind: k.kind, worker: e.target.value }) }),
       problem ? el('p', { class: 'result bad', id: 'kind-problem-' + k.kind, text: t('kinds.problem', { who: workerName(k.choice), why: problem }) }) : null);
   }));
   if (focused?.startsWith('kind-')) $(focused)?.focus();
 }
+// The AIs that cannot do that kind of work are listed but cannot be chosen.
+const workerSelect = (kind, now, attrs) => el('select', attrs, ...['codex', 'gemini'].map((id) => {
+  const can = !kind || kind.can.includes(id);
+  return el('option', { value: id, selected: id === now, disabled: !can, text: can ? workerName(id) : t('kinds.cannot', { who: workerName(id) }) });
+}));
 // Saves a choice, if there is one, and looks whether the chosen ones can start.
 let kindsBusy = false;
 async function checkKinds(choice) {
@@ -525,11 +522,11 @@ async function geminiAction(action, btn) {
   loadTasks();
 }
 const workerName = (id) => (id === 'gemini' ? 'Gemini' : 'Codex');
-async function taskAction(id, action, btn) {
+async function taskAction(id, action, btn, more) {
   btn.disabled = true;
   if (action === 'approve') toast(t('tasks.look'));
   try {
-    const r = await localJSON('api/tasks', { id, action });
+    const r = await localJSON('api/tasks', { id, action, ...more });
     if (!r.ok) toast(await r.text(), true);
   } catch { toast(t('tasks.error'), true); }
   btn.disabled = false;
@@ -572,123 +569,14 @@ function taskCard(x, on) {
       patch,
       x.state === 'done' && x.mode === 'write' && !x.patch ? el('p', { class: 'hint', text: t('tasks.no_changes', { who }) }) : null,
       u ? el('p', { class: 'hint', text: t('tasks.usage', { who, input: u.input_tokens.toLocaleString(), cached: u.cached_input_tokens.toLocaleString(), output: u.output_tokens.toLocaleString() }) }) : null,
+      x.state === 'pending' && on ? el('label', { class: 'field' }, t('tasks.worker'),
+        workerSelect(S.kinds.find((k) => k.kind === (x.kind || 'code')), x.worker || 'codex', { onchange: (e) => taskAction(x.id, 'assign', e.target, { worker: e.target.value }) })) : null,
       el('div', { class: 'row-actions' }, ...actions)));
 }
-// ---------- plans: a request that Claude splits into tasks ----------
-const PLAN_BUSY = new Set(['planning', 'running', 'reporting']);
-async function planPost(path, body) {
-  try {
-    const r = await localJSON(path, body);
-    if (r.ok) return true;
-    toast(await r.text(), true);
-  } catch { toast(t('tasks.error'), true); }
-  return false;
-}
-async function startPlan(e) {
-  e.preventDefault();
-  const btn = $('plan-start');
-  btn.disabled = true;
-  toast(t('plans.starting'));
-  if (await planPost('api/plans', { prompt: $('plan-prompt').value, dir: $('plan-dir').value.trim() })) {
-    toast(t('plans.started'));
-    $('plan-prompt').value = '';
-  }
-  btn.disabled = false;
-  loadTasks();
-}
-function planItem(x, n) {
-  const input = el('input', { type: 'text', maxlength: '120', value: x.title });
-  const text = el('textarea', { rows: '5', maxlength: '8000' });
-  text.value = x.prompt;
-  const mode = el('select', {}, ...['read', 'write'].map((m) => el('option', { value: m, text: t('tasks.mode.' + m), selected: m === x.mode })));
-  // Whoever was chosen stays in the list, even if it was turned off meanwhile.
-  const ids = [...new Set([...S.workers, x.worker || 'codex'])];
-  const worker = el('select', {}, ...ids.map((w) => el('option', { value: w, text: workerName(w), selected: w === (x.worker || 'codex') })));
-  const kind = el('select', {}, ...['code', 'text', 'image'].map((k) => el('option', { value: k, text: t('kinds.' + k), selected: k === (x.kind || 'code') })));
-  const cannot = el('p', { class: 'result bad', role: 'status', hidden: true });
-  const check = () => {
-    const able = S.kinds?.find((k) => k.kind === kind.value)?.can;
-    cannot.hidden = !able || able.includes(worker.value);
-    cannot.textContent = cannot.hidden ? '' : t('plans.cannot', { who: workerName(worker.value), kind: t('kinds.' + kind.value) });
-  };
-  kind.addEventListener('change', check);
-  worker.addEventListener('change', check);
-  const box = el('fieldset', { class: 'plan-item' }, el('legend', { text: t('plans.item', { n }) }),
-    el('label', { class: 'field' }, t('plans.item_title'), input),
-    el('label', { class: 'field' }, t('plans.item_prompt'), text),
-    el('label', { class: 'field' }, t('plans.item_mode'), mode),
-    el('label', { class: 'field' }, t('plans.item_kind'), kind),
-    ids.length > 1 ? el('label', { class: 'field' }, t('plans.item_worker'), worker) : null,
-    cannot,
-    el('button', { type: 'button', class: 'btn small ghost plan-remove', text: t('plans.remove'), 'aria-label': t('plans.remove') + ': ' + x.title, onclick: () => {
-      const all = box.parentElement;
-      box.remove();
-      all.querySelector('input').focus();
-    } }));
-  box.read = () => ({ title: input.value.trim(), prompt: text.value.trim(), mode: mode.value, worker: worker.value, kind: kind.value });
-  check();
-  return box;
-}
-function planCard(x, on) {
-  const kids = x.tasks.map((id) => S.tasks.find((k) => k.id === id)).filter(Boolean);
-  const items = el('div', { class: 'plan-items' }, ...(x.state === 'pending' ? x.items.map((k, i) => planItem(k, i + 1)) : []));
-  const act = async (action, btn) => {
-    btn.disabled = true;
-    let rev = x.rev;
-    if (action === 'approve') {
-      const now = [...items.children].map((b) => b.read());
-      if (JSON.stringify(now) !== JSON.stringify(x.items)) {
-        if (!await planPost('api/plans/action', { id: x.id, action: 'edit', rev, items: now })) { btn.disabled = false; return; }
-        rev++;
-      }
-      toast(t('tasks.look'));
-    }
-    await planPost('api/plans/action', { id: x.id, action, rev });
-    btn.disabled = false;
-    loadTasks();
-  };
-  const btn = (action, cls) => el('button', { type: 'button', class: 'btn small ' + cls, text: t('plans.do.' + action), onclick: (e) => act(action, e.currentTarget) });
-  const actions = x.state === 'pending' ? [on ? btn('approve', 'primary') : null, btn('reject', '')] : PLAN_BUSY.has(x.state) ? [btn('cancel', '')] : [btn('discard', 'ghost')];
-  const state = [t('plans.state.' + x.state), x.state === 'running' && kids.length ? t('plans.progress', { n: kids.length, total: x.items.length }) : null, x.repo, ago(x.ended_at || x.created_at)];
-  const u = x.usage;
-  return el('li', { class: 'row task plan', 'data-plan': x.id },
-    el('div', { class: 'row-main' },
-      el('strong', { text: x.summary || (x.prompt.length > 160 ? x.prompt.slice(0, 160) + '…' : x.prompt) }),
-      el('span', { class: 'hint' + (TASK_BAD.has(x.state) ? ' bad' : ''), text: state.filter(Boolean).join(' · ') }),
-      x.dirty ? el('p', { class: 'hint', text: t('tasks.dirty') }) : null,
-      x.error ? el('p', { class: 'result bad', text: x.error }) : null,
-      ...(x.state === 'pending' ? x.notices || [] : []).map((k) => el('p', { class: 'result bad', text: t('plans.notice', { who: workerName(k.worker), why: k.text }) })),
-      x.overlap?.length ? el('p', { class: 'result bad', text: t('plans.overlap', { files: x.overlap.join(', ') }) }) : null,
-      el('details', { 'data-more': x.id + 'request' }, el('summary', { text: t('plans.request') }), el('pre', { class: 'code', text: x.prompt })),
-      x.report ? el('div', { class: 'plan-report' }, el('h3', { class: 'sub-title', text: t('plans.report') }), el('p', { text: x.report })) : null,
-      x.state === 'pending' ? el('p', { class: 'hint', text: t('plans.edit') }) : null,
-      items,
-      kids.length ? el('ul', { class: 'rows' }, ...kids.map((k) => taskCard(k, on))) : null,
-      x.account ? el('p', { class: 'hint', text: t('plans.account', { account: t('plans.account.' + (CLAUDE_ACCOUNTS.has(x.account) ? x.account : 'other')) }) }) : null,
-      u ? el('p', { class: 'hint', text: t('plans.usage', { input: u.input_tokens.toLocaleString(), cached: u.cached_input_tokens.toLocaleString(), output: u.output_tokens.toLocaleString() }) }) : null,
-      el('div', { class: 'row-actions' }, ...actions)));
-}
-const CLAUDE_ACCOUNTS = new Set(['claude.ai', 'api_key', 'api_key_helper', 'oauth_token', 'third_party']);
-function renderPlanForm(on) {
-  $('plan-form').hidden = !on;
-  const roots = [...new Set([...S.projects.values()].map((p) => p.root).filter(Boolean))].sort();
-  $('plan-dirs').replaceChildren(...roots.map((r) => el('option', { value: r })));
-}
-
 function renderTasks(on) {
-  renderPlanForm(on);
   const list = $('tasks-list');
   const open = new Set([...list.querySelectorAll('details[open]')].map((d) => d.dataset.more));
-  // A plan that waits is drawn once: the user may be editing it.
-  const drawn = new Map([...list.querySelectorAll('[data-draft]')].map((n) => [n.dataset.draft, n]));
-  const planned = new Set(S.plans.map((p) => p.id));
-  const cards = S.plans.map((x) => {
-    if (x.state !== 'pending') return [x.created_at, planCard(x, on)];
-    const key = [x.id, x.rev, on, S.workers.length, t('plans.edit')].join(' ') /* also redrawn in another language */;
-    const node = drawn.get(key) || planCard(x, on);
-    node.dataset.draft = key;
-    return [x.created_at, node];
-  }).concat(S.tasks.filter((x) => !planned.has(x.plan)).map((x) => [x.created_at, taskCard(x, on)])).sort((a, b) => b[0] - a[0]).map((c) => c[1]);
+  const cards = S.tasks.map((x) => taskCard(x, on));
   const focus = document.activeElement;
   list.replaceChildren(...(cards.length ? cards : [el('li', { class: 'hint', text: t('tasks.none') })]));
   if (list.contains(focus) && focus !== document.activeElement) focus.focus();
@@ -1840,7 +1728,6 @@ async function init() {
   $('backup-btn').addEventListener('click', backupNow);
   $('notify-on').addEventListener('change', (ev) => saveNotify({ on: ev.target.checked }));
   $('notify-sample').addEventListener('click', () => saveNotify({ sample: true }));
-  $('plan-form').addEventListener('submit', startPlan);
   $('sharing-on').addEventListener('change', (ev) => setSharing(ev.target.checked));
   $('doctor-btn').addEventListener('click', () => runDoctor());
   document.querySelectorAll('[data-feedback]').forEach((b) => b.addEventListener('click', () => openFeedback(b.dataset.feedback)));
