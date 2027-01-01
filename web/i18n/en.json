@@ -346,7 +346,7 @@
   "help.button": "Help",
   "help.title": "How to read Agent Huddle",
   "help.intro": "Each character at the table is an agent session (Claude Code, Codex, Gemini CLI or Copilot CLI) open on your PC. Agent Huddle listens to what each one does (without spending tokens) and tells you when something needs your attention.",
-  "help.go": "«Go to session» brings the window running that session (the terminal or VS Code) to the front so you can answer there.",
+  "help.go": "«Go to session» opens that session in the Claude app, or brings the window running it (the terminal or VS Code) to the front, so you can answer there.",
   "help.observe": "Agent Huddle only watches: it does not approve permissions or write to the sessions.",
   "card.actions_one": "1 action",
   "card.errors_one": "1 error",
