@@ -337,6 +337,8 @@
   "detail.since_last": "last event {d}",
   "detail.agents": "Who works in this session ({n})",
   "detail.subagents_done": "What the subagents did ({n})",
+  "detail.took": "took {d}",
+  "detail.ended_ago": "finished {d}",
   "detail.main_hint": "The main conversation with you",
   "detail.labels_hint": "A nickname and a role only Agent Huddle sees; they change nothing in the agent.",
   "detail.technical": "Technical data",

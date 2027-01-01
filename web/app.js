@@ -6,6 +6,7 @@
 
 import { parseIds, withId, withoutId, noticeKey, keepCurrent, splitNotices } from './dismiss.js';
 import { seatPlan, seatAngles, figure, head } from './ronda.js';
+import { plain } from './text.js';
 
 const S = {
   cmd: 'huddle', // how to run it from a terminal; api/providers says it
@@ -59,7 +60,6 @@ const stop = (fn) => (ev) => { ev.stopPropagation(); fn(ev); };
 const nowNs = () => (Date.now() + S.skewMs) * 1e6;
 function dur(ns) {
   const s = Math.max(0, Math.floor(ns / 1e9));
-  if (s < 3) return t('time.now');
   if (s < 60) return t('time.s', { n: s });
   if (s < 600) return s % 60 ? t('time.ms', { m: Math.floor(s / 60), s: s % 60 }) : t('time.m', { n: s / 60 });
   if (s < 3600) return t('time.m', { n: Math.floor(s / 60) });
@@ -194,7 +194,7 @@ function nowBox(s) {
     box.append(el('span', { class: 'now-text', text: main.error_type === 'rate_limit' ? t('now.limit') : t('now.api_error', { err: main.error_type || '' }) }));
   } else {
     label(s.state === 'ended' ? 'now.label.last' : 'now.label.done');
-    const msg = main?.last_message;
+    const msg = plain(main?.last_message);
     box.append(msg ? el('span', { class: 'quote', text: msg, title: msg }) : el('span', { class: 'now-text', text: t('now.waiting_prompt') }));
   }
   return box;
@@ -1108,7 +1108,7 @@ function summary(e) {
     case 'session.started': return t('ev.session.started');
     case 'session.ended': return t('ev.session.ended');
     case 'turn.started': return d.system_turn ? t('ev.system_turn', { text: d.task_summary || d.task_status || '' }) : t('ev.prompt', { text: d.prompt || '' });
-    case 'turn.completed': return d.last_message ? t('ev.turn.completed', { text: d.last_message }) : t('ev.turn.completed_plain');
+    case 'turn.completed': return d.last_message ? t('ev.turn.completed', { text: plain(d.last_message) }) : t('ev.turn.completed_plain');
     case 'turn.failed': return d.error === 'rate_limit' ? t('attn.limit') : t('ev.turn.failed', { error: d.error || '' });
     case 'turn.interrupted': return t('ev.turn.interrupted');
     case 'tool.started': return `${toolVerb(e.tool_name)}${tg ? ': ' + tg : ''}`;
@@ -1118,7 +1118,7 @@ function summary(e) {
     case 'permission.denied': return t('ev.permission.denied', { tool: e.tool_name });
     case 'notification': return d.error ? (d.error === 'rate_limit' ? t('attn.limit') : t('ev.retry')) : t('ev.notification', { text: d.message || d.notification_type || '' });
     case 'agent.started': return t('ev.agent.started', { type: e.agent_type || '' });
-    case 'agent.stopped': return t('ev.agent.stopped', { text: d.last_message || '' });
+    case 'agent.stopped': return t('ev.agent.stopped', { text: plain(d.last_message) });
     case 'agent.idle': return t('ev.agent.idle', { name: d.teammate_name || '' });
     case 'task.created': return t('ev.task.created', { text: d.task_subject || '' });
     case 'task.completed': return t('ev.task.completed', { text: d.task_subject || '' });
@@ -1231,8 +1231,16 @@ function renderDetailLive() {
       el('div', { class: 'agent-list' }, active.map((a) => row(a)))),
     done.length ? el('section', {}, el('h2', { text: t('detail.subagents_done', { n: done.length }) }),
       el('div', { class: 'agent-list done' }, done.map((a) => row(a, el('span', { class: 'agent-done' },
-        el('span', { class: 'meta', text: t(a.tool_count === 1 ? 'card.actions_one' : 'card.actions', { n: a.tool_count }) + ' · ' + dur((a.ended_at || a.last_event_at) - a.started_at) }),
-        a.last_message ? el('span', { class: 'agent-result', text: a.last_message, title: a.last_message }) : null))))) : null].filter(Boolean));
+        el('span', { class: 'meta', text: doneText(a) }),
+        a.last_message ? el('span', { class: 'agent-result', text: plain(a.last_message), title: plain(a.last_message) }) : null))))) : null].filter(Boolean));
+}
+// What a finished subagent did, how long it took and when it ended. One that left no start time of
+// its own (a summary, for example) has no duration to show.
+function doneText(a) {
+  const end = a.ended_at || a.last_event_at;
+  const took = end - a.started_at;
+  return [t(a.tool_count === 1 ? 'card.actions_one' : 'card.actions', { n: a.tool_count }),
+    took >= 1e9 ? t('detail.took', { d: dur(took) }) : null, t('detail.ended_ago', { d: ago(end) })].filter(Boolean).join(' · ');
 }
 // A subagent that already finished its job (the main conversation never counts as one).
 function subagentDone(a) { return a.agent_id !== 'main' && (a.state === 'finished' || a.state === 'ended'); }
@@ -1260,7 +1268,7 @@ function renderDetail() {
       saved.textContent = r.ok ? t('common.saved') : 'error ' + r.status;
     } });
     sections.push(
-      a.last_message ? el('section', {}, el('h2', { text: t('detail.last_message', { name: agentName(a) }) }), el('div', { class: 'msg', text: a.last_message })) : null,
+      a.last_message ? el('section', {}, el('h2', { text: t('detail.last_message', { name: agentName(a) }) }), el('div', { class: 'msg', text: plain(a.last_message) })) : null,
       el('section', {}, el('h2', { text: t('detail.events', { name: agentName(a) }) }), el('ol', { class: 'timeline flat', id: 'detail-events' })),
       el('section', {}, el('h2', { text: t('detail.labels') }), el('p', { class: 'hint', text: t('detail.labels_hint') }),
         el('div', { class: 'form-row' }, el('label', {}, t('detail.alias'), alias), el('label', {}, t('detail.role'), role), save, saved)));

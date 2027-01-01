@@ -11,7 +11,7 @@ import (
 )
 
 // The rules for hiding sessions and dismissing notices live in dismiss.js and who sits at the
-// table in ronda.js (no DOM needed for either), so node can check them. The files are copied as
+// table in ronda.js, and the clean-up of messages in text.js (no DOM needed), so node can check them. The files are copied as
 // .mjs because node reads .js as CommonJS in some versions.
 func TestLogicWithNode(t *testing.T) {
 	node, err := exec.LookPath("node")
@@ -21,7 +21,7 @@ func TestLogicWithNode(t *testing.T) {
 		}
 		t.Skip("node is not installed")
 	}
-	for _, name := range []string{"dismiss", "ronda"} {
+	for _, name := range []string{"dismiss", "ronda", "text"} {
 		t.Run(name, func(t *testing.T) {
 			src, err := fs.ReadFile(Files, name+".js")
 			if err != nil {
