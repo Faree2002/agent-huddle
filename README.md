@@ -78,7 +78,7 @@ Claude Code ──hook async (exec, sin shell)──► huddle hook ──► 12
 - **Resúmenes, no contenidos, y en tu PC:** guarda la herramienta, el archivo, el comando, el resultado y la duración, y también un recorte (hasta 500 caracteres) de lo que le escribís al agente, de su mensaje final y de los errores. Los secretos se redactan por patrones, sin garantía de detectar todos. No guarda el contenido de los archivos ni las salidas completas. Se borra a los 30 días.
 - **Sin nube propia:** Agent Huddle no envía tu historial a ningún lado. En Windows consulta GitHub para buscar versiones nuevas; se apaga en Ajustes → Actualizaciones. Si usás el reparto de tareas, la IA que hace cada tarea recibe el pedido y lo que lee del proyecto; las tareas que dejaron cambios se conservan hasta que las borres.
 - **Seguro por defecto:** la ingesta solo acepta conexiones locales con token; CSP estricta; el modo celular pide código y bloquea intentos repetidos.
-- **Probado:** tests con `-race`, `go vet`, staticcheck y un kit de conformidad para adaptadores en cada push. Compatible con Claude Code 2.1.325 y 2.1.332; Codex 0.154.0, Gemini CLI 0.45.2 y Copilot CLI 1.0.69 (experimentales).
+- **Probado:** tests con `-race`, `go vet`, staticcheck y un kit de conformidad para adaptadores en cada pull request. Compatible con Claude Code 2.1.325 y 2.1.332; Codex 0.154.0, Gemini CLI 0.45.2 y Copilot CLI 1.0.69 (experimentales).
 
 [Seguridad](SECURITY.md)
 
