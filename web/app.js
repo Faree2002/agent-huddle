@@ -493,7 +493,7 @@ function showKinds(on) {
     return el('div', { class: 'field' },
       el('label', { for: 'kind-' + k.kind, text: t('kinds.' + k.kind) }),
       el('select', { id: 'kind-' + k.kind, 'aria-describedby': problem ? 'kind-problem-' + k.kind : null, onchange: (e) => checkKinds({ kind: k.kind, worker: e.target.value }) },
-        ...['auto', 'codex', 'gemini', 'claude'].map(option)),
+        ...['auto', 'codex', 'gemini'].map(option)),
       problem ? el('p', { class: 'result bad', id: 'kind-problem-' + k.kind, text: t('kinds.problem', { who: workerName(k.choice), why: problem }) }) : null);
   }));
   if (focused?.startsWith('kind-')) $(focused)?.focus();
@@ -524,7 +524,7 @@ async function geminiAction(action, btn) {
   btn.disabled = false;
   loadTasks();
 }
-const workerName = (id) => ({ gemini: 'Gemini', claude: 'Claude' })[id] || 'Codex';
+const workerName = (id) => (id === 'gemini' ? 'Gemini' : 'Codex');
 async function taskAction(id, action, btn) {
   btn.disabled = true;
   if (action === 'approve') toast(t('tasks.look'));

@@ -13,13 +13,12 @@ import (
 const (
 	Codex  = "codex"
 	Gemini = "gemini"
-	Claude = "claude" // besides being the administrator
 )
 
 // allWorkers in the order they are shown.
-var allWorkers = []string{Codex, Gemini, Claude}
+var allWorkers = []string{Codex, Gemini}
 
-const errWorker = UserError("quien hace la tarea tiene que ser codex, gemini o claude")
+const errWorker = UserError("quien hace la tarea tiene que ser codex o gemini")
 
 // GeminiTool is what the tasks need from Google's program (package gemini).
 type GeminiTool interface {
@@ -35,11 +34,8 @@ type GeminiTool interface {
 
 // WorkerName is how a worker is shown.
 func WorkerName(id string) string {
-	switch id {
-	case Gemini:
+	if id == Gemini {
 		return "Gemini"
-	case Claude:
-		return "Claude"
 	}
 	return "Codex"
 }
@@ -49,18 +45,15 @@ func risk(id string) string {
 	if id == Gemini {
 		return "Trabaja encerrado en la copia y sin Internet, pero ese encierro es menos firme que el de Codex. Google recibe lo que lee del proyecto y puede usarlo según tu cuenta."
 	}
-	if id == Claude {
-		return "Claude solo puede leer y cambiar archivos de la copia: no ejecuta comandos ni usa la red. Lo que lee del proyecto va a Anthropic o a tu proveedor."
-	}
 	return "Codex puede leer otros archivos de esta PC y usar la red."
 }
 
 // Workers returns who can get tasks now.
 func (m *Manager) Workers() []string {
 	if m.Gemini != nil && m.Gemini.On() {
-		return []string{Codex, Gemini, Claude}
+		return []string{Codex, Gemini}
 	}
-	return []string{Codex, Claude}
+	return []string{Codex}
 }
 
 func (m *Manager) checkWorker(id string) (string, error) {
@@ -72,8 +65,6 @@ func (m *Manager) checkWorker(id string) (string, error) {
 			return "", UserError("Gemini no está activado: se activa en Ajustes, Reparto de tareas")
 		}
 		return Gemini, nil
-	case Claude:
-		return Claude, nil
 	}
 	return "", errWorker
 }
@@ -94,28 +85,18 @@ func (m *Manager) look(ctx context.Context, id string) (worker, error) {
 		return worker{}, err
 	}
 	w := worker{id: id}
-	account := ""
-	switch id {
-	case Gemini:
+	if id == Gemini {
 		w.login, err = m.Gemini.Login(ctx)
-	case Claude:
-		account, err = m.AdminLogin(ctx)
-		w.login = accountName(account)
-	default:
+	} else {
 		w.login, err = m.Login(ctx)
 	}
 	if err == nil {
-		w.usage = m.usage(ctx, id, account)
+		w.usage = m.usage(ctx, id)
 	}
 	return w, err
 }
 
-// usage asks for the usage of a worker; account is how Claude is signed in.
-func (m *Manager) usage(ctx context.Context, id, account string) *limits.Reading {
-	if id == Claude {
-		r, _ := m.claudeUsage(account)
-		return r
-	}
+func (m *Manager) usage(ctx context.Context, id string) *limits.Reading {
 	ask := m.Limits
 	if id == Gemini {
 		if m.Gemini == nil {
@@ -140,10 +121,7 @@ func names(items []Item) string {
 	for _, id := range workersOf(items) {
 		out = append(out, WorkerName(id))
 	}
-	if n := len(out) - 1; n > 0 {
-		return strings.Join(out[:n], ", ") + " y " + out[n]
-	}
-	return strings.Join(out, "")
+	return strings.Join(out, " y ")
 }
 
 // workersOf returns who takes part in a plan, in order.

@@ -309,7 +309,6 @@ const planSchema = `{"type":"object","properties":{` +
 var about = map[string]string{
 	Codex:  "para cualquier tarea, incluidas las más difíciles, y la única que genera imágenes, que gastan mucho más cupo.",
 	Gemini: "solo para tareas chicas y claras: su cupo es muy bajo.",
-	Claude: "para textos y para cambios de código que no necesiten ejecutar nada. Gasta la misma cuenta que arma este plan.",
 }
 
 // canRun tells the administrator what each worker can run, so that it asks for no check that the
@@ -322,8 +321,6 @@ var canRun = map[string]string{
 		"pruebas, compiladores ni Git (tampoco git diff), no tiene Internet y no puede instalar dependencias. " +
 		"No le pidas nada de eso, tampoco como opcional: que compruebe releyendo los archivos o buscando texto en ellos. " +
 		"Si algo solo se puede comprobar ejecutándolo, decilo en \"summary\" para que lo haga la persona.",
-	Claude: "solo puede leer, buscar y cambiar archivos de la carpeta. No puede ejecutar ningún comando, tampoco pruebas ni Git, no tiene Internet " +
-		"y no puede borrar ni renombrar archivos. No le pidas nada de eso: que compruebe releyendo los archivos.",
 }
 
 // planPrompt is the request for the administrator. chosen says what the user already decided.
@@ -530,7 +527,7 @@ func (m *Manager) runPlan(ctx context.Context, p Plan) {
 	for i, it := range p.Items {
 		// The first was checked right before the dialog. Another worker never takes the task over:
 		// it is not what the user approved.
-		if i > 0 && (left[it.Worker] > 0 || exhausted(m.usage(ctx, it.Worker, p.Account), time.Now())) {
+		if i > 0 && (left[it.Worker] > 0 || exhausted(m.usage(ctx, it.Worker), time.Now())) {
 			left[it.Worker]++
 			continue
 		}
@@ -728,7 +725,7 @@ func PlanText(p Plan, claude *limits.Reading, crew []worker) string {
 	for _, w := range crew {
 		fmt.Fprintf(&b, "Sesión de %s: %s\nUso de %s: %s\n", w.name(), w.login, w.name(), describe(w.usage))
 	}
-	if p.Account != "" && !slices.Contains(workersOf(p.Items), Claude) { // said above
+	if p.Account != "" {
 		fmt.Fprintf(&b, "Claude se usa con: %s\n", accountName(p.Account))
 	}
 	fmt.Fprintf(&b, "Uso de Claude: %s\n\nCada tarea gasta uso de quien la hace, y el informe final, de Claude.\n", describe(claude))

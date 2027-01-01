@@ -52,7 +52,7 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 		kinds := []map[string]any{}
 		for _, k := range tasks.Kinds {
 			kinds = append(kinds, map[string]any{"kind": k, "choice": s.Tasks.Choice(k),
-				"can": slices.DeleteFunc([]string{tasks.Codex, tasks.Gemini, tasks.Claude}, func(id string) bool { return !tasks.Can(id, k) })})
+				"can": slices.DeleteFunc([]string{tasks.Codex, tasks.Gemini}, func(id string) bool { return !tasks.Can(id, k) })})
 		}
 		out["kinds"] = kinds
 		if s.Gemini != nil {
@@ -160,7 +160,6 @@ const enableText = "¿Permitir que Claude reparta tareas a otras IAs?\n\n" +
 	"• Gasta uso de la cuenta, la clave o el proveedor que tengas en Claude Code y de la IA que hace cada tarea.\n" +
 	"• Trabajan en una copia aparte: tu proyecto no cambia.\n" +
 	"• Codex puede leer otros archivos de esta PC y usar la red.\n" +
-	"• Claude también puede hacer tareas: solo cambia archivos de la copia y no ejecuta comandos.\n" +
 	"• Gemini se activa por separado.\n\n" +
 	"Se apaga cuando quieras."
 

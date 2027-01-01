@@ -120,7 +120,7 @@ func (m *Manager) run(ctx context.Context, t Task) Task {
 	}
 	copyDir := filepath.Join(home, "copy")
 	var args []string
-	if t.Worker != Gemini && t.Worker != Claude {
+	if t.Worker != Gemini {
 		if args, err = codexArgs(t.Mode, copyDir); err != nil {
 			return fail(err)
 		}
@@ -142,14 +142,11 @@ func (m *Manager) run(ctx context.Context, t Task) Task {
 		return fail(err)
 	}
 	var runErr error
-	switch t.Worker {
-	case Gemini:
+	if t.Worker == Gemini {
 		if runErr, err = m.runGemini(ctx, home, copyDir, tmp, &t); err != nil { // the copy is not as the project had it
 			return fail(errors.Join(runErr, err, restoreGitFile(copyDir, t.GitDir)))
 		}
-	case Claude:
-		runErr = m.runClaude(ctx, copyDir, &t)
-	default:
+	} else {
 		cmd, err := m.Command(ctx, args...)
 		if err != nil {
 			return fail(err)

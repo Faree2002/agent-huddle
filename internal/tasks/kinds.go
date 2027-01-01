@@ -40,7 +40,7 @@ func kindOf(kind string) string {
 }
 
 // Can reports whether a worker is able to do a kind of work. Images are made only by Codex: the
-// guard of Gemini allows it nothing but the terminal, and Claude Code has no tool for them.
+// guard of Gemini allows it nothing but the terminal.
 func Can(worker, kind string) bool {
 	return slices.Contains(allWorkers, worker) && slices.Contains(Kinds, kind) && (kind != Image || worker == Codex)
 }
