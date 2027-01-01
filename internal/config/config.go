@@ -36,6 +36,9 @@ type Config struct {
 	TaskSharing bool `json:"task_sharing,omitempty"`
 	// GeminiWorker: Gemini may get tasks too. Off unless the user turns it on.
 	GeminiWorker bool `json:"gemini_worker,omitempty"`
+	// TaskWorkers: who does each kind of work (code, text, image). Without one, the default of the
+	// tasks applies.
+	TaskWorkers map[string]string `json:"task_workers,omitempty"`
 	// UpdateChannel: "stable" (final versions only) or "beta" (also prereleases). Empty = deduced
 	// from the installed version, as before: a prerelease install stays in beta.
 	UpdateChannel string `json:"update_channel,omitempty"`
@@ -110,6 +113,31 @@ func (c *Config) SaveGeminiWorker(on bool) error {
 		return err
 	}
 	c.GeminiWorker = on
+	return nil
+}
+
+// TaskWorker returns who the user chose for a kind of work, empty when they have not.
+func (c *Config) TaskWorker(kind string) string {
+	saveMu.Lock()
+	defer saveMu.Unlock()
+	return c.TaskWorkers[kind]
+}
+
+// SaveTaskWorker writes who does a kind of work into config.json (keeping every other key) and
+// applies it. The caller checks the values.
+func (c *Config) SaveTaskWorker(kind, worker string) error {
+	saveMu.Lock()
+	defer saveMu.Unlock()
+	next := map[string]string{kind: worker}
+	for k, v := range c.TaskWorkers {
+		if k != kind {
+			next[k] = v
+		}
+	}
+	if err := c.saveKey("task_workers", next); err != nil {
+		return err
+	}
+	c.TaskWorkers = next
 	return nil
 }
 

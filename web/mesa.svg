@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600">
+<defs>
+<radialGradient id="l" cx=".38" cy=".3" r=".85"><stop offset="0" stop-color="#fff3d8" stop-opacity=".55"/><stop offset=".55" stop-color="#fff3d8" stop-opacity="0"/><stop offset="1" stop-color="#7a4a1c" stop-opacity=".28"/></radialGradient>
+<linearGradient id="e" x1="0" y1="0" x2=".4" y2="1"><stop offset="0" stop-color="#f3d9ae"/><stop offset="1" stop-color="#b98a52"/></linearGradient>
+<filter id="g" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency=".0035 .055" numOctaves="4" seed="11"/><feColorMatrix values="0 0 0 0 .55  0 0 0 0 .33  0 0 0 0 .13  1.5 0 0 0 -.56"/></filter>
+<clipPath id="c"><circle cx="300" cy="300" r="288"/></clipPath>
+</defs>
+<circle cx="300" cy="300" r="298" fill="url(#e)"/>
+<g clip-path="url(#c)"><rect width="600" height="600" fill="#e4c08d"/><rect width="600" height="600" filter="url(#g)" opacity=".42"/></g>
+<circle cx="300" cy="300" r="288" fill="url(#l)"/>
+<circle cx="300" cy="300" r="240" fill="none" stroke="#8a5a2a" stroke-opacity=".38" stroke-width="2.5"/>
+<circle cx="300" cy="301.5" r="241" fill="none" stroke="#fff6e2" stroke-opacity=".55" stroke-width="1.5"/>
+</svg>

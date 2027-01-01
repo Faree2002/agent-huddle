@@ -196,7 +196,7 @@ func exitIf(err error) {
 	if code == 0 {
 		return
 	}
-	if code == 1 {
+	if code != exitHooksDeclined {
 		fmt.Fprintln(os.Stderr, "error:", err)
 	}
 	os.Exit(code)
@@ -206,15 +206,22 @@ func exitIf(err error) {
 // records it (HooksDeclined=1) so silent installs and updates do not add the hooks later.
 const exitHooksDeclined = 3
 
+// exitGeminiLeftovers is gemini-remove's exit code when Google's session is closed but some files are
+// left: the uninstaller goes on, since it deletes the data folder itself.
+const exitGeminiLeftovers = 4
+
 // errHooksDeclined: the user did not accept the hooks. Not a failure.
 var errHooksDeclined = errors.New("el usuario no aceptó los hooks")
 
 func exitCode(err error) int {
+	var leftovers *gemini.LeftoverError
 	switch {
 	case err == nil:
 		return 0
 	case errors.Is(err, errHooksDeclined):
 		return exitHooksDeclined
+	case errors.As(err, &leftovers):
+		return exitGeminiLeftovers
 	}
 	return 1
 }
@@ -605,7 +612,7 @@ func installHooksGUI(path, exe string) error {
 	}
 	var b strings.Builder
 	b.WriteString("Agent Huddle necesita registrar hooks de observación en la configuración de Claude Code.\n")
-	b.WriteString("Solo leen metadatos de cada evento: no gastan tokens ni cambian lo que hace Claude.\n\n")
+	b.WriteString("Guardan en esta PC un resumen de cada evento, con recortes de tus pedidos y de las respuestas: no gastan tokens ni cambian lo que hace Claude.\n\n")
 	fmt.Fprintf(&b, "Archivo:\n   %s\n\nPrograma que ejecutará Claude:\n   %s\n\n", path, exe)
 	b.WriteString(preview.DescribeChanges() + "\n")
 	if others, err := install.ForeignHooks(path); err == nil && len(others) > 0 {
