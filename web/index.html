@@ -94,15 +94,19 @@
       <section class="block" id="attention-block" aria-labelledby="attention-title">
         <h2 class="block-title" id="attention-title"><span data-i18n="attention.title">Te necesitan</span> <span class="count" id="attn-count"></span></h2>
         <div id="attention" class="attn-list"></div>
-        <p class="block-hint" id="attention-hint" data-i18n="attention.hint">Agent Huddle solo observa: para responder, andá a la ventana de esa sesión.</p>
+        <p class="block-hint" id="attention-hint" data-i18n="attention.hint">Para responder, andá a la ventana de esa sesión (con Claude, también en su app con Remote Control).</p>
       </section>
-      <section class="block" aria-labelledby="home-recent-title">
-        <div class="block-head">
-          <h2 class="block-title" id="home-recent-title" data-i18n="home.recent">Último movimiento</h2>
-          <a class="btn ghost small push" href="#/actividad" data-i18n="home.all_activity">Ver toda la actividad</a>
-        </div>
-        <ol id="home-recent" class="timeline"></ol>
-      </section>
+      <!-- What the agents do, step by step: closed until asked for -->
+      <details class="see-more" id="home-more">
+        <summary><span class="when-closed" data-i18n="more.open">Ver más</span><span class="when-open" data-i18n="more.close">Ver menos</span></summary>
+        <section class="block" aria-labelledby="home-recent-title">
+          <div class="block-head">
+            <h2 class="block-title" id="home-recent-title" data-i18n="home.recent">Último movimiento</h2>
+            <a class="btn ghost small push" href="#/actividad" data-i18n="home.all_activity">Ver toda la actividad</a>
+          </div>
+          <ol id="home-recent" class="timeline"></ol>
+        </section>
+      </details>
     </div>
   </section>
 
