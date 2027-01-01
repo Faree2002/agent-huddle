@@ -15,7 +15,7 @@ Consola local para supervisar en tiempo real a tus agentes de IA (<b>Claude Code
 
 <p align="center"><a href="README.en.md">English</a></p>
 
-![Agent Huddle: arriba, en una frase, cuántas sesiones te necesitan; abajo, una tarjeta por sesión que explica qué está haciendo, con el botón «Ir a la sesión»](docs/media/consola.png)
+![Agent Huddle: las sesiones sentadas alrededor de una mesa; la que te necesita levanta la mano, y al lado está el aviso con el botón «Ir a la sesión»](docs/media/consola.png)
 
 <sub>Capturas hechas con datos de demostración enviados por el hook real.</sub>
 
@@ -29,21 +29,22 @@ No usa modelos de IA para supervisar: escucha los [hooks](https://code.claude.co
 
 ## Qué hace
 
-- **Una frase arriba de todo** dice si está todo en orden o cuántas sesiones te necesitan.
+- **[1.1] Inicio es una mesa redonda**: cada sesión abierta es un personaje con el color de su IA, y las que te necesitan levantan la mano. Con más de seis, las que no te necesitan se agrupan. En la 1.0.0, Inicio es una frase y una tarjeta por sesión.
 - **Te necesitan**: permisos y preguntas pendientes, herramientas que fallan en bucle, errores de API y sesiones que **se cerraron sin avisar**, cada una explicada en palabras («Pide permiso para ejecutar un comando») y con el botón **Ir a la sesión**, que trae al frente la terminal o VS Code donde corre (en Windows y Mac; en Mac trae al frente la app, no la pestaña exacta).
-- **Una tarjeta por sesión**, agrupadas por repositorio Git (los worktrees quedan juntos): qué está haciendo ahora («Ejecutando un comando: npm test»), sus ayudantes (subagentes y teammates) y cuánto lleva.
+- **Qué hace cada sesión**: qué está haciendo ahora («Ejecutando un comando: npm test»), sus ayudantes (subagentes y teammates) y cuánto lleva. **[1.1]** La lista se agrupa por lo que necesita cada una y, en pantallas anchas, el detalle queda al lado; la barra lateral muestra los proyectos y los límites de uso informados.
 - **Confirmado vs. inferido**: cada dato dice de dónde sale. La relación padre → subagente, por ejemplo, se marca *inferida* hasta que Claude Code la confirma.
-- **Detalle de cada sesión**: quiénes trabajan en ella, el historial de cada agente, alias y roles propios de Huddle (no tocan a Claude) y los datos técnicos. El panel **Qué pasó recién** muestra la actividad en vivo y los errores.
+- **Detalle de cada sesión**: quiénes trabajan en ella, el historial de cada agente, alias y roles propios de Huddle (no tocan a Claude) y los datos técnicos. **Actividad** muestra lo que va pasando en vivo y los errores.
 - **Avisos de Windows**: si un agente espera tu permiso o tu respuesta y no estás mirando Agent Huddle, te llega un aviso; al tocarlo se abre esa sesión. No muestra el comando y se apaga en Ajustes → Avisos.
 - **Celular en la red local** (`--lan`): escaneás un QR desde la PC y entrás directo, o usás el código de acceso.
 - **No pierde eventos**: si Huddle está cerrado, el hook los guarda y se cargan al abrirlo, marcados como *diferidos*.
 - **Mantenimiento sin terminal**: en Ajustes podés hacer una copia del historial, volver a una y revisar la instalación. Antes de reparar algo te muestra qué va a cambiar y te pide confirmación.
 - **Preparado para varios proveedores**: el núcleo trabaja con eventos canónicos y cada IA entra por un adaptador con su kit de pruebas de conformidad. Lee Claude Code y, en forma experimental, Codex, Gemini CLI y GitHub Copilot CLI. Cada una se conecta con `huddle install-hooks --provider codex`, `gemini-cli` o `copilot-cli`, sin poner ninguna cuenta. **[1.1]** También con un botón en Ajustes → Proveedores, que antes de cambiar algo te muestra el archivo y los cambios. Codex además pide aprobarlo: en su app, en Ajustes → Hooks; en la terminal, con `/hooks`. Gemini y Copilot esperan a cada hook, así que cada paso puede tardar unas décimas de segundo más.
 - **Límites de uso**: muestra lo que informa cada herramienta, sin estimar. Codex se consulta con un botón (o `huddle limits codex`); el porcentaje de Claude Code (planes Pro, Max y Ultra) se activa con `huddle limits claude on`, que usa su barra de estado solo si no tenés una propia.
-- **[1.1] Reparto de tareas (opcional, experimental, Windows)**: escribís un pedido en la pantalla **Tareas**, Claude lo divide y vos cambiás lo que quieras y aprobás el plan en un cuadro de Windows. Codex hace cada parte en una copia aparte del proyecto, que sale del último commit, y ves las respuestas, los cambios y un informe. Claude también puede proponerte tareas desde sus propias sesiones. Agent Huddle nunca aplica ni sube los cambios. Viene apagado: se enciende en Ajustes → Reparto de tareas.
-  - **Gemini** también puede hacer tareas, si lo activás aparte: Agent Huddle baja el programa oficial de Google y vos solo iniciás sesión en el navegador.
-  - **Qué se probó:** con Codex, el recorrido completo con los programas reales de Claude y Codex, pero con modelos simulados, no con cuentas reales. Con Gemini, una tarea completa en una instalación real; falta probar de punta a punta el cierre de sesión al borrarlo y el desinstalador.
-  - **Antes de aprobar:** Codex puede leer otros archivos de tu PC y usar la red. Los límites de cada uno están en [Seguridad](SECURITY.md).
+- **[1.1] Reparto de tareas (opcional, experimental, Windows)**: Claude te propone tareas desde sus propias sesiones, vos aprobás cada una en un cuadro de Windows, y Codex o Gemini la hacen en una copia aparte del proyecto, que sale del último commit. Ves la respuesta y los cambios en la pantalla **Tareas**. Agent Huddle no inicia Claude, y nunca aplica ni sube los cambios. Viene apagado: se enciende en Ajustes → Reparto de tareas.
+  - **Quién hace cada trabajo:** elegís Codex o Gemini para código y para textos; las imágenes las hace solo Codex. Si no elegís, va todo a Codex. Podés cambiar la IA de una tarea antes de aprobarla.
+  - **Gemini** se activa aparte: Agent Huddle baja el programa oficial de Google y vos solo iniciás sesión en el navegador.
+  - **Antes de aprobar:** las IAs se equivocan, así que revisá los cambios antes de usarlos. Codex puede leer otros archivos de tu PC y usar la red. Google recibe lo que Gemini lee del proyecto y, según tu cuenta, su personal puede verlo: no lo uses con datos confidenciales. Los límites de cada uno están en [Seguridad](SECURITY.md).
+  - **Qué se probó:** con Codex, el recorrido con los programas reales de Claude y Codex, pero con modelos simulados. Con Gemini, una tarea completa en una instalación real, antes de los últimos cambios. Falta probar en Windows con cuentas reales las tareas de Codex, sobre todo las imágenes, y el cierre de la sesión de Google al borrar Gemini o desinstalar.
 
 <table>
 <tr>
@@ -75,13 +76,17 @@ Claude Code ──hook async (exec, sin shell)──► huddle hook ──► 12
                                                   └── si Huddle está cerrado ──► spool ──┘
 ```
 
-- **Cero tokens y sin efectos en Claude:** no llama a ningún modelo; los hooks de Claude Code son asíncronos, no producen salida y siempre terminan bien. La única excepción es el reparto de tareas **[1.1]**, que viene apagado: el plan y el informe gastan uso de tu cuenta de Claude, igual que las tareas que Claude propone desde sus sesiones, y cada tarea que aprobás gasta de la IA que la hace.
+- **Cero tokens y sin efectos en Claude:** no llama a ningún modelo; los hooks de Claude Code son asíncronos, no producen salida y siempre terminan bien. La única excepción es el reparto de tareas **[1.1]**, que viene apagado: proponer una tarea gasta uso de la sesión de Claude que la propone, y cada tarea que aprobás gasta de la IA que la hace.
 - **Resúmenes, no contenidos, y en tu PC:** guarda la herramienta, el archivo, el comando, el resultado y la duración, y también un recorte (hasta 500 caracteres) de lo que le escribís al agente, de su mensaje final y de los errores. Los secretos se redactan por patrones, sin garantía de detectar todos. No guarda el contenido de los archivos ni las salidas completas. Se borra a los 30 días.
-- **Sin nube propia:** Agent Huddle no envía tu historial a ningún lado. En Windows consulta GitHub para buscar versiones nuevas; se apaga en Ajustes → Actualizaciones. **[1.1]** Si usás el reparto de tareas, las IAs que participan reciben el pedido y lo que leen del proyecto; las tareas que dejaron cambios se conservan hasta que las borres.
+- **Sin nube propia:** Agent Huddle no envía tu historial a ningún lado. En Windows consulta GitHub para buscar versiones nuevas; se apaga en Ajustes → Actualizaciones. **[1.1]** Si usás el reparto de tareas, la IA que hace cada tarea recibe el pedido y lo que lee del proyecto; las tareas que dejaron cambios se conservan hasta que las borres.
 - **Seguro por defecto:** la ingesta solo acepta conexiones locales con token; CSP estricta; el modo celular pide código y bloquea intentos repetidos.
 - **Probado:** tests con `-race`, `go vet`, staticcheck y un kit de conformidad para adaptadores en cada push. Compatible con Claude Code 2.1.325 y 2.1.332; Codex 0.154.0, Gemini CLI 0.45.2 y Copilot CLI 1.0.69 (experimentales).
 
 [Seguridad](SECURITY.md)
+
+## Proyecto independiente
+
+Agent Huddle es un proyecto independiente: no es de Anthropic, OpenAI, Google ni GitHub, ni está avalado por esas empresas. Cada IA trabaja con su programa oficial y con tu propia cuenta. El uso corre por tu cuenta y se rige por tus términos con cada empresa. Claude y Claude Code son marcas de Anthropic; los demás nombres son marcas de sus dueños.
 
 ## Licencia
 
