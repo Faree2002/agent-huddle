@@ -483,6 +483,11 @@ func (a *applier) rules(fresh bool) error {
 			if err := a.confirmParent(e.SpawnedAgentID); err != nil {
 				return err
 			}
+			if strOf(d, "resp_status") == "completed" && d["resp_isAsync"] != true {
+				if err := a.finishSubagent(e.SpawnedAgentID); err != nil {
+					return err
+				}
+			}
 		}
 	case core.PermissionDenied:
 		if err := a.resolveRequests("permission", e.ToolName, "", "denied_auto", true, e.HookTS); err != nil {
@@ -529,6 +534,9 @@ func (a *applier) rules(fresh bool) error {
 	}
 
 	if !fresh {
+		if over, err := a.endedSince(e.HookTS); err != nil || (over && e.Type != core.AgentStopped) {
+			return err
+		}
 		var err error
 		if fresh, err = a.lateButDecisive(detailJSON); err != nil || !fresh {
 			return err // out-of-order event: keep the newer state
@@ -638,6 +646,9 @@ func (a *applier) alreadySettled(detail string) (bool, error) {
 		}
 		if err != nil {
 			return false, err
+		}
+		if over, err := a.endedSince(started); over || err != nil {
+			return over, err
 		}
 		var last string
 		err = a.tx.QueryRow(`SELECT event_type FROM events WHERE session_id=? AND agent_id=? AND hook_ts>? AND hook_ts<=?
@@ -902,6 +913,32 @@ func (a *applier) confirmParent(child string) error {
 	}
 	return a.exec(`UPDATE agents SET parent_agent_id=?,parent_confirmed=1,parent_provenance='confirmed',spawn_tool_use_id=?,description=CASE WHEN description='' THEN ? ELSE description END
 		WHERE session_id=? AND agent_id=?`, e.AgentID, e.ToolUseID, desc, e.SessionID, child)
+}
+
+// finishSubagent ends a subagent whose Agent call returned its report. Claude Code sends no
+// SubagentStop for some built-in ones (web-fetch), which would otherwise look active until the
+// session closes and then be taken for lost. One that did something new since then was resumed.
+func (a *applier) finishSubagent(child string) error {
+	e := a.e
+	resumed, err := a.exists(`SELECT 1 FROM events WHERE session_id=? AND agent_id=? AND hook_ts>? AND event_type NOT IN ('tool.completed','tool.failed') LIMIT 1`,
+		e.SessionID, child, e.HookTS)
+	if resumed || err != nil {
+		return err
+	}
+	settled, err := a.exists(`SELECT 1 FROM agents WHERE session_id=? AND agent_id=? AND state IN (?,?)`, e.SessionID, child, StateFinished, StateEnded)
+	if settled || err != nil {
+		return err
+	}
+	if err := a.exec(`UPDATE requests SET resolved_at=?,resolution='closed_without_tool',resolution_confirmed=0
+		WHERE resolved_at IS NULL AND session_id=? AND agent_id=?`, e.HookTS, e.SessionID, child); err != nil {
+		return err
+	}
+	return a.setState(child, StateFinished, `current_tool='',current_tool_use_id='',current_detail='',ended_at=?`, e.HookTS)
+}
+
+// endedSince reports whether the agent finished at or after ts.
+func (a *applier) endedSince(ts int64) (bool, error) {
+	return a.exists(`SELECT 1 FROM agents WHERE session_id=? AND agent_id=? AND state=? AND ended_at>=?`, a.e.SessionID, a.e.AgentID, StateFinished, ts)
 }
 
 // recomputeSession derives the session state from its agents.
