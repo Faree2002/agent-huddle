@@ -196,7 +196,7 @@ func exitIf(err error) {
 	if code == 0 {
 		return
 	}
-	if code == 1 {
+	if code != exitHooksDeclined {
 		fmt.Fprintln(os.Stderr, "error:", err)
 	}
 	os.Exit(code)
@@ -206,15 +206,22 @@ func exitIf(err error) {
 // records it (HooksDeclined=1) so silent installs and updates do not add the hooks later.
 const exitHooksDeclined = 3
 
+// exitGeminiLeftovers is gemini-remove's exit code when Google's session is closed but some files are
+// left: the uninstaller goes on, since it deletes the data folder itself.
+const exitGeminiLeftovers = 4
+
 // errHooksDeclined: the user did not accept the hooks. Not a failure.
 var errHooksDeclined = errors.New("el usuario no aceptó los hooks")
 
 func exitCode(err error) int {
+	var leftovers *gemini.LeftoverError
 	switch {
 	case err == nil:
 		return 0
 	case errors.Is(err, errHooksDeclined):
 		return exitHooksDeclined
+	case errors.As(err, &leftovers):
+		return exitGeminiLeftovers
 	}
 	return 1
 }

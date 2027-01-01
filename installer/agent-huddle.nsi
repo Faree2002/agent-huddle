@@ -12,7 +12,8 @@
 ; (/UPDATE, /KEEPHOOKS) solo refrescan los hooks que ya existan: nunca los agregan.
 ; El desinstalador quita los hooks, los accesos directos y el programa. El historial y la
 ; configuración se conservan salvo que el usuario desmarque «Conservar mi historial y
-; configuración»; en modo silencioso (/S) se conservan siempre.
+; configuración»; en modo silencioso (/S) se conservan siempre. Si pide borrarlos y no se puede
+; cerrar la sesión de Google de Gemini, avisa y se detiene antes de quitar nada.
 
 Unicode true
 ManifestDPIAware true
@@ -352,6 +353,24 @@ Section "Uninstall"
   ; The uninstaller comes with the installed huddle.exe, which has close-app.
   !insertmacro CloseHuddle "$INSTDIR\huddle.exe"
 
+  ; Google's session is kept by Windows, not in the data folder deleted below, and only Google's
+  ; program in that folder can close it. So this goes before removing anything, and if it fails the
+  ; uninstaller stops: the user can try again later or uninstall keeping the data.
+  ${If} $KeepData == ${BST_UNCHECKED}
+  ${AndIf} ${FileExists} "$LOCALAPPDATA\AgentHuddle\gemini\agy.exe"
+    DetailPrint "Cerrando la sesión de Google que usa Gemini..."
+    gemini_remove:
+    StrCpy $0 "" ; not a code: it stays if the program cannot be started
+    ExecWait '"$INSTDIR\${APPEXE}" gemini-remove' $0
+    ; 4 = the session is closed and only files are left (cmd/huddle exitGeminiLeftovers): they are
+    ; deleted below.
+    ${If} $0 != "0"
+    ${AndIf} $0 != "4"
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "No se pudo confirmar que se cerró la sesión de Google que usa Gemini.$\r$\n$\r$\nWindows la guarda aparte: si se borran los datos ahora, podría quedar abierta en esta PC.$\r$\n$\r$\nRevisá tu conexión a Internet y elegí «Reintentar». Si cancelás, la desinstalación se detiene: Agent Huddle, tu historial y tu configuración quedan como estaban, y Gemini queda apagado.$\r$\n$\r$\nSi sigue fallando, podés desinstalar conservando tus datos y revisar los accesos de tu cuenta en myaccount.google.com." /SD IDCANCEL IDRETRY gemini_remove
+      Abort "Desinstalación detenida: no se pudo cerrar la sesión de Google (código $0)."
+    ${EndIf}
+  ${EndIf}
+
   ; An interrupted update must not bring the program back at the next sign-in.
   Delete "$LOCALAPPDATA\AgentHuddle\updates\apply.json"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\RunOnce" "!AgentHuddleUpdate"
@@ -359,12 +378,6 @@ Section "Uninstall"
   DetailPrint "Quitando los hooks de Agent Huddle (los de otros programas no se tocan)..."
   ${If} ${FileExists} "$INSTDIR\${APPEXE}"
     ExecWait '"$INSTDIR\${APPEXE}" uninstall-hooks' $0
-  ${EndIf}
-
-  ; Google's session is kept by Windows, not in the data folder deleted below.
-  ${If} $KeepData == ${BST_UNCHECKED}
-  ${AndIf} ${FileExists} "$LOCALAPPDATA\AgentHuddle\gemini\agy.exe"
-    ExecWait '"$INSTDIR\${APPEXE}" gemini-remove' $0
   ${EndIf}
 
   Delete "$SMPROGRAMS\${APPNAME}.lnk"
