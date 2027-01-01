@@ -22,6 +22,7 @@ import (
 
 	"github.com/Faree2002/agent-huddle/assets/branding"
 	"github.com/Faree2002/agent-huddle/internal/gemini"
+	"github.com/Faree2002/agent-huddle/internal/nanobanana"
 	"github.com/Faree2002/agent-huddle/internal/server"
 	"github.com/Faree2002/agent-huddle/internal/setup"
 	"github.com/Faree2002/agent-huddle/internal/tasks"
@@ -141,6 +142,9 @@ func runApp(args []string) error {
 			m.Confirm, m.OnChange = guiConfirm, r.srv.WatchTasks
 			m.Choose = r.cfg.TaskWorker
 			r.srv.Tasks = m
+			nb := nanobanana.New(r.cfg.NanoBananaKey())
+			nb.Enabled, nb.Enable = r.cfg.NanoBananaEnabled, r.cfg.SaveNanoBanana
+			m.Images, r.srv.NanoBanana = nb, nb
 			if self, err := selfPath(); err == nil {
 				g := gemini.New(r.cfg.GeminiWorkerDir(), setup.MainExe(filepath.Dir(self)))
 				g.Open, g.Enabled, g.Enable = openBrowser, r.cfg.GeminiWorkerEnabled, r.cfg.SaveGeminiWorker

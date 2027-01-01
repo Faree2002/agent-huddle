@@ -51,6 +51,11 @@ func TestFeedbackURLCarriesOnlyVersionAndSystem(t *testing.T) {
 	if u, _ := feedbackURL("gemini-terms", "1", ""); u != "https://antigravity.google/terms" {
 		t.Errorf("unexpected address for Google's terms: %q", u)
 	}
+	for _, kind := range []string{"nanobanana-key", "nanobanana-prices", "nanobanana-terms"} {
+		if u, err := feedbackURL(kind, "1", ""); err != nil || !regexp.MustCompile(`^https://(ai|aistudio)\.google\.(dev|com)/`).MatchString(u) {
+			t.Errorf("%s: %q %v", kind, u, err)
+		}
+	}
 	if u, err := feedbackURL("https://example.com", "1", ""); err == nil {
 		t.Errorf("unknown kind accepted: %q", u)
 	}

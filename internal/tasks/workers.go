@@ -11,6 +11,8 @@ import (
 const (
 	Codex  = "codex"
 	Gemini = "gemini"
+	// NanoBanana is not an agent: it is Google's image service, which gets a text and returns a picture.
+	NanoBanana = "nanobanana"
 )
 
 // GeminiTool is what the tasks need from Google's program (package gemini).
@@ -27,8 +29,11 @@ type GeminiTool interface {
 
 // WorkerName is how a worker is shown.
 func WorkerName(id string) string {
-	if id == Gemini {
+	switch id {
+	case Gemini:
 		return "Gemini"
+	case NanoBanana:
+		return "Nano Banana"
 	}
 	return "Codex"
 }
@@ -41,6 +46,8 @@ func risk(id string) string {
 	return "Codex puede leer otros archivos de esta PC y usar la red."
 }
 
+const errNanoBanana = UserError("Nano Banana no está activado: se activa en Ajustes, Reparto de tareas")
+
 func (m *Manager) checkWorker(id string) (string, error) {
 	switch id {
 	case "", Codex:
@@ -50,6 +57,11 @@ func (m *Manager) checkWorker(id string) (string, error) {
 			return "", UserError("Gemini no está activado: se activa en Ajustes, Reparto de tareas")
 		}
 		return Gemini, nil
+	case NanoBanana:
+		if m.Images == nil || !m.Images.On() {
+			return "", errNanoBanana
+		}
+		return NanoBanana, nil
 	}
 	return "", errWorker
 }
@@ -69,9 +81,12 @@ func (m *Manager) look(ctx context.Context, id string) (worker, error) {
 		return worker{}, err
 	}
 	w := worker{id: id}
-	if id == Gemini {
+	switch id {
+	case Gemini:
 		w.login, err = m.Gemini.Login(ctx)
-	} else {
+	case NanoBanana:
+		w.login, err = m.Images.Login(ctx)
+	default:
 		w.login, err = m.Login(ctx)
 	}
 	if err == nil {
@@ -81,6 +96,9 @@ func (m *Manager) look(ctx context.Context, id string) (worker, error) {
 }
 
 func (m *Manager) usage(ctx context.Context, id string) *limits.Reading {
+	if id == NanoBanana {
+		return nil // it is paid by image: Google's API does not tell what is left
+	}
 	ask := m.Limits
 	if id == Gemini {
 		if m.Gemini == nil {

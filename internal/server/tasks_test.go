@@ -14,6 +14,7 @@ import (
 
 	"github.com/Faree2002/agent-huddle/internal/gemini"
 	"github.com/Faree2002/agent-huddle/internal/limits"
+	"github.com/Faree2002/agent-huddle/internal/nanobanana"
 	"github.com/Faree2002/agent-huddle/internal/tasks"
 )
 
@@ -135,7 +136,7 @@ func TestTasksStayOnThisPC(t *testing.T) {
 		return w.Code
 	}
 	for path, body := range map[string]string{"/api/tasks": `{"id":"` + task.ID + `","action":"approve"}`, "/api/tasks/enable": `{"on":true}`,
-		"/api/tasks/new": `{}`, "/api/tasks/kinds": `{"kind":"code","worker":"codex"}`, "/api/tasks/gemini": `{"action":"start"}`} {
+		"/api/tasks/new": `{}`, "/api/tasks/kinds": `{"kind":"code","worker":"codex"}`, "/api/tasks/gemini": `{"action":"start"}`, "/api/tasks/nanobanana": `{"action":"start"}`} {
 		if code := json(path, body); code != http.StatusForbidden {
 			t.Errorf("%s: %d", path, code)
 		}
@@ -145,6 +146,9 @@ func TestTasksStayOnThisPC(t *testing.T) {
 	}
 	if w := do(h, "GET", "/api/tasks/"+task.ID+"/patch", phone, lanHost, "", cs[0]); w.Code != http.StatusForbidden {
 		t.Errorf("patch: %d", w.Code)
+	}
+	if w := do(h, "GET", "/api/tasks/"+task.ID+"/image", phone, lanHost, "", cs[0]); w.Code != http.StatusForbidden {
+		t.Errorf("image: %d", w.Code)
 	}
 }
 
@@ -255,4 +259,58 @@ func TestTaskWrittenInTheApp(t *testing.T) {
 	if res.StatusCode != http.StatusNotFound {
 		t.Error(res.StatusCode)
 	}
+}
+
+// Nano Banana spends money: only the user, in the dialog, gives it a key or turns it on, and the key never
+// comes back.
+func TestNanoBananaNeedsTheDialog(t *testing.T) {
+	asked, yes := 0, false
+	m := taskManager(t, func(_, text string) bool {
+		asked++
+		if !strings.Contains(text, "US$") {
+			t.Error("the cost is not said")
+		}
+		return yes
+	})
+	n := nanobanana.New(filepath.Join(t.TempDir(), "k"))
+	e := start(t, func(s *Server) {
+		s.Tasks, s.NanoBanana, m.Images = m, n, n
+		n.Enabled, n.Enable = s.Cfg.NanoBananaEnabled, s.Cfg.SaveNanoBanana
+	})
+	post := func(origin, body string) (int, string) {
+		return postJSON(t, e, "/api/tasks/nanobanana", origin, body)
+	}
+	const key = `{"action":"key","key":"corta"}` // refused before asking Google
+	if code, _ := post(e.base, key); code != http.StatusConflict || asked != 0 {
+		t.Fatal("asked with task sharing off", code)
+	}
+	if err := e.srv.Cfg.SaveTaskSharing(true); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := post("http://evil.example", key); code != http.StatusForbidden || asked != 0 {
+		t.Fatal("another site opened the dialog", code)
+	}
+	if code, out := post(e.base, key); code != http.StatusConflict || asked != 1 || !strings.Contains(out, "no se confirmó") {
+		t.Fatal(code, out)
+	}
+	yes = true
+	if code, out := post(e.base, key); code != http.StatusConflict || !strings.Contains(out, "no parece una clave") {
+		t.Fatal(code, out)
+	}
+	if code, out := post(e.base, `{"action":"start"}`); code != http.StatusConflict || !strings.Contains(out, "falta la clave") || e.srv.Cfg.NanoBananaEnabled() {
+		t.Fatal(code, out)
+	}
+	if err := e.srv.Cfg.SaveNanoBanana(true); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"off", "remove"} {
+		if code, _ := post(e.base, `{"action":"`+action+`"}`); code != http.StatusNoContent || e.srv.Cfg.NanoBananaEnabled() {
+			t.Error(action, code)
+		}
+	}
+	res, err := http.Get(e.base + "/api/tasks/0123456789ab/image")
+	if err != nil || res.StatusCode != http.StatusNotFound {
+		t.Error(err, res)
+	}
+	res.Body.Close()
 }

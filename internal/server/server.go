@@ -25,6 +25,7 @@ import (
 	"github.com/Faree2002/agent-huddle/internal/config"
 	"github.com/Faree2002/agent-huddle/internal/core"
 	"github.com/Faree2002/agent-huddle/internal/gemini"
+	"github.com/Faree2002/agent-huddle/internal/nanobanana"
 	"github.com/Faree2002/agent-huddle/internal/pipeline"
 	"github.com/Faree2002/agent-huddle/internal/proc"
 	"github.com/Faree2002/agent-huddle/internal/providers"
@@ -75,6 +76,8 @@ type Server struct {
 	Tasks *tasks.Manager
 	// Gemini turns Google's program on and off as a worker of the tasks; nil when not available.
 	Gemini *gemini.Tool
+	// NanoBanana makes images with the user's key; nil when not available.
+	NanoBanana *nanobanana.Tool
 	// Command is how to run huddle from a terminal; the UI shows it in its instructions.
 	Command string
 	// MCPCommand is what the user runs once to connect Claude with the tasks.
@@ -143,6 +146,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/tasks/new", s.handleTaskNew)
 	mux.HandleFunc("POST /api/tasks/kinds", s.handleTaskKinds)
 	mux.HandleFunc("POST /api/tasks/gemini", s.handleGemini)
+	mux.HandleFunc("POST /api/tasks/nanobanana", s.handleNanoBanana)
+	mux.HandleFunc("GET /api/tasks/{id}/image", s.handleTaskImage)
 	mux.HandleFunc("POST /api/tasks/propose", s.handleTaskPropose)
 	mux.HandleFunc("GET /api/tasks/{id}/result", s.handleTaskResult)
 	mux.HandleFunc("POST /api/backup", s.handleBackup)

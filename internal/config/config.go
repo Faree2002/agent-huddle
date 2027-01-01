@@ -36,6 +36,8 @@ type Config struct {
 	TaskSharing bool `json:"task_sharing,omitempty"`
 	// GeminiWorker: Gemini may get tasks too. Off unless the user turns it on.
 	GeminiWorker bool `json:"gemini_worker,omitempty"`
+	// NanoBanana: Google's paid API may make images. Off unless the user turns it on. The key is not here.
+	NanoBanana bool `json:"nano_banana,omitempty"`
 	// TaskWorkers: who does each kind of work (code, text, image). Without one, the default of the
 	// tasks applies.
 	TaskWorkers map[string]string `json:"task_workers,omitempty"`
@@ -115,6 +117,27 @@ func (c *Config) SaveGeminiWorker(on bool) error {
 	c.GeminiWorker = on
 	return nil
 }
+
+// NanoBananaEnabled reports whether Nano Banana may get tasks (default: no).
+func (c *Config) NanoBananaEnabled() bool {
+	saveMu.Lock()
+	defer saveMu.Unlock()
+	return c.NanoBanana
+}
+
+// SaveNanoBanana writes "nano_banana" into config.json (keeping every other key) and applies it.
+func (c *Config) SaveNanoBanana(on bool) error {
+	saveMu.Lock()
+	defer saveMu.Unlock()
+	if err := c.saveKey("nano_banana", on); err != nil {
+		return err
+	}
+	c.NanoBanana = on
+	return nil
+}
+
+// NanoBananaKey is the file with the user's Google key, encrypted by Windows.
+func (c *Config) NanoBananaKey() string { return filepath.Join(c.DataDir, "nanobanana.key") }
 
 // TaskWorker returns who the user chose for a kind of work, empty when they have not.
 func (c *Config) TaskWorker(kind string) string {

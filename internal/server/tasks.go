@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -57,6 +58,9 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 		out["kinds"] = kinds
 		if s.Gemini != nil {
 			out["gemini"] = s.Gemini.Status()
+		}
+		if s.NanoBanana != nil {
+			out["nanobanana"] = s.NanoBanana.Status()
 		}
 	}
 	writeJSON(w, r, out)
@@ -130,6 +134,29 @@ func (s *Server) handleTaskPatch(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b)
 }
 
+// handleTaskImage shows the picture Nano Banana made.
+func (s *Server) handleTaskImage(w http.ResponseWriter, r *http.Request) {
+	if !isLoopback(r) {
+		http.Error(w, "solo desde esta PC", http.StatusForbidden)
+		return
+	}
+	if !s.tasksReady(w) {
+		return
+	}
+	file, err := s.Tasks.ImageFile(r.PathValue("id"))
+	var b []byte
+	if err == nil {
+		b, err = os.ReadFile(file)
+	}
+	if err != nil {
+		s.taskError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", http.DetectContentType(b))
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(b)
+}
+
 // handleTasksEnable turns the feature on (after a dialog) or off.
 func (s *Server) handleTasksEnable(w http.ResponseWriter, r *http.Request) {
 	if !s.localPost(w, r) || !s.tasksReady(w) {
@@ -184,7 +211,7 @@ const enableText = "¿Activar las tareas para Codex y Gemini?\n\n" +
 	"• Trabajan en una copia aparte: tu proyecto no cambia.\n" +
 	"• Las IAs se equivocan: revisá los cambios antes de usarlos.\n" +
 	"• Codex puede leer otros archivos de esta PC y usar la red.\n" +
-	"• Gemini se activa por separado.\n\n" +
+	"• Gemini y Nano Banana se activan por separado.\n\n" +
 	"Se apaga cuando quieras."
 
 // handleGemini turns Gemini on as a worker, or off. What downloads, signs in or deletes is first
@@ -242,6 +269,53 @@ const geminiText = "¿Usar Gemini para algunas tareas?\n\n" +
 	"• El cupo gratuito es chico: alcanza para pocas tareas por semana.\n" +
 	"• Cada tarea sigue esperando tu aprobación.\n\n" +
 	"Se apaga o se borra cuando quieras, en Ajustes."
+
+// handleNanoBanana keeps the user's Google key and turns the images it pays for on or off. Turning them
+// on is first asked in a dialog, and each image in its own. The key never goes back to the window.
+func (s *Server) handleNanoBanana(w http.ResponseWriter, r *http.Request) {
+	if !s.localPost(w, r) || !s.tasksReady(w) {
+		return
+	}
+	if s.NanoBanana == nil {
+		http.Error(w, "Nano Banana no está disponible", http.StatusNotImplemented)
+		return
+	}
+	var in struct{ Action, Key string }
+	if err := json.NewDecoder(io.LimitReader(r.Body, 2048)).Decode(&in); err != nil {
+		http.Error(w, "datos inválidos", http.StatusBadRequest)
+		return
+	}
+	switch in.Action {
+	case "key", "start":
+		if !s.sharingOn(w) {
+			return
+		}
+		if !s.Tasks.Ask("Agent Huddle: usar Nano Banana", nanoBananaText) {
+			s.taskError(w, tasks.ErrDeclined)
+			return
+		}
+		if in.Action == "start" {
+			s.taskError(w, s.NanoBanana.Start())
+			return
+		}
+		s.taskError(w, s.NanoBanana.SaveKey(r.Context(), in.Key))
+	case "off":
+		s.taskError(w, s.Cfg.SaveNanoBanana(false))
+	case "remove":
+		s.taskError(w, s.NanoBanana.Remove())
+	default:
+		http.Error(w, "acción desconocida", http.StatusBadRequest)
+	}
+}
+
+const nanoBananaText = "¿Usar Nano Banana para hacer imágenes?\n\n" +
+	"• CUESTA PLATA: unos US$ 0,04 por imagen (precio de enero de 2027: puede cambiar). Google se los cobra a la cuenta de tu clave. No tiene cupo gratuito y no lo cubre ningún plan de la app Gemini, tampoco el de estudiantes.\n" +
+	"• Agent Huddle no pone un tope de gasto: podés poner alertas de facturación en Google Cloud.\n" +
+	"• Google recibe el texto de cada pedido, ningún archivo del proyecto.\n" +
+	"• Sus términos piden ser mayor de 18 años y que el uso sea profesional o comercial, no personal: ai.google.dev/gemini-api/terms\n" +
+	"• La clave queda en esta PC, cifrada con tu usuario de Windows. Otro programa abierto con tu usuario podría leerla.\n" +
+	"• Cada imagen sigue esperando tu aprobación, con su costo.\n\n" +
+	"Se apaga, o se borra la clave, cuando quieras en Ajustes."
 
 func (s *Server) sharingOn(w http.ResponseWriter) bool {
 	if !s.Cfg.TaskSharingEnabled() {
