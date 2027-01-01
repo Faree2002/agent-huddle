@@ -107,7 +107,7 @@ func fakeGemini(kind string) {
 
 func geminiManager(t *testing.T, kind string) (*Manager, *asked, *fakeTool) {
 	t.Helper()
-	m, a := planManager(t, "edit", "ok", true)
+	m, a := newManager(t, "edit", true)
 	f := &fakeTool{kind: kind}
 	m.Gemini = f
 	return m, a, f
@@ -115,7 +115,7 @@ func geminiManager(t *testing.T, kind string) (*Manager, *asked, *fakeTool) {
 
 func geminiTask(t *testing.T, m *Manager, repo, mode string) Task {
 	t.Helper()
-	task, err := m.Propose(t.Context(), "Título", "Hacé algo", mode, repo, Gemini)
+	task, err := m.Propose(t.Context(), "Título", "Hacé algo", mode, repo, Gemini, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,6 +145,9 @@ func TestGeminiWorks(t *testing.T) {
 	}
 	if !strings.Contains(f.prompt, "Hacé algo") || strings.Contains(f.prompt, "solo de lectura") {
 		t.Fatal(f.prompt)
+	}
+	if !strings.Contains(f.prompt, "No podés ejecutar Python") || !strings.Contains(f.prompt, "tampoco git diff") {
+		t.Fatal("Gemini does not know what it cannot run:\n" + f.prompt)
 	}
 	text := a.texts[0]
 	if !strings.Contains(text, "una tarea para Gemini") || !strings.Contains(text, "menos firme") || strings.Contains(text, "Codex puede leer") {
@@ -207,16 +210,16 @@ func TestGeminiIsStopped(t *testing.T) {
 func TestGeminiHasToBeOn(t *testing.T) {
 	repo := newRepo(t)
 	m, a, f := geminiManager(t, "edit")
-	task, err := m.Propose(t.Context(), "T", "P", Read, repo, Gemini)
+	task, err := m.Propose(t.Context(), "T", "P", Read, repo, Gemini, "")
 	must(err)
 	f.off = true
 	if err := m.Approve(t.Context(), task.ID); err == nil || len(a.texts) != 0 {
 		t.Fatal("approved with Gemini off")
 	}
-	if _, err := m.Propose(t.Context(), "T", "P", Read, repo, Gemini); err == nil {
+	if _, err := m.Propose(t.Context(), "T", "P", Read, repo, Gemini, ""); err == nil {
 		t.Fatal("proposed with Gemini off")
 	}
-	if _, err := m.Propose(t.Context(), "T", "P", Read, repo, "otro"); err == nil {
+	if _, err := m.Propose(t.Context(), "T", "P", Read, repo, "otro", ""); err == nil {
 		t.Fatal("unknown worker")
 	}
 	f.off, f.limit = false, used(100)
@@ -225,51 +228,5 @@ func TestGeminiHasToBeOn(t *testing.T) {
 	}
 	if name := WorkerName((Task{}).Worker); name != "Codex" { // a task of an earlier version
 		t.Fatal(name)
-	}
-}
-
-func TestPlanWithTwoWorkers(t *testing.T) {
-	repo := newRepo(t)
-	t.Setenv("HUDDLE_FAKE_SECOND", Gemini)
-	m, a, f := geminiManager(t, "edit")
-	calls := 0
-	f.limit = func(ctx context.Context) (*limits.Reading, error) {
-		if calls++; calls > 2 { // the plan and the dialog
-			return used(100)(ctx)
-		}
-		return used(10)(ctx)
-	}
-	p := startPlan(t, m, repo)
-	if p.State != Pending || p.Items[0].Worker != Codex || p.Items[1].Worker != Gemini {
-		t.Fatalf("%+v", p)
-	}
-	must(m.ApprovePlan(t.Context(), p.ID, p.Rev))
-	if text := a.texts[0]; !strings.Contains(text, "para Codex y Gemini") || !strings.Contains(text, "Tarea 2, Gemini") || !strings.Contains(text, "Sesión de Gemini") {
-		t.Fatal(text)
-	}
-	// Its usage ran out on the way: nobody takes its task over.
-	if p = waitPlan(t, m, p.ID); p.State != Done || len(p.Tasks) != 1 || !strings.Contains(p.Error, "Gemini llegó a su límite de uso: quedaron 1") {
-		t.Fatalf("%+v", p)
-	}
-
-	// Without usage left, the administrator does not hear about it and it cannot be approved.
-	p = startPlan(t, m, repo)
-	if p.State != Pending || p.Items[1].Worker != Codex {
-		t.Fatalf("%+v", p)
-	}
-	p.Items[1].Worker = Gemini
-	must(m.EditPlan(p.ID, p.Rev, p.Items))
-	if err := m.ApprovePlan(t.Context(), p.ID, p.Rev+1); err == nil || !strings.Contains(err.Error(), "Gemini llegó") {
-		t.Fatal(err)
-	}
-
-	// Codex is not needed when Gemini can work.
-	m.Login, f.limit = func(context.Context) (string, error) { return "", UserError("sin sesión") }, nil
-	if p = startPlan(t, m, repo); p.State != Pending || p.Items[0].Worker != Gemini {
-		t.Fatalf("%+v", p)
-	}
-	f.off = true
-	if _, err := m.StartPlan(t.Context(), "x", repo); err == nil || err.Error() != "sin sesión" {
-		t.Fatal(err)
 	}
 }

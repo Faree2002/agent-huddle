@@ -147,9 +147,6 @@ func putUTF16(dst []uint16, s string) {
 
 // noticeText is what the notification says, in the language of Windows.
 func noticeText(n server.Notice) (title, text string) {
-	if n.Plan != "" {
-		return trayT("notify.plan." + n.Plan), n.Project
-	}
 	if n.Task {
 		return trayT("notify.task", "agent", n.Agent), n.Project
 	}

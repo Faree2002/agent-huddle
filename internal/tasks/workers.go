@@ -3,7 +3,6 @@ package tasks
 import (
 	"context"
 	"os/exec"
-	"strings"
 
 	"github.com/Faree2002/agent-huddle/internal/limits"
 )
@@ -42,14 +41,6 @@ func risk(id string) string {
 	return "Codex puede leer otros archivos de esta PC y usar la red."
 }
 
-// Workers returns who can get tasks now.
-func (m *Manager) Workers() []string {
-	if m.Gemini != nil && m.Gemini.On() {
-		return []string{Codex, Gemini}
-	}
-	return []string{Codex}
-}
-
 func (m *Manager) checkWorker(id string) (string, error) {
 	switch id {
 	case "", Codex:
@@ -60,7 +51,7 @@ func (m *Manager) checkWorker(id string) (string, error) {
 		}
 		return Gemini, nil
 	}
-	return "", UserError("quien hace la tarea tiene que ser codex o gemini")
+	return "", errWorker
 }
 
 // worker is one of them, as it was found just now.
@@ -102,33 +93,4 @@ func (m *Manager) usage(ctx context.Context, id string) *limits.Reading {
 		return nil // shown as unknown
 	}
 	return r
-}
-
-func errLimit(id string) error {
-	return UserError(WorkerName(id) + " llegó a su límite de uso: probá cuando se renueve")
-}
-
-// names joins the names of the workers of a plan, each once.
-func names(items []Item) string {
-	var out []string
-	for _, id := range workersOf(items) {
-		out = append(out, WorkerName(id))
-	}
-	return strings.Join(out, " y ")
-}
-
-// workersOf returns who takes part in a plan, in order.
-func workersOf(items []Item) []string {
-	seen := map[string]bool{}
-	for _, it := range items {
-		seen[it.Worker] = true
-	}
-	var out []string
-	if seen[Codex] || seen[""] {
-		out = append(out, Codex)
-	}
-	if seen[Gemini] {
-		out = append(out, Gemini)
-	}
-	return out
 }

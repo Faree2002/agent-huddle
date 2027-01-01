@@ -31,7 +31,7 @@ func TestFeedbackEndpoint(t *testing.T) {
 	e.srv.OpenFeedback = func(kind string) error { opened = append(opened, kind); return nil }
 	e.srv.ExportDiagnostics = func() (string, error) { return "/data/diagnostics/a.zip", nil }
 
-	for _, kind := range []string{"bug", "idea", "security"} {
+	for _, kind := range []string{"bug", "idea", "security", "gemini-terms"} {
 		if code, _ := postJSON(t, e, "/api/feedback", e.base, `{"kind":"`+kind+`"}`); code != http.StatusNoContent {
 			t.Errorf("%s: status %d", kind, code)
 		}
@@ -44,7 +44,7 @@ func TestFeedbackEndpoint(t *testing.T) {
 	if code, body := postJSON(t, e, "/api/diagnostics/export", e.base, `{}`); code != http.StatusOK || !strings.Contains(body, `"name":"a.zip"`) {
 		t.Errorf("export: %d %s", code, body)
 	}
-	if got := strings.Join(opened, " "); got != "bug idea security" {
+	if got := strings.Join(opened, " "); got != "bug idea security gemini-terms" {
 		t.Errorf("opened %q", got)
 	}
 }
