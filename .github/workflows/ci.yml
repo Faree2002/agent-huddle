@@ -78,8 +78,8 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Instalar NSIS
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis
+      - name: Instalar NSIS y windres
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis binutils-mingw-w64-x86-64
 
       - name: Armar
         run: scripts/build-release.sh "$(cat scripts/next-version)-dev.${GITHUB_SHA::7}"
@@ -120,6 +120,19 @@ jobs:
           $new = (Get-Item dist\AgentHuddle-Setup-*.exe).FullName
           $version = (Split-Path $new -Leaf) -replace '^AgentHuddle-Setup-|\.exe$'
           scripts\test-windows-installer.ps1 $old $new $version
+
+      # Signing services require the same name and version in the properties of every file.
+      - name: Propiedades de los programas
+        run: |
+          $new = Get-Item dist\AgentHuddle-Setup-*.exe
+          $version = $new.Name -replace '^AgentHuddle-Setup-|\.exe$'
+          $dir = "$env:RUNNER_TEMP\props"
+          7z x $new.FullName "-o$dir" huddle.exe huddlew.exe | Out-Null
+          foreach ($f in $new, (Get-Item "$dir\huddle.exe"), (Get-Item "$dir\huddlew.exe")) {
+            $i = $f.VersionInfo
+            "$($f.Name): $($i.ProductName) $($i.ProductVersion)"
+            if ("$($i.ProductName)".Trim() -ne 'Agent Huddle' -or "$($i.ProductVersion)".Trim() -ne $version) { throw "$($f.Name) no lleva el nombre o la versión $version" }
+          }
 
   govulncheck:
     name: Vulnerabilidades (govulncheck)

@@ -84,6 +84,10 @@ Claude Code ──async hook (exec, no shell)──► huddle hook ──► 127
 
 [Security](SECURITY.md) (in Spanish)
 
+## Code signing policy
+
+The Windows files are not digitally signed yet, so Windows may show a warning when you open the installer. How to check a download and how signing would work: [Code signing policy](docs/code-signing-policy.md).
+
 ## Independent project
 
 Agent Huddle is an independent project: it is not made or endorsed by Anthropic, OpenAI, Google or GitHub. Each AI works through its official program, with your own account. The usage is yours and follows your terms with each company. Claude and Claude Code are trademarks of Anthropic; the other names are trademarks of their owners.

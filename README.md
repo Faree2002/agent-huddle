@@ -84,6 +84,10 @@ Claude Code ──hook async (exec, sin shell)──► huddle hook ──► 12
 
 [Seguridad](SECURITY.md)
 
+## Firma del código
+
+Los archivos de Windows todavía no llevan firma digital, así que Windows puede mostrar una advertencia al abrir el instalador. Cómo comprobar una descarga y cómo se firmaría: [Code signing policy](docs/code-signing-policy.md) (en inglés).
+
 ## Proyecto independiente
 
 Agent Huddle es un proyecto independiente: no es de Anthropic, OpenAI, Google ni GitHub, ni está avalado por esas empresas. Cada IA trabaja con su programa oficial y con tu propia cuenta. El uso corre por tu cuenta y se rige por tus términos con cada empresa. Claude y Claude Code son marcas de Anthropic; los demás nombres son marcas de sus dueños.

@@ -103,11 +103,11 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Instalar NSIS (Setup.exe) y minisign
+      - name: Instalar NSIS (Setup.exe), windres y minisign
         env:
           NSIS_VERSION: v3.09
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq nsis minisign
+          sudo apt-get update -qq && sudo apt-get install -y -qq nsis binutils-mingw-w64-x86-64 minisign
           # makensis prints the Debian revision too (v3.09-4): compare the NSIS version only.
           got="$(makensis -VERSION)"; got="${got%%-*}"
           if [[ "$got" != "$NSIS_VERSION" ]]; then
