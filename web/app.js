@@ -503,7 +503,7 @@ async function checkKinds(choice) {
   $('kinds-status').textContent = t('kinds.checking');
   try {
     const r = await localJSON('api/tasks/kinds', choice || {});
-    if (r.ok) S.kindProblems = (await r.json()).problems;
+    if (r.ok) { S.kindProblems = (await r.json()).problems; $('order-worker').replaceChildren(); }
     else toast(await r.text(), true);
   } catch { toast(t('tasks.error'), true); }
   kindsBusy = false;
@@ -573,7 +573,36 @@ function taskCard(x, on) {
         workerSelect(S.kinds.find((k) => k.kind === (x.kind || 'code')), x.worker || 'codex', { onchange: (e) => taskAction(x.id, 'assign', e.target, { worker: e.target.value }) })) : null,
       el('div', { class: 'row-actions' }, ...actions)));
 }
+// A request written here. It is kept as one more task, and the dialog to approve it opens right away.
+function showOrder(on) {
+  $('order-form').hidden = !on;
+  const roots = [...new Set([...S.tasks.map((x) => x.repo), ...[...S.projects.values()].map((p) => p.root)])].filter(Boolean);
+  $('order-dirs').replaceChildren(...roots.map((r) => el('option', { value: r })));
+  if (!$('order-worker').options.length) orderKind();
+}
+// Each kind of work starts with the AI chosen in Ajustes. An image is a file: reading is not enough.
+function orderKind() {
+  const kind = S.kinds.find((k) => k.kind === $('order-kind').value);
+  if (!kind) return;
+  $('order-worker').replaceChildren(...workerSelect(kind, kind.choice, {}).childNodes);
+  $('order-mode').disabled = kind.kind === 'image';
+  if (kind.kind === 'image') $('order-mode').value = 'write';
+}
+async function sendOrder(e) {
+  e.preventDefault();
+  const btn = $('order-send');
+  btn.disabled = true;
+  try {
+    const r = await localJSON('api/tasks/new', { prompt: $('order-prompt').value, dir: $('order-dir').value, kind: $('order-kind').value, worker: $('order-worker').value, mode: $('order-mode').value });
+    if (r.ok) {
+      $('order-prompt').value = '';
+      await taskAction((await r.json()).id, 'approve', btn);
+    } else toast(await r.text(), true);
+  } catch { toast(t('tasks.error'), true); }
+  btn.disabled = false;
+}
 function renderTasks(on) {
+  showOrder(on);
   const list = $('tasks-list');
   const open = new Set([...list.querySelectorAll('details[open]')].map((d) => d.dataset.more));
   const cards = S.tasks.map((x) => taskCard(x, on));
@@ -1728,6 +1757,8 @@ async function init() {
   $('backup-btn').addEventListener('click', backupNow);
   $('notify-on').addEventListener('change', (ev) => saveNotify({ on: ev.target.checked }));
   $('notify-sample').addEventListener('click', () => saveNotify({ sample: true }));
+  $('order-form').addEventListener('submit', sendOrder);
+  $('order-kind').addEventListener('change', orderKind);
   $('sharing-on').addEventListener('change', (ev) => setSharing(ev.target.checked));
   $('doctor-btn').addEventListener('click', () => runDoctor());
   document.querySelectorAll('[data-feedback]').forEach((b) => b.addEventListener('click', () => openFeedback(b.dataset.feedback)));

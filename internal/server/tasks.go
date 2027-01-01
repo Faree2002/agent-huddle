@@ -93,6 +93,25 @@ func (s *Server) handleTaskAction(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleTaskNew records a task written in the app window. It starts nothing: the window then asks to
+// approve it, like any other.
+func (s *Server) handleTaskNew(w http.ResponseWriter, r *http.Request) {
+	if !s.localPost(w, r) || !s.tasksReady(w) || !s.sharingOn(w) {
+		return
+	}
+	var in struct{ Prompt, Mode, Dir, Worker, Kind string }
+	if err := json.NewDecoder(io.LimitReader(r.Body, 128<<10)).Decode(&in); err != nil {
+		http.Error(w, "datos inválidos", http.StatusBadRequest)
+		return
+	}
+	t, err := s.Tasks.Order(r.Context(), in.Prompt, in.Mode, in.Dir, in.Worker, in.Kind)
+	if err != nil {
+		s.taskError(w, err)
+		return
+	}
+	writeJSON(w, r, map[string]string{"id": t.ID})
+}
+
 func (s *Server) handleTaskPatch(w http.ResponseWriter, r *http.Request) {
 	if !isLoopback(r) {
 		http.Error(w, "solo desde esta PC", http.StatusForbidden)
@@ -158,10 +177,10 @@ func (s *Server) handleTaskKinds(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, map[string]any{"problems": s.Tasks.CheckChoices(r.Context())})
 }
 
-const enableText = "¿Permitir que Claude proponga tareas para otras IAs?\n\n" +
-	"• Claude las propone desde sus propias sesiones: Agent Huddle no lo inicia.\n" +
+const enableText = "¿Activar las tareas para Codex y Gemini?\n\n" +
+	"• Las escribís vos en Tareas, o las propone Claude desde sus propias sesiones: Agent Huddle no lo inicia.\n" +
 	"• Cada tarea espera tu aprobación en un cuadro como este.\n" +
-	"• Cada tarea gasta uso de la IA que la hace; proponerla, de la sesión de Claude.\n" +
+	"• Cada tarea gasta uso de la IA que la hace; si la propone Claude, también de su sesión.\n" +
 	"• Trabajan en una copia aparte: tu proyecto no cambia.\n" +
 	"• Las IAs se equivocan: revisá los cambios antes de usarlos.\n" +
 	"• Codex puede leer otros archivos de esta PC y usar la red.\n" +
@@ -274,6 +293,9 @@ func (s *Server) handleTaskResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t, err := s.Tasks.Get(r.PathValue("id"))
+	if err == nil && t.FromApp { // between the user and its worker
+		err = tasks.ErrNotFound
+	}
 	if err != nil {
 		s.taskError(w, err)
 		return

@@ -383,3 +383,9 @@ pre { overflow-x: auto; }
 .task summary { cursor: pointer; min-height: 28px; }
 .task .row-actions { margin-top: 10px; }
 textarea { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-s); padding: 7px 10px; width: 100%; resize: vertical; }
+.tasks-layout { display: grid; grid-template-columns: minmax(290px, 1fr) minmax(0, 1.9fr); gap: 20px; align-items: start; }
+.tasks-layout:has(> [hidden]) { grid-template-columns: minmax(0, 1fr); }
+.plan-form { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; padding: 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.plan-form .sub-title, .plan-form .hint { margin: 0; }
+.plan-form .field { width: 100%; }
+@media (max-width: 900px) { .tasks-layout { grid-template-columns: minmax(0, 1fr); } }
