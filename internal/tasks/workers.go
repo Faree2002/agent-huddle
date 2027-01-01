@@ -3,7 +3,6 @@ package tasks
 import (
 	"context"
 	"os/exec"
-	"strings"
 
 	"github.com/Faree2002/agent-huddle/internal/limits"
 )
@@ -102,33 +101,4 @@ func (m *Manager) usage(ctx context.Context, id string) *limits.Reading {
 		return nil // shown as unknown
 	}
 	return r
-}
-
-func errLimit(id string) error {
-	return UserError(WorkerName(id) + " llegó a su límite de uso: probá cuando se renueve")
-}
-
-// names joins the names of the workers of a plan, each once.
-func names(items []Item) string {
-	var out []string
-	for _, id := range workersOf(items) {
-		out = append(out, WorkerName(id))
-	}
-	return strings.Join(out, " y ")
-}
-
-// workersOf returns who takes part in a plan, in order.
-func workersOf(items []Item) []string {
-	seen := map[string]bool{}
-	for _, it := range items {
-		seen[it.Worker] = true
-	}
-	var out []string
-	if seen[Codex] || seen[""] {
-		out = append(out, Codex)
-	}
-	if seen[Gemini] {
-		out = append(out, Gemini)
-	}
-	return out
 }

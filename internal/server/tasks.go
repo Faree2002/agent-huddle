@@ -44,10 +44,10 @@ func (s *Server) taskError(w http.ResponseWriter, err error) {
 
 // handleTasks lists the tasks for the app window. Their text is content, so a phone never gets it.
 func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
-	out := map[string]any{"available": s.Tasks != nil && isLoopback(r), "on": false, "tasks": []tasks.Task{}, "plans": []tasks.Plan{}}
+	out := map[string]any{"available": s.Tasks != nil && isLoopback(r), "on": false, "tasks": []tasks.Task{}}
 	if s.Tasks != nil && isLoopback(r) {
 		out["on"], out["tasks"], out["command"] = s.Cfg.TaskSharingEnabled(), s.Tasks.List(), s.MCPCommand
-		out["plans"], out["workers"] = s.Tasks.Plans(), s.Tasks.Workers()
+		out["workers"] = s.Tasks.Workers()
 		if s.Gemini != nil {
 			out["gemini"] = s.Gemini.Status()
 		}
@@ -123,10 +123,12 @@ func (s *Server) handleTasksEnable(w http.ResponseWriter, r *http.Request) {
 	s.taskError(w, s.Cfg.SaveTaskSharing(*in.On))
 }
 
-const enableText = "¿Permitir que Claude reparta tareas a otras IAs?\n\n" +
-	"• Cada tarea o plan espera tu aprobación en un cuadro como este.\n" +
-	"• Gasta uso de tu cuenta de Claude y de la IA que hace cada tarea.\n" +
+const enableText = "¿Permitir que Claude proponga tareas para otras IAs?\n\n" +
+	"• Claude las propone desde sus propias sesiones: Agent Huddle no lo inicia.\n" +
+	"• Cada tarea espera tu aprobación en un cuadro como este.\n" +
+	"• Cada tarea gasta uso de la IA que la hace; proponerla, de la sesión de Claude.\n" +
 	"• Trabajan en una copia aparte: tu proyecto no cambia.\n" +
+	"• Las IAs se equivocan: revisá los cambios antes de usarlos.\n" +
 	"• Codex puede leer otros archivos de esta PC y usar la red.\n" +
 	"• Gemini se activa por separado.\n\n" +
 	"Se apaga cuando quieras."
@@ -182,10 +184,18 @@ func (s *Server) handleGemini(w http.ResponseWriter, r *http.Request) {
 const geminiText = "¿Usar Gemini para algunas tareas?\n\n" +
 	"• Se baja el programa oficial de Google, Antigravity CLI (337 MB), y se abre tu navegador para que inicies sesión. Agent Huddle no ve tu contraseña.\n" +
 	"• Trabaja encerrado en una copia del proyecto y sin Internet, pero ese encierro es menos firme que el de Codex. Agent Huddle controla cada acción y lo corta si algo no pasó por ese control.\n" +
-	"• Google recibe lo que lee del proyecto y la ruta de la carpeta, que incluye tu usuario de Windows, y puede usarlos según tu cuenta: no lo uses con proyectos privados si eso te preocupa.\n" +
+	"• Google recibe lo que lee del proyecto y la ruta de la carpeta, que incluye tu usuario de Windows. Según tu cuenta, su personal puede verlos y Google puede usarlos para mejorar sus productos: no lo uses con datos confidenciales. Cómo cambiarlo está en sus términos: antigravity.google/terms\n" +
 	"• El cupo gratuito es chico: alcanza para pocas tareas por semana.\n" +
 	"• Cada tarea sigue esperando tu aprobación.\n\n" +
 	"Se apaga o se borra cuando quieras, en Ajustes."
+
+func (s *Server) sharingOn(w http.ResponseWriter) bool {
+	if !s.Cfg.TaskSharingEnabled() {
+		http.Error(w, "el reparto de tareas está apagado", http.StatusConflict)
+		return false
+	}
+	return true
+}
 
 // fromClaude admits only `huddle mcp` running on this PC.
 func (s *Server) fromClaude(w http.ResponseWriter, r *http.Request) bool {

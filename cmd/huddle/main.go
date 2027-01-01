@@ -612,7 +612,7 @@ func installHooksGUI(path, exe string) error {
 	}
 	var b strings.Builder
 	b.WriteString("Agent Huddle necesita registrar hooks de observación en la configuración de Claude Code.\n")
-	b.WriteString("Solo leen metadatos de cada evento: no gastan tokens ni cambian lo que hace Claude.\n\n")
+	b.WriteString("Guardan en esta PC un resumen de cada evento, con recortes de tus pedidos y de las respuestas: no gastan tokens ni cambian lo que hace Claude.\n\n")
 	fmt.Fprintf(&b, "Archivo:\n   %s\n\nPrograma que ejecutará Claude:\n   %s\n\n", path, exe)
 	b.WriteString(preview.DescribeChanges() + "\n")
 	if others, err := install.ForeignHooks(path); err == nil && len(others) > 0 {

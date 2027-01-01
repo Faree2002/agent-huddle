@@ -8,13 +8,26 @@ echo "Agent Huddle incluye los siguientes componentes de terceros, cada uno bajo
 echo
 go version -m "$BIN" | awk '$1 == "dep" { print $2 "@" $3 }' | while read -r mod; do
   dir="$(go mod download -json "$mod" | sed -n 's/^[[:space:]]*"Dir": "\(.*\)",$/\1/p')"
-  lic="$(ls "$dir" 2>/dev/null | grep -iE '^(LICEN[CS]E|COPYING)(\.md|\.txt)?$' | head -1 || true)"
+  # All of them: modernc.org/libc and sqlite keep the licenses of what they include (musl,
+  # go-netdb, SQLite) in separate files such as LICENSE-3RD-PARTY.md.
+  lics="$(ls "$dir" 2>/dev/null | grep -iE '^(LICEN[CS]E|COPYING|NOTICE|PATENTS)([-.].*)?$' || true)"
   echo "================================================================================"
   echo "$mod"
   echo "================================================================================"
-  if [ -n "$lic" ]; then cat "$dir/$lic"; else echo "(licencia no encontrada en el módulo; ver su repositorio)"; fi
+  if [ -z "$lics" ]; then echo "(licencia no encontrada en el módulo; ver su repositorio)"; fi
+  for lic in $lics; do
+    echo "--- $lic"
+    cat "$dir/$lic"
+    echo
+  done
   echo
 done
+# The Go runtime and standard library are compiled into the binary too.
+echo "================================================================================"
+echo "Go ($(go version "$BIN" | awk '{ print $NF }'))"
+echo "================================================================================"
+cat "$(go env GOROOT)/LICENSE"
+echo
 # go-webview2 embeds Microsoft's WebView2Loader.dll, which has its own license.
 WV="$(go version -m "$BIN" | awk '$1 == "dep" && $2 == "github.com/jchv/go-webview2" { print $2 "@" $3 }')"
 if [ -n "$WV" ]; then
