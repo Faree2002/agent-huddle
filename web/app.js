@@ -585,6 +585,7 @@ function orderKind() {
   const kind = S.kinds.find((k) => k.kind === $('order-kind').value);
   if (!kind) return;
   $('order-worker').replaceChildren(...workerSelect(kind, kind.choice, {}).childNodes);
+  $('order-worker').value = kind.choice; // moving the options out of their select changes which one is chosen
   $('order-mode').disabled = kind.kind === 'image';
   if (kind.kind === 'image') $('order-mode').value = 'write';
 }
