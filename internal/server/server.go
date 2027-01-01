@@ -391,7 +391,7 @@ func (s *Server) handleLabel(w http.ResponseWriter, r *http.Request) {
 // focusFn brings the window of a session, given its pid and folder, to the front (replaced in tests).
 var focusFn = proc.Focus
 
-// handleFocus brings the window of a live session (its terminal, VS Code…) to the front. Only from
+// handleFocus takes the user to a live session (the Claude app, its terminal, VS Code…). Only from
 // this PC: a phone on the LAN must not move windows on the desktop.
 func (s *Server) handleFocus(w http.ResponseWriter, r *http.Request) {
 	if !isLoopback(r) || !s.sameOrigin(r) || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
@@ -419,7 +419,7 @@ func (s *Server) handleFocus(w http.ResponseWriter, r *http.Request) {
 		res(http.StatusConflict, "ended")
 		return
 	}
-	switch err := focusFn(sess.ClaudePID, sess.Cwd); {
+	switch err := goToSession(sess); {
 	case err == nil:
 		res(http.StatusOK, "")
 	case errors.Is(err, proc.ErrUnsure):

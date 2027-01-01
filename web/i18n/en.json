@@ -322,7 +322,7 @@
   "card.errors": "{n} errors",
   "card.open_for": "open for {d}",
   "focus.button": "Go to session",
-  "focus.title": "Bring the window running this session to the front",
+  "focus.title": "Open this session in the Claude app, or bring the window running it to the front",
   "focus.ok": "Done: the session window is in front.",
   "focus.unsure": "That program has several windows open and I could not confirm which one runs this session. If it is not the one in front, look among the others.",
   "focus.no_window": "Could not find that session's window. If you opened it from Claude Desktop, the web or the phone, look for it there.",

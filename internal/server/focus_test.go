@@ -27,6 +27,7 @@ func postFocus(t *testing.T, e *env, origin, body string) (int, string) {
 }
 
 func TestFocusSession(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir()) // never the real sessions of this PC
 	e := start(t)
 	var got int
 	var dir string

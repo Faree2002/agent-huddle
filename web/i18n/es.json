@@ -322,7 +322,7 @@
   "card.errors": "{n} errores",
   "card.open_for": "abierta hace {d}",
   "focus.button": "Ir a la sesión",
-  "focus.title": "Traer al frente la ventana donde corre esta sesión",
+  "focus.title": "Abrir esta sesión en la app de Claude o traer al frente la ventana donde corre",
   "focus.ok": "Listo: la ventana de la sesión está al frente.",
   "focus.unsure": "Ese programa tiene varias ventanas abiertas y no pude confirmar cuál es la de esta sesión. Si no es la que quedó al frente, buscala entre las otras.",
   "focus.no_window": "No encontré la ventana de esa sesión. Si la abriste desde Claude Desktop, la web o el celular, buscala ahí.",
