@@ -200,7 +200,7 @@ func readHookEntries(path string) ([]hookEntry, error) {
 	}
 	// Loose decoding, like install.Status: entries of other shapes are not ours and are skipped.
 	var root map[string]any
-	if err := json.Unmarshal(b, &root); err != nil {
+	if err := json.Unmarshal(config.StripBOM(b), &root); err != nil {
 		return nil, fmt.Errorf("%s no es JSON válido: %w", path, err)
 	}
 	hooks, _ := root["hooks"].(map[string]any)

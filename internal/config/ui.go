@@ -136,7 +136,7 @@ func (c *Config) saveKey(key string, v any) error {
 	b, err := os.ReadFile(c.configPath())
 	switch {
 	case err == nil:
-		if err := json.Unmarshal(b, &raw); err != nil {
+		if err := json.Unmarshal(StripBOM(b), &raw); err != nil {
 			return fmt.Errorf("config.json inválido, no se sobrescribe: %w", err)
 		}
 	case !errors.Is(err, os.ErrNotExist):
