@@ -30,7 +30,7 @@ func BackupForUpdate(dbPath, dir, version string, logf func(string, ...any)) (st
 	dst := filepath.Join(dir, "huddle-"+safeName(version)+".db")
 	tmp := dst + ".tmp"
 	_ = os.Remove(tmp)
-	db, err := sql.Open("sqlite", "file:"+dbPath+"?_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", fileURI(dbPath)+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		return "", err
 	}

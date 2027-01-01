@@ -147,7 +147,7 @@ func geminiHooksOff(path string) bool {
 		} `json:"hooksConfig"`
 	}
 	b, err := os.ReadFile(path)
-	if err != nil || json.Unmarshal(b, &root) != nil {
+	if err != nil || json.Unmarshal(config.StripBOM(b), &root) != nil {
 		return false
 	}
 	return (root.Hooks.Enabled != nil && !*root.Hooks.Enabled) || slices.Contains(root.Hooks.Disabled, "agent-huddle")
@@ -274,7 +274,7 @@ func ReadCodexTrust(hooksPath string) (CodexTrust, error) {
 		return tr, err
 	}
 	var root map[string]any
-	if err := json.Unmarshal(b, &root); err != nil {
+	if err := json.Unmarshal(config.StripBOM(b), &root); err != nil {
 		return tr, fmt.Errorf("%s no es JSON válido: %w", hooksPath, err)
 	}
 	hooks, _ := root["hooks"].(map[string]any)
