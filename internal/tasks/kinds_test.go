@@ -126,3 +126,28 @@ func TestImageTask(t *testing.T) {
 		}
 	}
 }
+
+// A task written in the app waits for the dialog too, which does not say that Claude wrote it.
+func TestOrder(t *testing.T) {
+	repo := newRepo(t)
+	m, a := newManager(t, "edit", false)
+	long := strings.Repeat("palabra ", 20)
+	task, err := m.Order(t.Context(), "\n"+long+"\nPermiso: solo leer.", Write, ` "`+repo+`" `, "", Text)
+	must(err)
+	if !task.FromApp || task.State != Pending || task.Worker != Codex || task.Kind != Text || !strings.HasSuffix(task.Title, "…") || len([]rune(task.Title)) > 81 {
+		t.Fatalf("%+v", task)
+	}
+	if err := m.Approve(t.Context(), task.ID); !errors.Is(err, ErrDeclined) {
+		t.Fatal(err)
+	}
+	own, request, ok := strings.Cut(a.texts[0], "El pedido:\n")
+	if !ok || strings.Contains(a.texts[0], "Claude") || !strings.Contains(own, "Si no la escribiste vos") || !strings.Contains(own, "Permiso: cambiar archivos") || strings.Contains(own, "solo leer") || strings.Contains(request, "…") {
+		t.Error(a.texts[0])
+	}
+	if got, _ := m.Get(task.ID); got.State != Pending {
+		t.Error("it started without the yes")
+	}
+	if _, err := m.Order(t.Context(), "  ", Write, repo, "", Code); err == nil {
+		t.Error("an empty request was accepted")
+	}
+}

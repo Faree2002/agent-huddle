@@ -1,5 +1,5 @@
-// Package tasks lets Claude hand tasks to Codex or Gemini, the workers. Claude only proposes, from its
-// own sessions: this app never starts it. Nothing runs until the user says yes in a
+// Package tasks hands tasks to Codex or Gemini, the workers. The user writes them in the app, or Claude
+// proposes them from its own sessions: this app never starts it. Nothing runs until the user says yes in a
 // dialog of the app. They work in their own copy of the project (a Git worktree) and nothing here
 // merges, pushes or applies its changes.
 package tasks
@@ -68,8 +68,9 @@ type Task struct {
 	Mode      string `json:"mode"`
 	Title     string `json:"title"`
 	Prompt    string `json:"prompt"`
-	Worker    string `json:"worker,omitempty"` // empty in the tasks of earlier versions: Codex
-	Kind      string `json:"kind,omitempty"`   // empty in the tasks of earlier versions: Code
+	Worker    string `json:"worker,omitempty"`   // empty in the tasks of earlier versions: Codex
+	Kind      string `json:"kind,omitempty"`     // empty in the tasks of earlier versions: Code
+	FromApp   bool   `json:"from_app,omitempty"` // written in the app, not proposed by Claude
 	Repo      string `json:"repo"`
 	Base      string `json:"base"`  // commit the copy starts from
 	Dirty     bool   `json:"dirty"` // the project had uncommitted changes, which the copy lacks
@@ -225,11 +226,33 @@ func (m *Manager) Get(id string) (Task, error) {
 // Propose records a task for the user to decide. dir is any folder of the project; worker is who
 // would do it; when empty, the one the user chose for that kind of work.
 func (m *Manager) Propose(ctx context.Context, title, prompt, mode, dir, worker, kind string) (Task, error) {
-	title, prompt, err := checkText(title, prompt, mode)
+	return m.add(ctx, Task{Title: title, Prompt: prompt, Mode: mode, Worker: worker, Kind: kind}, dir)
+}
+
+// Order records a task written in the app. It waits for the same dialog as the ones Claude proposes:
+// another program on this PC could have sent it.
+func (m *Manager) Order(ctx context.Context, prompt, mode, dir, worker, kind string) (Task, error) {
+	// Windows copies a path as "C:\like this".
+	dir = strings.Trim(strings.TrimSpace(dir), `"`)
+	return m.add(ctx, Task{Title: firstLine(prompt), Prompt: prompt, Mode: mode, Worker: worker, Kind: kind, FromApp: true}, dir)
+}
+
+// firstLine is the title of a request written without one.
+func firstLine(prompt string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(clean(prompt, true)), "\n")
+	if r := []rune(line); len(r) > 80 {
+		return strings.TrimSpace(string(r[:80])) + "…"
+	}
+	return line
+}
+
+func (m *Manager) add(ctx context.Context, in Task, dir string) (Task, error) {
+	mode, worker := in.Mode, in.Worker
+	title, prompt, err := checkText(in.Title, in.Prompt, mode)
 	if err != nil {
 		return Task{}, err
 	}
-	kind = kindOf(kind)
+	kind := kindOf(in.Kind)
 	if worker == "" {
 		worker = m.Choice(kind)
 	}
@@ -253,7 +276,7 @@ func (m *Manager) Propose(ctx context.Context, title, prompt, mode, dir, worker,
 	if err != nil {
 		return Task{}, err
 	}
-	t := &Task{ID: id, State: Pending, Mode: mode, Title: title, Prompt: prompt, Worker: worker, Kind: kind,
+	t := &Task{ID: id, State: Pending, Mode: mode, Title: title, Prompt: prompt, Worker: worker, Kind: kind, FromApp: in.FromApp,
 		Repo: repo, Base: base, Dirty: dirty, CreatedAt: time.Now().UnixNano()}
 	m.mu.Lock()
 	n := 0
@@ -589,7 +612,7 @@ func width(r rune) int {
 	return 20
 }
 
-// quote marks every line of what Claude wrote, cut to the dialog's width, so that none can pass for
+// quote marks every line of the request, cut to the dialog's width, so that none can pass for
 // a line of the app. It returns how many characters did not fit.
 func quote(s string, maxLines int) (string, int) {
 	var b strings.Builder
@@ -619,12 +642,16 @@ func quote(s string, maxLines int) (string, int) {
 }
 
 // ApprovalText is everything the user needs to decide, without relying on any other screen. What
-// the app knows goes first; what Claude wrote, last and marked. chosen is who the user wants for that
+// the app knows goes first; the request, last and marked. chosen is who the user wants for that
 // kind of work: Claude may have named another.
 func ApprovalText(t Task, login string, usage *limits.Reading, chosen string) string {
 	var b strings.Builder
 	name := WorkerName(t.Worker)
-	fmt.Fprintf(&b, "Claude propone una tarea para %s.\n\nProyecto: %s\nTipo de trabajo: %s\n", name, t.Repo, kindName(t.Kind))
+	first, label, request := "Claude propone una tarea para "+name+".", "Lo que escribió Claude:", t.Title+"\n\n"+t.Prompt
+	if t.FromApp {
+		first, label, request = "Tarea para "+name+", escrita en la pantalla Tareas. Si no la escribiste vos, elegí No.", "El pedido:", t.Prompt
+	}
+	fmt.Fprintf(&b, "%s\n\nProyecto: %s\nTipo de trabajo: %s\n", first, t.Repo, kindName(t.Kind))
 	if WorkerName(chosen) != name {
 		fmt.Fprintf(&b, "ATENCIÓN: en Ajustes elegiste a %s para esto.\n", WorkerName(chosen))
 	}
@@ -638,11 +665,11 @@ func ApprovalText(t Task, login string, usage *limits.Reading, chosen string) st
 	}
 	fmt.Fprintf(&b, "Sesión de %s: %s\nUso de %s: %s\n", name, login, name, describe(usage))
 	fmt.Fprintf(&b, "\nGasta uso de tu cuenta de %s. %s\n", name, risk(t.Worker))
-	shown, left := quote(t.Title+"\n\n"+t.Prompt, dialogLines)
+	shown, left := quote(request, dialogLines)
 	if left > 0 {
 		fmt.Fprintf(&b, "\nATENCIÓN: faltan unos %d caracteres. Leé el pedido completo en la pantalla Tareas antes de aceptar.\n", left)
 	}
-	b.WriteString("\nLo que escribió Claude:\n" + shown + "\n¿Empezar?")
+	b.WriteString("\n" + label + "\n" + shown + "\n¿Empezar?")
 	return b.String()
 }
 
