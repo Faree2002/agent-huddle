@@ -15,7 +15,7 @@ Consola local para supervisar en tiempo real a tus agentes de IA (<b>Claude Code
 
 <p align="center"><a href="README.en.md">English</a></p>
 
-![Agent Huddle: arriba, en una frase, cuántas sesiones te necesitan; abajo, una tarjeta por sesión que explica qué está haciendo, con el botón «Ir a la sesión»](docs/media/consola.png)
+![Agent Huddle: las sesiones sentadas alrededor de una mesa; la que te necesita levanta la mano, y al lado está el aviso con el botón «Ir a la sesión»](docs/media/consola.png)
 
 <sub>Capturas hechas con datos de demostración enviados por el hook real.</sub>
 

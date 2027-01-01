@@ -38,3 +38,9 @@ if [ -n "$WV" ]; then
   cat "$dir/webviewloader/sdk/LICENSE.txt"
   echo
 fi
+# The fonts of the interface are embedded in the binary too.
+echo "================================================================================"
+echo "Bricolage Grotesque, Instrument Sans (web/fonts)"
+echo "================================================================================"
+cat "$(dirname "$0")/../web/fonts/OFL.txt"
+echo

@@ -15,7 +15,7 @@ A local console to watch your AI coding agents (<b>Claude Code</b> and, experime
 
 <p align="center"><a href="README.md">Español</a></p>
 
-![Agent Huddle: one sentence on top says how many sessions need you; below, one card per session explains what it is doing, with a "Go to session" button](docs/media/consola.png)
+![Agent Huddle: the sessions sit around a table; the one that needs you raises a hand, and beside it is the notice with a "Go to session" button](docs/media/consola.png)
 
 <sub>Screenshots use demo data sent through the real hook. The screenshots show the Spanish interface; it is also available in English and follows the browser or Windows language.</sub>
 
