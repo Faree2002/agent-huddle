@@ -1,6 +1,6 @@
 // Run by dismiss_test.go with node.
 import assert from 'node:assert/strict';
-import { plain } from './text.mjs';
+import { plain, isEnvelope } from './text.mjs';
 
 for (const [from, to] of [
   ['<summary>\n1. Primary Request and Intent:\n- **Overall:** listo\n</summary>', '1. Primary Request and Intent:\n- Overall: listo'],
@@ -16,4 +16,6 @@ for (const [from, to] of [
   ['arr[0](x)', 'arr[0](x)'],
   ['', ''], [null, ''],
 ]) assert.equal(plain(from), to);
+assert.ok(isEnvelope('<relay from="coordinator" session="x'));
+for (const s of ['el <relay> no anda', '<button>', '', null]) assert.ok(!isEnvelope(s));
 console.log('ok');

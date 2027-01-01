@@ -164,6 +164,9 @@ input[type="checkbox"] { accent-color: var(--accent); width: 18px; height: 18px;
 .seat-heads { display: flex; justify-content: center; gap: 2px; margin: 1px 0; }
 .seat-heads .head { width: 20px; height: 20px; box-shadow: none; }
 .seat-label { margin-top: -4cqw; position: relative; max-width: 100%; display: flex; flex-direction: column; padding: 4px 11px 5px; border-radius: 13px; background: var(--panel2); font-size: 13.5px; line-height: 1.35; text-align: center; box-shadow: 0 1px 5px rgba(20,14,4,.16); }
+li.above .seat { transform: translate(-50%, calc(-100% + 13cqw)); flex-direction: column-reverse; }
+li.above .seat-label { margin: 0 0 -4cqw; }
+li.above .seat.need .seat-label { margin-bottom: -1cqw; } /* room for the raised hand */
 .seat-label strong { font-weight: 700; }
 .seat-label > span { color: var(--muted); }
 .seat.need .seat-label { background: var(--attn); color: var(--attn-fg); }
