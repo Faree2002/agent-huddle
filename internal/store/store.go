@@ -530,10 +530,11 @@ func (a *applier) rules(fresh bool) error {
 		return a.closeAllRequests("session_ended")
 	}
 
-	// The first request names the session, whatever order its hooks came in.
+	// The first request names the session, whatever order its hooks came in. Versions before 1.1 could
+	// keep an envelope of tags instead of the request: the next one replaces it.
 	if e.Type == core.TurnStarted && e.AgentID == core.MainAgent && d["system_turn"] != true {
 		if p := strOf(d, "prompt"); p != "" {
-			if err := a.exec(`UPDATE sessions SET title=? WHERE session_id=? AND title=''`, truncate(p, 140), e.SessionID); err != nil {
+			if err := a.exec(`UPDATE sessions SET title=? WHERE session_id=? AND (title='' OR title LIKE '<relay from=%' OR title LIKE '<wake reason=%')`, truncate(p, 140), e.SessionID); err != nil {
 				return err
 			}
 		}

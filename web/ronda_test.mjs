@@ -1,6 +1,6 @@
 // Run by dismiss_test.go with node.
 import assert from 'node:assert/strict';
-import { seatPlan, seatAngles, MAX_SEATS } from './ronda.mjs';
+import { seatPlan, seatAngles, labelAbove, MAX_SEATS } from './ronda.mjs';
 
 const items = (kind, n) => Array.from({ length: n }, (_, i) => ({ sid: kind + i, kind }));
 const shape = (seats) => seats.map((s) => `${s.kind}${s.sids.length}`).join(' ');
@@ -21,4 +21,8 @@ for (let a = 0; a <= 8; a++) for (let b = 0; b <= 8; b++) for (let c = 0; c <= 8
 }
 for (let n = 1; n <= MAX_SEATS; n++) assert.equal(new Set(seatAngles(n).map((x) => Math.round(x + 720) % 360)).size, n);
 assert.deepEqual(seatAngles(1), [-90]);
+// With three or four at the table, the labels of the upper sides go over the heads.
+assert.deepEqual(seatAngles(3).map(labelAbove), [true, true, false]);
+assert.deepEqual(seatAngles(4).map(labelAbove), [true, true, false, false]);
+for (const n of [1, 5, 6]) assert.ok(!seatAngles(n).some(labelAbove));
 console.log('ok');

@@ -11,6 +11,10 @@ function prose(s) {
     .replace(/(^|[^\w/*])\*\*(?=[^\s*/])([^\n]*?[^\s*/])\*\*(?![\w/*])/gm, '$1$2');
 }
 
+// Versions before 1.1 kept the envelope of tags of a message sent by another session, usually cut
+// before the message itself: nothing in it is worth showing.
+export const isEnvelope = (text) => /^\s*<(?:relay from|wake reason)="/.test(text || '');
+
 export function plain(text) {
   // Odd pieces are code: a fenced block (also one cut short) or `inline`.
   return String(text || '').split(/(```[\s\S]*?(?:```|$)|`[^`\n]+`)/).map((part, i) => {

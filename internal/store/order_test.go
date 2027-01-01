@@ -171,6 +171,15 @@ func TestSessionTitleSurvivesSwaps(t *testing.T) {
 	if err := s.db.QueryRow(`SELECT title FROM sessions`).Scan(&title); err != nil || title != "request" {
 		t.Errorf("título %q, %v", title, err)
 	}
+	// Old versions could keep the tags of a relayed message as the title: the next request replaces it.
+	if _, err := s.db.Exec(`UPDATE sessions SET title='<relay from="coordinator" session="x'`); err != nil {
+		t.Fatal(err)
+	}
+	apply(core.TurnStarted, core.MainAgent, 30, "next")
+	apply(core.TurnStarted, core.MainAgent, 40, "another")
+	if err := s.db.QueryRow(`SELECT title FROM sessions`).Scan(&title); err != nil || title != "next" {
+		t.Errorf("título %q, %v", title, err)
+	}
 }
 
 // Order checks run for every event, so they must stay cheap in a very long session.

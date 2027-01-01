@@ -5,8 +5,8 @@
 // the detail of one session, Actividad ("Qué pasó recién"), Tareas and Ajustes.
 
 import { parseIds, withId, withoutId, noticeKey, keepCurrent, splitNotices } from './dismiss.js';
-import { seatPlan, seatAngles, figure, head } from './ronda.js';
-import { plain } from './text.js';
+import { seatPlan, seatAngles, labelAbove, figure, head } from './ronda.js';
+import { plain, isEnvelope } from './text.js';
 import { syncer, follow } from './live.js';
 
 const S = {
@@ -82,7 +82,7 @@ function agentName(a) {
 }
 function sessionTitle(s, n = 120) {
   if (!s) return '?';
-  return short(s.alias || s.title || t('session.untitled'), n);
+  return short(s.alias || (isEnvelope(s.title) ? t('session.relayed') : s.title) || t('session.untitled'), n);
 }
 function projectName(p) { return p ? (p.alias || p.name) : '?'; }
 function providerInfo(id) { return S.providers.get(id) || { id, name: id || '?', short: '?', color: '#7c8a9c' }; }
@@ -445,6 +445,8 @@ async function loadTasks() {
   try { d = await (await fetch('api/tasks', { cache: 'no-store' })).json(); } catch { /* shown as not available */ }
   S.tasks = d.tasks || [];
   const waiting = S.tasks.filter((x) => x.state === 'pending').length;
+  S.tasksToApprove = d.available && d.on ? waiting : 0;
+  scheduleRender();
   $('nav-tasks').hidden = !d.available || (!d.on && !S.tasks.length);
   $('nav-tasks-n').hidden = !waiting;
   $('nav-tasks-n').textContent = waiting || '';
@@ -810,11 +812,13 @@ function renderStatus() {
     kind = 'warn';
     title = sessionsNeeding === 1 ? t('summary.attention_one') : t('summary.attention_n', { n: sessionsNeeding });
     sub = attentionTitle(attn[0]) + ' · ' + projectName(S.projects.get(S.sessions.get(attn[0].sid)?.project_id));
+  } else if (S.tasksToApprove) {
+    [kind, title, sub] = ['warn', countText('summary.tasks', S.tasksToApprove), ''];
   } else if (!live.length) {
     [kind, title, sub] = ['', t('summary.none'), t('summary.none_sub')];
   } else {
     [kind, title] = ['ok', t('summary.ok')];
-    sub = [busy ? t('summary.busy', { n: busy }) : null, idle ? t('summary.idle', { n: idle }) : null].filter(Boolean).join(' · ');
+    sub = [busy ? t('summary.busy', { n: busy }) : null, idle ? countText('summary.idle', idle) : null].filter(Boolean).join(' · ');
   }
   box.className = 'status' + (S.conn === 'down' ? ' down' : '');
   $('status-title').textContent = title;
@@ -827,9 +831,10 @@ function renderStatus() {
   if (dismissedN) aside.push(countText('attention.dismissed', dismissedN));
   if (hiddenLive) aside.push(countText('sessions.user_hidden', hiddenLive));
   if (aside.length && S.conn !== 'down') $('status-sub').textContent = [sub, ...aside].filter(Boolean).join(' · ');
-  S.headline = { title, sub: [busy ? t('summary.busy', { n: busy }) : null, idle ? t('summary.idle', { n: idle }) : null].filter(Boolean).join(' · ') || (attn.length ? '' : sub), needs: S.conn === 'down' ? 0 : new Set(attn.map((i) => i.sid)).size };
-  document.title = (attn.length ? `(${attn.length}) ` : '') + 'Agent Huddle';
-  setFavicon(attn.length > 0);
+  S.headline = { title, sub: [busy ? t('summary.busy', { n: busy }) : null, idle ? countText('summary.idle', idle) : null].filter(Boolean).join(' · ') || (attn.length ? '' : sub), needs: S.conn === 'down' ? 0 : new Set(attn.map((i) => i.sid)).size };
+  const needed = attn.length + (S.tasksToApprove || 0);
+  document.title = (needed ? `(${needed}) ` : '') + 'Agent Huddle';
+  setFavicon(needed > 0);
 }
 // Favicon turns orange while something needs attention.
 let faviconHot = null;
@@ -909,8 +914,15 @@ function attentionCard(i) {
 function renderAttention() {
   const { shown: list, dismissed } = notices();
   $('attention-hint').hidden = list.length === 0;
-  $('attn-count').textContent = list.length || '';
-  const rows = list.length ? list.map(attentionCard) : [el('p', { class: 'calm', text: t(dismissed.length ? 'attention.empty_dismissed' : 'attention.empty') })];
+  const tasks = S.tasksToApprove || 0;
+  $('attn-count').textContent = list.length + tasks || '';
+  const rows = list.map(attentionCard);
+  if (tasks) {
+    rows.push(el('article', { class: 'attn' }, el('h3', { class: 'attn-title', text: countText('summary.tasks', tasks) }),
+      el('div', { class: 'attn-help', text: t('attn.tasks_help') }),
+      el('div', { class: 'attn-actions' }, el('a', { class: 'btn', href: '#/tareas', 'data-key': 'attn:tasks', text: t('attn.tasks_open') }))));
+  }
+  if (!rows.length) rows.push(el('p', { class: 'calm', text: t(dismissed.length ? 'attention.empty_dismissed' : 'attention.empty') }));
   if (dismissed.length) {
     rows.push(el('div', { class: 'aside-row' }, el('span', { class: 'hint', text: countText('attention.dismissed', dismissed.length) }),
       el('button', { type: 'button', class: 'btn ghost small', 'data-key': 'restore-notices', text: t('attention.restore'), onclick: restoreNotices })));
@@ -984,7 +996,7 @@ function renderRonda() {
       el('span', { class: 'seat-fig' }, figure(providerInfo(x.provider).color, angles[i], x.mood)),
       el('span', { class: 'seat-label' }, group ? el('span', { class: 'seat-heads' }, x.colors.map((c) => head(c, x.mood))) : null, el('strong', { class: 'cut' }, group ? null : providerBadge(x.provider), ' ', x.name), x.text ? el('span', { class: 'cut', text: x.text }) : null));
     const rad = angles[i] * Math.PI / 180;
-    const li = el('li', {}, a);
+    const li = el('li', { class: labelAbove(angles[i]) ? 'above' : '' }, a);
     li.style.setProperty('--x', Math.cos(rad).toFixed(4));
     li.style.setProperty('--y', Math.sin(rad).toFixed(4));
     return li;
@@ -1038,7 +1050,7 @@ function renderSessions() {
     return;
   }
   // Grouped by what each session needs; inside a group, the latest first.
-  const groups = [['attention', 'attention.title'], ['busy', 'status.working'], ['idle', 'status.idle'], ['ended', 'sessions.f_ended']].map(([kind, title]) => ({ kind, title, list: [] }));
+  const groups = [['attention', 'attention.title'], ['busy', 'status.working'], ['idle', 'sessions.f_waiting'], ['ended', 'sessions.f_ended']].map(([kind, title]) => ({ kind, title, list: [] }));
   for (const x of shown) {
     const kind = CLOSED.has(x.s.state) ? 'ended' : x.st.kind === 'bad' ? 'attention' : x.st.kind;
     groups.find((g) => g.kind === kind).list.push(x);
@@ -1055,7 +1067,7 @@ function sessionRow(s, st) {
   return el('a', { class: 'srow k-' + st.kind, href: sessionRoute(s.session_id), 'data-sid': s.session_id, 'data-key': 'card:' + s.session_id, 'aria-current': sel ? 'true' : null },
     head(providerInfo(s.provider).color, MOOD[st.kind] || 'idle'),
     el('span', { class: 'srow-main' },
-      el('span', { class: 'srow-title cut', text: sessionTitle(s), title: s.title || '' }),
+      el('span', { class: 'srow-title cut', text: sessionTitle(s), title: isEnvelope(s.title) ? null : s.title || null }),
       el('span', { class: 'srow-sub cut' }, providerBadge(s.provider), ` ${projectName(S.projects.get(s.project_id))} · ${nowText(s, st)}`)),
     el('span', { class: 'srow-time', text: dur(nowNs() - s.last_event_at) }));
 }
@@ -1088,7 +1100,7 @@ function summary(e) {
   switch (e.event_type || legacyType(e)) {
     case 'session.started': return t('ev.session.started');
     case 'session.ended': return t('ev.session.ended');
-    case 'turn.started': return d.system_turn ? t('ev.system_turn', { text: d.task_summary || d.task_status || '' }) : t('ev.prompt', { text: d.prompt || '' });
+    case 'turn.started': return d.system_turn ? t('ev.system_turn', { text: d.task_summary || d.task_status || '' }) : isEnvelope(d.prompt) ? t('session.relayed') : t('ev.prompt', { text: d.prompt || '' });
     case 'turn.completed': return d.last_message ? t('ev.turn.completed', { text: plain(d.last_message) }) : t('ev.turn.completed_plain');
     case 'turn.failed': return d.error === 'rate_limit' ? t('attn.limit') : t('ev.turn.failed', { error: d.error || '' });
     case 'turn.interrupted': return t('ev.turn.interrupted');

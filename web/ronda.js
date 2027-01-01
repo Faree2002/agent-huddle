@@ -30,6 +30,13 @@ export function seatAngles(n) {
   return Array.from({ length: n }, (_, i) => -90 - (n === 2 ? 45 : step / 2) + i * (n === 2 ? 90 : step));
 }
 
+// labelAbove: under the seats at the upper sides, the label would cover the text in the middle of
+// the table, so it goes over the head. The seats nearer the top have room under them.
+export function labelAbove(deg) {
+  const y = Math.sin(deg * Math.PI / 180);
+  return y < -.3 && y > -.75;
+}
+
 const NS = 'http://www.w3.org/2000/svg';
 function svg(tag, attrs, ...kids) {
   const e = document.createElementNS(NS, tag);

@@ -90,6 +90,9 @@ func (Adapter) Slim(raw []byte) ([]byte, error) {
 		sanitize.DropContent(ti, 0)
 		sanitize.CutStrings(ti, maxInputString, 0)
 	}
+	if s, ok := m["prompt"].(string); ok {
+		m["prompt"] = request(s)
+	}
 	for _, k := range []string{"last_assistant_message", "prompt", "message", "error", "error_details", "reason", "title"} {
 		if s, ok := m[k].(string); ok {
 			m[k] = sanitize.Clean(s, maxMessageChars)

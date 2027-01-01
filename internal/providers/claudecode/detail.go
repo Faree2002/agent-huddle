@@ -48,7 +48,7 @@ func detail(event, tool string, m map[string]any) map[string]any {
 			set("task_status", sanitize.Between(p, "<status>", "</status>"))
 			set("task_summary", sanitize.Clean(sanitize.Between(p, "<summary>", "</summary>"), 300))
 		} else {
-			set("prompt", sanitize.Clean(p, 500))
+			set("prompt", sanitize.Clean(request(p), 500))
 		}
 	case "Stop", "SubagentStop":
 		set("last_message", sanitize.Clean(sanitize.Str(m, "last_assistant_message"), 500))
