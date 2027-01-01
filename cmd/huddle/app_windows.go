@@ -139,6 +139,7 @@ func runApp(args []string) error {
 			r.srv.Log.Printf("tareas: %v", err)
 		} else {
 			m.Confirm, m.OnChange = guiConfirm, r.srv.WatchTasks
+			m.Choose = r.cfg.TaskWorker
 			r.srv.Tasks = m
 			if self, err := selfPath(); err == nil {
 				g := gemini.New(r.cfg.GeminiWorkerDir(), setup.MainExe(filepath.Dir(self)))
