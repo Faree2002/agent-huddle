@@ -119,7 +119,20 @@
   <section class="screen" data-screen="tasks" aria-labelledby="tasks-title" hidden>
     <h1 class="screen-title" id="tasks-title" tabindex="-1" data-i18n="tasks.title">Tareas</h1>
     <p class="hint" data-i18n="tasks.hint">Nada empieza sin tu aprobación. Se trabaja en una copia: tu proyecto no cambia. Las IAs se equivocan: revisá los cambios antes de usarlos.</p>
-    <ul id="tasks-list" class="rows"></ul>
+    <div class="tasks-layout">
+      <form id="order-form" class="plan-form" aria-labelledby="order-title" hidden>
+        <h2 class="sub-title" id="order-title" data-i18n="order.title">¿Qué hacemos hoy?</h2>
+        <label class="field"><span data-i18n="order.prompt">¿Qué querés que haga?</span><textarea id="order-prompt" rows="4" maxlength="8000" required></textarea></label>
+        <label class="field"><span data-i18n="order.dir">Carpeta del proyecto</span><input type="text" id="order-dir" list="order-dirs" autocomplete="off" spellcheck="false" required></label>
+        <datalist id="order-dirs"></datalist>
+        <label class="field"><span data-i18n="order.kind">Tipo de trabajo</span><select id="order-kind"><option value="code" data-i18n="kinds.code">Código</option><option value="text" data-i18n="kinds.text">Textos</option><option value="image" data-i18n="kinds.image">Imágenes</option></select></label>
+        <label class="field"><span data-i18n="tasks.worker">Quién la hace</span><select id="order-worker"></select></label>
+        <label class="field"><span data-i18n="order.mode">Qué puede hacer</span><select id="order-mode"><option value="write" data-i18n="tasks.mode.write">Puede cambiar su copia</option><option value="read" data-i18n="tasks.mode.read">Solo leer</option></select></label>
+        <p class="hint" data-i18n="order.hint">Trabaja sobre el último commit del proyecto. Al mandarlo se abre un cuadro para que lo apruebes.</p>
+        <button type="submit" class="btn primary" id="order-send" data-i18n="order.send">Revisar y mandar</button>
+      </form>
+      <ul id="tasks-list" class="rows"></ul>
+    </div>
   </section>
 
   <!-- Ajustes -->
@@ -130,7 +143,7 @@
         <a class="subnav-item" href="#/ajustes/proveedores" data-section-link="proveedores"><span class="subnav-title" data-i18n="providers.button">Proveedores</span><span class="subnav-hint" data-i18n="settings.providers_hint">Conectar tus IAs y elegir cuáles se muestran.</span></a>
         <a class="subnav-item" href="#/ajustes/celular" data-section-link="celular"><span class="subnav-title" data-i18n="lan.button">Celular</span><span class="subnav-hint" data-i18n="settings.phone_hint">Conectar un celular con un QR.</span></a>
         <a class="subnav-item" href="#/ajustes/avisos" data-section-link="avisos"><span class="subnav-title" data-i18n="settings.notify">Avisos</span><span class="subnav-hint" data-i18n="settings.notify_hint">Que Windows te avise cuando un agente te necesita.</span></a>
-        <a class="subnav-item" href="#/ajustes/reparto" data-section-link="reparto"><span class="subnav-title" data-i18n="settings.sharing">Reparto de tareas</span><span class="subnav-hint" data-i18n="settings.sharing_hint">Que Claude le pase trabajo a otras IAs, con tu aprobación.</span></a>
+        <a class="subnav-item" href="#/ajustes/reparto" data-section-link="reparto"><span class="subnav-title" data-i18n="settings.sharing">Reparto de tareas</span><span class="subnav-hint" data-i18n="settings.sharing_hint">Darles trabajo a Codex y Gemini, con tu aprobación.</span></a>
         <a class="subnav-item" href="#/ajustes/copias" data-section-link="copias"><span class="subnav-title" data-i18n="settings.backup">Copias de seguridad</span><span class="subnav-hint" data-i18n="settings.backup_hint">Guardar una copia del historial o volver a una.</span></a>
         <a class="subnav-item" href="#/ajustes/revisar" data-section-link="revisar"><span class="subnav-title" data-i18n="settings.doctor">Revisar y reparar</span><span class="subnav-hint" data-i18n="settings.doctor_hint">Comprobar que todo funcione.</span></a>
         <a class="subnav-item" href="#/ajustes/actualizaciones" data-section-link="actualizaciones"><span class="subnav-title" data-i18n="settings.updates">Actualizaciones</span><span class="subnav-hint" data-i18n="settings.updates_hint">Versión instalada y búsqueda automática.</span></a>
@@ -163,11 +176,11 @@
 
         <section class="settings-section" data-section="reparto" data-kind="sharing" aria-labelledby="sharing-title" hidden>
           <h2 class="section-title" id="sharing-title" tabindex="-1" data-i18n="settings.sharing">Reparto de tareas</h2>
-          <p data-i18n="sharing.text">Claude te propone tareas desde sus propias sesiones, y Codex o Gemini hacen cada una en una copia aparte del proyecto. Agent Huddle no inicia Claude. Nada empieza sin tu aprobación, y Agent Huddle nunca aplica ni sube los cambios.</p>
-          <p data-i18n="sharing.cost">A diferencia del resto de Agent Huddle, esto gasta uso: de la sesión de Claude que propone la tarea y de la IA que la hace. Codex puede leer otros archivos de esta PC y usar la red.</p>
+          <p data-i18n="sharing.text">Codex o Gemini hacen cada tarea en una copia aparte del proyecto. La escribís vos en Tareas, o te la propone Claude desde sus propias sesiones: Agent Huddle no inicia Claude. Nada empieza sin tu aprobación, y Agent Huddle nunca aplica ni sube los cambios.</p>
+          <p data-i18n="sharing.cost">A diferencia del resto de Agent Huddle, esto gasta uso: de la IA que hace la tarea y, si la propone Claude, también de su sesión. Codex puede leer otros archivos de esta PC y usar la red.</p>
           <p class="hint" data-i18n="sharing.independent">Agent Huddle es un proyecto independiente: no es de Anthropic, OpenAI, Google ni GitHub, ni está avalado por esas empresas. Cada IA trabaja con su programa oficial y con tu propia cuenta. El uso corre por tu cuenta y se rige por tus términos con cada empresa.</p>
           <div id="sharing" class="maint" hidden>
-            <label class="check"><input type="checkbox" id="sharing-on"> <span data-i18n="sharing.on">Permitir que Claude proponga tareas</span></label>
+            <label class="check"><input type="checkbox" id="sharing-on"> <span data-i18n="sharing.on">Activar las tareas para Codex y Gemini</span></label>
             <div id="gemini" hidden>
               <h3 class="sub-title" data-i18n="gemini.title">Usar también Gemini (opcional)</h3>
               <p class="hint" data-i18n="gemini.text">Agent Huddle baja el programa oficial de Google (337 MB) y vos solo iniciás sesión en el navegador. El cupo gratuito es chico: alcanza para pocas tareas por semana.</p>
@@ -177,9 +190,15 @@
               <p id="gemini-error" class="result bad" hidden></p>
               <div class="row-actions" id="gemini-actions"></div>
             </div>
+            <div id="kinds" hidden>
+              <h3 class="sub-title" data-i18n="kinds.title">Quién hace cada trabajo</h3>
+              <p class="hint" data-i18n="kinds.hint">Cada tarea va a la IA que elijas acá, salvo que pidas otra. Podés cambiarla antes de aprobar. Las imágenes gastan mucho más cupo de Codex que las demás tareas.</p>
+              <div id="kinds-list" class="maint"></div>
+              <p class="hint" id="kinds-status" role="status"></p>
+            </div>
             <div id="sharing-connect" hidden>
-              <h3 class="sub-title" data-i18n="sharing.connect">Conectar Claude</h3>
-              <p class="hint" data-i18n="sharing.connect_text">Ejecutá esto una sola vez en una terminal y abrí una sesión nueva de Claude. Para darle tareas a Codex, tiene que estar instalado y con la sesión iniciada.</p>
+              <h3 class="sub-title" data-i18n="sharing.connect">Conectar Claude (opcional)</h3>
+              <p class="hint" data-i18n="sharing.connect_text">Para que Claude también te proponga tareas, ejecutá esto una sola vez en una terminal y abrí una sesión nueva de Claude.</p>
               <pre class="code" id="sharing-command" tabindex="0"></pre>
             </div>
           </div>

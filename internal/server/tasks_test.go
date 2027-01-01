@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -114,7 +115,7 @@ func TestTasksStayOnThisPC(t *testing.T) {
 	if err := s.Cfg.SaveTaskSharing(true); err != nil {
 		t.Fatal(err)
 	}
-	task, err := s.Tasks.Propose(t.Context(), "Título secreto", "P", tasks.Read, gitRepo(t), "")
+	task, err := s.Tasks.Propose(t.Context(), "Título secreto", "P", tasks.Read, gitRepo(t), "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +135,7 @@ func TestTasksStayOnThisPC(t *testing.T) {
 		return w.Code
 	}
 	for path, body := range map[string]string{"/api/tasks": `{"id":"` + task.ID + `","action":"approve"}`, "/api/tasks/enable": `{"on":true}`,
-		"/api/tasks/gemini": `{"action":"start"}`} {
+		"/api/tasks/new": `{}`, "/api/tasks/kinds": `{"kind":"code","worker":"codex"}`, "/api/tasks/gemini": `{"action":"start"}`} {
 		if code := json(path, body); code != http.StatusForbidden {
 			t.Errorf("%s: %d", path, code)
 		}
@@ -190,5 +191,68 @@ func TestGeminiNeedsTheDialog(t *testing.T) {
 	}
 	if code := post("otra"); code != http.StatusBadRequest {
 		t.Fatal(code)
+	}
+}
+
+// Who does each kind of work is chosen in the app window, and it is kept.
+func TestTaskKinds(t *testing.T) {
+	m := taskManager(t, func(string, string) bool { t.Error("asked"); return false })
+	e := start(t, func(s *Server) { s.Tasks, m.Choose = m, s.Cfg.TaskWorker })
+	post := func(path, origin, body string) (int, string) { return postJSON(t, e, path, origin, body) }
+	if code, out := post("/api/tasks/kinds", e.base, `{"kind":"text","worker":"gemini"}`); code != http.StatusOK || !strings.Contains(out, "no está activado") {
+		t.Fatalf("%d %s", code, out)
+	}
+	if code, out := post("/api/tasks/kinds", e.base, `{"kind":"image","worker":"gemini"}`); code != http.StatusConflict || !strings.Contains(out, "no puede hacer imágenes") {
+		t.Errorf("%d %s", code, out)
+	}
+	if code, _ := post("/api/tasks/kinds", "http://evil.example", `{"kind":"code","worker":"gemini"}`); code != http.StatusForbidden {
+		t.Errorf("another origin: %d", code)
+	}
+	if code, _ := post("/api/tasks/kinds", e.base, `{"kind":"code","worker":"codex"}`); code != http.StatusOK {
+		t.Error(code)
+	}
+	cfg, err := os.ReadFile(filepath.Join(e.srv.Cfg.DataDir, "config.json"))
+	if err != nil || !strings.Contains(string(cfg), `"task_workers"`) || e.srv.Cfg.TaskWorker("text") != "gemini" || e.srv.Cfg.TaskWorker("code") != "codex" || e.srv.Cfg.TaskWorker("image") != "" {
+		t.Errorf("%v %s", err, cfg)
+	}
+	task, err := m.Propose(t.Context(), "T", "P", tasks.Write, gitRepo(t), "", tasks.Image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, out := post("/api/tasks", e.base, `{"id":"`+task.ID+`","action":"assign","worker":"codex"}`); code != http.StatusNoContent {
+		t.Errorf("%d %s", code, out)
+	}
+}
+
+func TestTaskWrittenInTheApp(t *testing.T) {
+	asked := 0
+	m := taskManager(t, func(string, string) bool { asked++; return false })
+	e := start(t, func(s *Server) { s.Tasks = m })
+	b, _ := json.Marshal(map[string]string{"prompt": "Arreglá el README", "mode": tasks.Write, "dir": gitRepo(t), "kind": tasks.Text, "worker": tasks.Codex})
+	body := string(b)
+	if code, _ := postJSON(t, e, "/api/tasks/new", e.base, body); code != http.StatusConflict {
+		t.Errorf("accepted with the feature off: %d", code)
+	}
+	if err := e.srv.Cfg.SaveTaskSharing(true); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := postJSON(t, e, "/api/tasks/new", "http://evil.example", body); code != http.StatusForbidden {
+		t.Errorf("another origin: %d", code)
+	}
+	code, out := postJSON(t, e, "/api/tasks/new", e.base, body)
+	l := m.List()
+	if code != http.StatusOK || len(l) != 1 || !strings.Contains(out, l[0].ID) || l[0].State != tasks.Pending || !l[0].FromApp || asked != 0 {
+		t.Fatalf("%d %s %+v %d", code, out, l, asked)
+	}
+	// Claude did not propose it: it cannot read what comes out of it.
+	r, _ := http.NewRequest("GET", e.base+"/api/tasks/"+l[0].ID+"/result", nil)
+	r.Header.Set("X-Huddle-Token", e.srv.Token)
+	res, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusNotFound {
+		t.Error(res.StatusCode)
 	}
 }

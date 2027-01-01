@@ -126,7 +126,7 @@ func newManager(t *testing.T, kind string, answer bool) (*Manager, *asked) {
 
 func propose(t *testing.T, m *Manager, repo, mode string) Task {
 	t.Helper()
-	task, err := m.Propose(t.Context(), "Título", "Hacé algo", mode, repo, "")
+	task, err := m.Propose(t.Context(), "Título", "Hacé algo", mode, repo, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,31 +368,31 @@ func TestProposeRefusals(t *testing.T) {
 		"relative": {"x", "x", Read, "."}, "not a project": {"x", "x", Read, t.TempDir()},
 		"long": {"x", strings.Repeat("ñ", maxPrompt+1), Read, repo},
 	} {
-		if _, err := m.Propose(t.Context(), c[0], c[1], c[2], c[3], ""); err == nil {
+		if _, err := m.Propose(t.Context(), c[0], c[1], c[2], c[3], "", ""); err == nil {
 			t.Error(name)
 		}
 	}
-	got, err := m.Propose(t.Context(), "a\u202eb", "uno\r\ndos\u200b", Read, repo, "")
+	got, err := m.Propose(t.Context(), "a\u202eb", "uno\r\ndos\u200b", Read, repo, "", "")
 	if err != nil || got.Title != "ab" || got.Prompt != "uno\ndos" {
 		t.Errorf("%+v %v", got, err)
 	}
 	for range maxPending - 1 {
 		propose(t, m, repo, Read)
 	}
-	if _, err := m.Propose(t.Context(), "x", "x", Read, repo, ""); err == nil {
+	if _, err := m.Propose(t.Context(), "x", "x", Read, repo, "", ""); err == nil {
 		t.Error("no cap on the waiting tasks")
 	}
 }
 
 func TestApprovalText(t *testing.T) {
 	long := Task{Title: "T", Prompt: strings.Repeat("a\n", 40) + strings.Repeat("b", 3000), Mode: Write, Dirty: true, Repo: "C:\\p"}
-	s := ApprovalText(long, "cuenta de ChatGPT", nil)
+	s := ApprovalText(long, "cuenta de ChatGPT", nil, Codex)
 	for _, want := range []string{"ATENCIÓN: faltan", "sin datos", "cambios sin guardar", "usar la red", "C:\\p"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing %q in %s", want, s)
 		}
 	}
-	short := ApprovalText(Task{Prompt: "todo a la vista", Mode: Read}, "x", &limits.Reading{Windows: []limits.Window{{Minutes: 300, UsedPercent: 42}}})
+	short := ApprovalText(Task{Prompt: "todo a la vista", Mode: Read}, "x", &limits.Reading{Windows: []limits.Window{{Minutes: 300, UsedPercent: 42}}}, Codex)
 	if strings.Contains(short, "ATENCIÓN") || !strings.Contains(short, "42 % (5 h)") || !strings.Contains(short, "solo leer") {
 		t.Error(short)
 	}

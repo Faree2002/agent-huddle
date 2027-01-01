@@ -19,8 +19,9 @@ import (
 const geminiPrompt = `Trabajás solo en la carpeta actual, que es una copia de un proyecto. Reglas del entorno:
 - Solo tenés la terminal, con PowerShell. Las demás herramientas están desactivadas: leé y cambiá los archivos con comandos.
 - No hay Internet y no se puede leer ni escribir fuera de la carpeta. Si algo se rechaza, no insistas: seguí sin eso y decilo al final.
+- No podés ejecutar Python ni otros lenguajes, pruebas, compiladores ni Git (tampoco git diff). Aunque el pedido lo diga, no lo intentes: comprobá releyendo los archivos o buscando texto en ellos, y decí al final qué quedó sin ejecutar.
 - Guardá los archivos en UTF-8 sin BOM y respetá los fines de línea que ya tienen.
-- No uses Git para guardar los cambios: quedan en los archivos.
+- No hace falta guardar los cambios en Git: quedan en los archivos.
 %s- Al terminar, respondé qué hiciste, qué comprobaste y qué quedó pendiente, en el idioma del pedido.
 
 Pedido:
