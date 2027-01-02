@@ -578,7 +578,7 @@
   "gemini.do.off": "Apagar",
   "gemini.do.remove": "Borrar de esta PC",
   "kinds.title": "Quién hace cada trabajo",
-  "kinds.hint": "Cada tarea va a la IA que elijas acá, salvo que pidas otra. Podés cambiarla antes de aprobar. Las imágenes gastan mucho más cupo de Codex que las demás tareas.",
+  "kinds.hint": "Cada tarea va a la IA que elijas acá, salvo que pidas otra. Podés cambiarla antes de aprobar. Las imágenes gastan mucho más cupo de Codex que las demás tareas, y el plan Free de ChatGPT no las incluye.",
   "kinds.code": "Código",
   "kinds.text": "Textos",
   "kinds.image": "Imágenes",

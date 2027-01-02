@@ -121,7 +121,7 @@ func TestImageTask(t *testing.T) {
 			t.Error(p)
 		}
 		must(m.Approve(t.Context(), task.ID))
-		if got := finish(t, m, task.ID); got.State != state || (state == Failed) != strings.Contains(got.Error, "sin dejar ninguna imagen") {
+		if got := finish(t, m, task.ID); got.State != state || (state == Failed) != strings.Contains(got.Error, "el plan Free de ChatGPT no las incluye") {
 			t.Errorf("%s: %+v", kind, got)
 		}
 	}

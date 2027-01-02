@@ -578,7 +578,7 @@
   "gemini.do.off": "Turn off",
   "gemini.do.remove": "Delete from this PC",
   "kinds.title": "Who does each kind of work",
-  "kinds.hint": "Each task goes to the AI you choose here, unless you ask for another one. You can change it before approving. Images use much more of the Codex quota than other tasks.",
+  "kinds.hint": "Each task goes to the AI you choose here, unless you ask for another one. You can change it before approving. Images use much more of the Codex quota than other tasks, and the ChatGPT Free plan does not include them.",
   "kinds.code": "Code",
   "kinds.text": "Text",
   "kinds.image": "Images",
