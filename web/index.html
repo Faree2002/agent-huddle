@@ -78,6 +78,11 @@
   </div>
 </div>
 
+<div class="update-banner" id="demo-banner" role="status" hidden>
+  <p class="update-text"><strong data-i18n="demo.title">Estás viendo un ejemplo.</strong> <span data-i18n="demo.sub">Las sesiones son inventadas y no se mezclan con las tuyas.</span></p>
+  <a class="btn small" href="./" data-i18n="demo.exit">Salir del ejemplo</a>
+</div>
+
 <main class="main" id="main">
   <!-- Inicio: the round table and "Te necesitan" -->
   <section class="screen" data-screen="home" aria-labelledby="home-title">
@@ -266,6 +271,7 @@
         <section class="settings-section" data-section="ayuda" data-kind="help" aria-labelledby="help-title" hidden>
           <h2 class="section-title" id="help-title" tabindex="-1" data-i18n="help.title">Cómo leer Agent Huddle</h2>
           <p data-i18n="help.intro">Cada personaje de la mesa es una sesión de un agente (Claude Code o Codex) abierta en tu PC.</p>
+          <div class="row-actions"><a class="btn" href="./?demo" data-i18n="demo.open">Ver un ejemplo</a></div>
           <ul class="legend" id="help-legend"></ul>
           <p data-i18n="help.go">«Ir a la sesión» trae al frente la ventana donde corre esa sesión.</p>
           <p data-i18n="help.hide">«Ocultar» saca una sesión de la vista y «Descartar» saca un aviso.</p>
