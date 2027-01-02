@@ -291,6 +291,15 @@ li.above .seat.need .seat-label { margin-bottom: -1cqw; } /* room for the raised
 .sub { color: var(--muted); font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 details.more summary { cursor: pointer; color: var(--muted); font-size: 13.5px; }
 details.more[open] summary { margin-bottom: 10px; }
+/* "Ver más": what the agents did, closed until asked for */
+.see-more { width: 100%; min-width: 0; }
+.see-more > summary { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; margin-left: -16px; border-radius: 999px; font-size: 14.5px; font-weight: 600; cursor: pointer; list-style: none; }
+.see-more > summary::-webkit-details-marker { display: none; }
+.see-more > summary::after { content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); }
+.see-more[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+.see-more > summary:hover { background: var(--panel2); }
+.see-more[open] > summary { margin-bottom: 14px; }
+.see-more:not([open]) .when-open, .see-more[open] .when-closed { display: none; }
 .kv { display: grid; grid-template-columns: 160px 1fr; gap: 6px 12px; margin: 0; font-size: 14px; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; overflow-wrap: anywhere; }
@@ -451,6 +460,8 @@ textarea { font: inherit; color: var(--text); background: var(--panel); border: 
   .seat-label > span { display: none; }
   .seat { width: 33cqw; }
   .home-side { gap: 22px; }
+  /* when someone needs you, that comes before the table */
+  [data-screen="home"]:has(.attn) > .home-side { order: -1; }
   .attn { padding: 18px; }
   .attn-actions .btn { flex: 1 1 auto; }
   .main[data-route="session"] [data-screen="session"] { padding: 0; background: transparent; }
@@ -465,6 +476,7 @@ textarea { font: inherit; color: var(--text); background: var(--panel); border: 
   select { min-height: 44px; }
   .form-row { flex-direction: column; align-items: stretch; }
   .tl, .agent-row { min-height: 44px; }
+  .see-more > summary { min-height: 44px; }
   details.more summary, .task summary { min-height: 44px; display: flex; align-items: center; }
   .kv, .legend li, .cap { grid-template-columns: minmax(0, 1fr); }
   .cap-note { grid-column: 1; }

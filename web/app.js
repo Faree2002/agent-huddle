@@ -804,6 +804,16 @@ function hideButton(s, cls = 'btn ghost small') {
   return el('button', { type: 'button', class: cls, 'data-key': 'hide:' + s.session_id, title: t(hidden ? 'sessions.show_hint' : 'sessions.hide_hint'),
     text: t(hidden ? 'sessions.show' : 'sessions.hide'), onclick: stop(() => (hidden ? showSession : hideSession)(s.session_id)) });
 }
+// "Ver más" holds what the agents did, their errors and their subagents. It starts closed, and what
+// the user chooses on each screen is remembered on this device.
+const moreOpen = (key) => { try { return !DEMO && localStorage.getItem(key) === '1'; } catch { return false; } };
+function rememberMore(box, key) {
+  // "click" comes before the change, and also from the keyboard. "toggle" would also save an
+  // opening the user did not choose (see renderDetail).
+  box.querySelector('summary').addEventListener('click', () => {
+    if (!DEMO) try { localStorage.setItem(key, box.open ? '0' : '1'); } catch { /* storage unavailable */ }
+  });
+}
 const countText = (key, n) => t(n === 1 ? key + '_one' : key, { n });
 
 function renderStatus() {
@@ -904,7 +914,6 @@ function attentionCard(i) {
       if (tg) body.push(el('pre', { text: tg }));
       if (d.description && d.description !== tg) body.push(el('div', { class: 'attn-help', text: d.description }));
     }
-    help = t('attn.request_help');
   } else {
     help = t('attn.' + i.kind + '_help');
   }
@@ -914,7 +923,7 @@ function attentionCard(i) {
     el('h3', { class: 'attn-title', text: attentionTitle(i) }),
     el('div', { class: 'attn-session', text: sessionTitle(s, 80) }),
     ...body,
-    el('div', { class: 'attn-help', text: help }),
+    help ? el('div', { class: 'attn-help', text: help }) : null,
     el('div', { class: 'attn-actions' },
       goButton(s),
       el('button', { type: 'button', class: 'btn', 'data-sid': i.sid, 'data-key': `attn:${i.kind}:${i.sid}:${i.aid}`, text: t('common.detail'), onclick: () => openSession(i.sid, i.aid) }),
@@ -922,7 +931,7 @@ function attentionCard(i) {
 }
 function renderAttention() {
   const { shown: list, dismissed } = notices();
-  $('attention-hint').hidden = list.length === 0;
+  $('attention-hint').hidden = !list.some((i) => i.kind === 'request');
   const tasks = S.tasksToApprove || 0;
   $('attn-count').textContent = list.length + tasks || '';
   const rows = list.map(attentionCard);
@@ -1207,7 +1216,8 @@ function renderDetailLive() {
   const st = sessionStatus(s);
   $('detail-title').replaceChildren(head(providerInfo(s.provider).color, MOOD[st.kind] || 'idle'), el('span', { text: sessionTitle(s, 120) }));
   const live = $('detail-live');
-  if (!live) return;
+  const more = $('detail-agents');
+  if (!live || !more) return;
   const agents = sessionAgents(s.session_id).sort((a, b) => (a.agent_id === 'main' ? -1 : b.agent_id === 'main' ? 1 : a.started_at - b.started_at));
   const active = agents.filter((a) => !subagentDone(a));
   // Most recent first: what just finished is what you look for.
@@ -1220,14 +1230,19 @@ function renderDetailLive() {
   const sum = (k) => agents.reduce((n, a) => n + a[k], 0);
   const [tools, errors] = [sum('tool_count'), sum('error_count')];
   const chips = [el('b', { text: projectName(S.projects.get(s.project_id)) }), el('span', { text: providerInfo(s.provider).name })];
-  if (s.branch) chips.push(el('span', { class: 'chip', title: t('chip.branch'), text: '⎇ ' + s.branch }));
-  if (s.is_worktree) chips.push(el('span', { class: 'chip', title: t('chip.worktree_hint'), text: t('chip.worktree') }));
-  if (done.length) chips.push(el('span', { class: 'chip', text: t(done.length === 1 ? 'card.helpers_done_one' : 'card.helpers_done', { n: done.length }) }));
+  const extra = [];
+  if (s.branch) extra.push(el('span', { class: 'chip', title: t('chip.branch'), text: '⎇ ' + s.branch }));
+  if (s.is_worktree) extra.push(el('span', { class: 'chip', title: t('chip.worktree_hint'), text: t('chip.worktree') }));
+  if (done.length) extra.push(el('span', { class: 'chip', text: t(done.length === 1 ? 'card.helpers_done_one' : 'card.helpers_done', { n: done.length }) }));
   for (const a of agents) if (a.consecutive_failures >= 3 && !CLOSED.has(s.state)) chips.push(el('span', { class: 'chip bad', text: t('chip.failing', { tool: a.last_failed_tool, n: a.consecutive_failures }) }));
+  // The problem of a subagent is said here too: its row is inside "Ver más".
+  for (const i of allNotices()) if (i.kind === 'api' && i.sid === s.session_id && i.aid !== 'main') chips.push(el('span', { class: 'chip bad', text: attentionTitle(i) + ' · ' + t('attn.helper', { name: agentName(i.a) }) }));
   live.replaceChildren(...[
     el('div', { class: 'chips' }, chips),
     nowBox(s),
-    el('div', { class: 'detail-actions' }, goButton(s), hideButton(s, 'btn'), pill(st)),
+    el('div', { class: 'detail-actions' }, goButton(s), hideButton(s, 'btn'), pill(st))].filter(Boolean));
+  more.replaceChildren(...[
+    extra.length ? el('div', { class: 'chips' }, extra) : null,
     el('p', { class: 'meta', text: [t('detail.since_last', { d: ago(s.last_event_at) }), t(tools === 1 ? 'card.actions_one' : 'card.actions', { n: tools }),
       errors ? t(errors === 1 ? 'card.errors_one' : 'card.errors', { n: errors }) : null, s.started_at && !CLOSED.has(s.state) ? t('card.open_for', { d: dur(nowNs() - s.started_at) }) : null].filter(Boolean).join(' · ') }),
     el('section', {}, el('h2', { text: t('detail.agents', { n: active.length }) }),
@@ -1288,7 +1303,7 @@ function renderDetail() {
   const { sid, aid } = S.detail;
   const s = S.sessions.get(sid);
   const a = S.agents.get(`${sid}|${aid}`);
-  const sections = [el('div', { id: 'detail-live', class: 'detail-live' })];
+  const sections = [el('div', { id: 'detail-agents', class: 'detail-live' })];
   const events = el('section', {}, el('h2', { text: t('detail.events', { name: agentName(a) }) }), el('ol', { class: 'timeline flat', id: 'detail-events' }));
   if (a && DEMO) sections.push(el('section', { id: 'detail-message', hidden: true }), events); // no labels: they are saved
   else if (a) {
@@ -1311,7 +1326,14 @@ function renderDetail() {
   }
   sections.push(el('details', { class: 'more' }, el('summary', { text: t('detail.technical') }),
     el('dl', { class: 'kv', id: 'detail-data' }), providerSection(s)));
-  $('detail-body').replaceChildren(...sections.filter(Boolean));
+  const old = $('detail-more');
+  // A link to a subagent, or choosing one, has to show it. Choosing another keeps it open.
+  const open = aid !== 'main' || (old?.dataset.sid === sid ? old.open : moreOpen('huddle.more_detail'));
+  const more = el('details', { class: 'see-more', id: 'detail-more', 'data-sid': sid, open },
+    el('summary', { 'data-key': 'detail-more' }, el('span', { class: 'when-closed', text: t('more.open') }), el('span', { class: 'when-open', text: t('more.close') })),
+    el('div', { class: 'detail-body' }, sections));
+  rememberMore(more, 'huddle.more_detail');
+  $('detail-body').replaceChildren(el('div', { id: 'detail-live', class: 'detail-live' }), more);
   renderDetailLive();
 }
 // Capabilities a provider declares, as the adapter states them: state, note and where it was
@@ -1898,6 +1920,8 @@ async function init() {
   $('notify-on').addEventListener('change', (ev) => saveNotify({ on: ev.target.checked }));
   $('notify-sample').addEventListener('click', () => saveNotify({ sample: true }));
   $('order-form').addEventListener('submit', sendOrder);
+  $('home-more').open = moreOpen('huddle.more_home');
+  rememberMore($('home-more'), 'huddle.more_home');
   $('order-kind').addEventListener('change', orderKind);
   $('sharing-on').addEventListener('change', (ev) => setSharing(ev.target.checked));
   $('doctor-btn').addEventListener('click', () => runDoctor());
