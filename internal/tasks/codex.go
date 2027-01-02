@@ -175,7 +175,7 @@ func (m *Manager) run(ctx context.Context, t Task) Task {
 		return fail(runErr)
 	}
 	if t.Kind == Image && t.Patch == "" {
-		return fail(UserError(WorkerName(t.Worker) + " terminó sin dejar ninguna imagen en la copia. Puede que su versión o su cuenta no permitan generarlas: leé su respuesta."))
+		return fail(UserError(WorkerName(t.Worker) + " terminó sin dejar ninguna imagen en la copia. Puede que su cuenta no permita generarlas (el plan Free de ChatGPT no las incluye) o que su versión sea vieja: leé su respuesta."))
 	}
 	t.State = Done
 	return t
