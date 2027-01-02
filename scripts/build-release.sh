@@ -10,6 +10,16 @@ OUT="dist/AgentHuddle-${VERSION}-windows-amd64"
 rm -rf "$OUT" "$OUT.zip"
 mkdir -p "$OUT"
 export GOOS=windows GOARCH=amd64 CGO_ENABLED=0
+# The version in the properties of both .exe is the one being built (apt install binutils-mingw-w64-x86-64).
+SYSO=cmd/huddle/rsrc_windows_amd64.syso
+if command -v x86_64-w64-mingw32-windres >/dev/null; then
+  SYSO_BACKUP="$(mktemp)"
+  cp "$SYSO" "$SYSO_BACKUP"
+  trap 'cat "$SYSO_BACKUP" > "$SYSO"; rm -f "$SYSO_BACKUP"' EXIT
+  scripts/gen-winres.sh "$VERSION"
+else
+  echo "windres no está instalado: las propiedades de los .exe no llevan la versión $VERSION (apt install binutils-mingw-w64-x86-64)" >&2
+fi
 LD="-s -w -X main.version=${VERSION}"
 go build -trimpath -ldflags "$LD" -o "$OUT/huddle.exe" ./cmd/huddle
 go build -trimpath -ldflags "$LD -X main.silentBuild=true -H windowsgui" -o "$OUT/huddlew.exe" ./cmd/huddle
